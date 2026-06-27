@@ -1,5 +1,5 @@
 import { v2 as cloudinary } from "cloudinary";
-import env from "./env.js";
+import env from "@/config/env.js";
 
 cloudinary.config({
   cloud_name: env.CLOUDINARY_CLOUD_NAME,
@@ -21,6 +21,20 @@ async function uploadImage(buffer, folder = "products") {
   });
 }
 
+async function uploadVideo(buffer, folder = "videos") {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder, resource_type: "video" },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result.secure_url);
+      },
+    );
+
+    stream.end(buffer);
+  });
+}
+
 async function deleteImage(imageUrl) {
   const parts = imageUrl.split("/");
   const fileName = parts[parts.length - 1].split(".")[0];
@@ -30,4 +44,4 @@ async function deleteImage(imageUrl) {
   return cloudinary.uploader.destroy(publicId);
 }
 
-export { cloudinary, uploadImage, deleteImage };
+export { cloudinary, uploadImage, uploadVideo, deleteImage };

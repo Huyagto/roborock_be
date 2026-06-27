@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @swagger
  * tags:
  *   - name: Product
@@ -52,8 +52,8 @@
  *           example: 24
  *         status:
  *           type: string
- *           enum: [ACTIVE, INACTIVE, OUT_OF_STOCK]
- *           example: ACTIVE
+ *           enum: [DRAFT, PENDING_REVIEW, ACTIVE, TEMPORARILY_HIDDEN, INACTIVE, DISCONTINUED]
+ *           example: DRAFT
  *
  *     ProductResponse:
  *       type: object

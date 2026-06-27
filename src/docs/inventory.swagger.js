@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @swagger
  * tags:
  *   - name: Inventory
@@ -46,7 +46,7 @@
  *               type: string
  *             type:
  *               type: string
- *               enum: [MAIN, BRANCH]
+ *               enum: [BRANCH]
  *
  *     InventorySummary:
  *       type: object
@@ -218,3 +218,4 @@
  *               items:
  *                 $ref: '#/components/schemas/InventoryResponse'
  */
+

@@ -1,4 +1,5 @@
 import { ZodError } from "zod";
+import errorResponse from "@/shared/responses/error.js";
 
 function validate(schema, source = 'body') {
   return (req, res, next) => {
@@ -7,7 +8,7 @@ function validate(schema, source = 'body') {
       next();
     } catch (err) {
       if (err instanceof ZodError) {
-        return res.status(400).json({ error: err.issues });
+        return errorResponse(res, 400, "Validation error", err.issues, "VALIDATION_ERROR");
       }
       next(err);
     }

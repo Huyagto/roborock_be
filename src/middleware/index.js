@@ -1,4 +1,5 @@
-export { default as authMiddleware } from "./auth.middleware.js";
-export { default as requireRole } from "./role.middleware.js";
-export { default as upload } from "./upload.middleware.js";
-export { default as validate, validate as validationMiddleware } from "./validation.middleware.js";
+export { default as authMiddleware } from "@/middleware/auth.middleware.js";
+export { default as errorMiddleware } from "@/middleware/error.middleware.js";
+export { default as requireRole } from "@/middleware/role.middleware.js";
+export { default as upload, mediaUpload } from "@/middleware/upload.middleware.js";
+export { default as validate, validate as validationMiddleware } from "@/middleware/validation.middleware.js";

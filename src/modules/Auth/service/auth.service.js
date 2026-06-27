@@ -1,17 +1,41 @@
 import bcrypt from "bcryptjs";
-import * as repo from "../repository/auth.repository.js";
+import crypto from "node:crypto";
+import * as repo from "@/modules/Auth/repository/auth.repository.js";
 import {
   signAccessToken,
   signRefreshToken,
   verifyRefreshToken,
-} from "../../../config/jwt.js";
-import env from "../../../config/env.js";
+} from "@/config/jwt.js";
+import env from "@/config/env.js";
+import {
+  ADMIN_PORTAL_ROLE_VALUES,
+  BACKOFFICE_ROLE_VALUES,
+  ROLES,
+} from "@/shared/constants/roles.js";
 
 const ROLE_GROUPS = {
-  customer: ["CUSTOMER"],
-  staff: ["STAFF"],
-  admin: ["SYSTEM_ADMIN", "STORE_MANAGER", "WAREHOUSE_MANAGER"],
+  customer: [ROLES.CUSTOMER],
+  staff: BACKOFFICE_ROLE_VALUES,
+  admin: ADMIN_PORTAL_ROLE_VALUES,
 };
+
+function userDto(user) {
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    role: user.role.name,
+  };
+}
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function getRefreshExpiresAt(refreshToken) {
+  const payload = verifyRefreshToken(refreshToken);
+  return new Date(Number(payload.exp) * 1000);
+}
 
 function generateTokens(user) {
   return {
@@ -21,8 +45,23 @@ function generateTokens(user) {
     }),
     refreshToken: signRefreshToken({
       sub: user.id,
+      jti: crypto.randomUUID(),
     }),
   };
+}
+
+async function issueTokens(user, meta = {}) {
+  const tokens = generateTokens(user);
+
+  await repo.createRefreshToken({
+    userId: user.id,
+    tokenHash: hashToken(tokens.refreshToken),
+    userAgent: meta.userAgent || null,
+    ipAddress: meta.ipAddress || null,
+    expiresAt: getRefreshExpiresAt(tokens.refreshToken),
+  });
+
+  return tokens;
 }
 
 async function register({ fullName, email, password }) {
@@ -52,7 +91,7 @@ async function register({ fullName, email, password }) {
   };
 }
 
-async function loginAs(group, { email, password }) {
+async function loginAs(group, { email, password }, meta = {}) {
   const allowedRoles = ROLE_GROUPS[group];
   const user = await repo.findUserByEmail(email);
 
@@ -73,21 +112,16 @@ async function loginAs(group, { email, password }) {
     throw { status: 401, message: "Invalid credentials" };
   }
 
-  const { accessToken, refreshToken } = generateTokens(user);
+  const { accessToken, refreshToken } = await issueTokens(user, meta);
 
   return {
     accessToken,
     refreshToken,
-    user: {
-      id: user.id,
-      fullName: user.fullName,
-      email: user.email,
-      role: user.role.name,
-    },
+    user: userDto(user),
   };
 }
 
-async function refreshAccessToken(refreshToken) {
+async function refreshAuthTokens(refreshToken, meta = {}) {
   let payload;
 
   try {
@@ -96,35 +130,77 @@ async function refreshAccessToken(refreshToken) {
     throw { status: 401, message: "Invalid refresh token" };
   }
 
-  const user = await repo.findUserById(Number(payload.sub));
-  if (!user) {
+  const session = await repo.findActiveRefreshToken(hashToken(refreshToken));
+  if (!session || session.userId !== Number(payload.sub)) {
     throw { status: 401, message: "Invalid refresh token" };
+  }
+
+  const user = session.user;
+  if (user.status !== "ACTIVE") {
+    throw { status: 403, message: "Account is not active" };
+  }
+
+  await repo.revokeRefreshToken(hashToken(refreshToken));
+  const { accessToken, refreshToken: nextRefreshToken } = await issueTokens(user, meta);
+
+  return {
+    accessToken,
+    refreshToken: nextRefreshToken,
+    user: userDto(user),
+  };
+}
+
+async function logout(refreshToken) {
+  await repo.revokeRefreshToken(hashToken(refreshToken));
+  return true;
+}
+
+async function logoutAll(userId) {
+  await repo.revokeAllRefreshTokens(userId);
+  return true;
+}
+
+async function getCurrentUser(userId) {
+  const user = await repo.findUserById(Number(userId));
+  if (!user || user.deletedAt) {
+    throw { status: 404, message: "User not found" };
   }
 
   if (user.status !== "ACTIVE") {
     throw { status: 403, message: "Account is not active" };
   }
 
-  return {
-    accessToken: signAccessToken({
-      sub: user.id,
-      role: user.role.name,
-    }),
-  };
+  return userDto(user);
 }
 
-async function logout(refreshToken) {
-  return Boolean(refreshToken);
-}
+async function changePassword(userId, { oldPassword, newPassword }) {
+  const user = await repo.findUserById(Number(userId));
+  if (!user || user.deletedAt) {
+    throw { status: 404, message: "User not found" };
+  }
 
-async function logoutAll(userId) {
-  return Boolean(userId);
+  if (!user.password) {
+    throw { status: 400, message: "This account uses social login" };
+  }
+
+  const ok = await bcrypt.compare(oldPassword, user.password);
+  if (!ok) {
+    throw { status: 400, message: "Current password is incorrect" };
+  }
+
+  const hashed = await bcrypt.hash(newPassword, Number(env.BCRYPT_SALT_ROUNDS));
+  await repo.updateUser(user.id, { password: hashed });
+  await repo.revokeAllRefreshTokens(user.id);
+
+  return true;
 }
 
 export {
   register,
   loginAs,
-  refreshAccessToken,
+  refreshAuthTokens,
   logout,
   logoutAll,
+  getCurrentUser,
+  changePassword,
 };

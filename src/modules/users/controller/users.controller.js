@@ -1,6 +1,6 @@
-import * as service from "../service/users.service.js";
-import MESSAGES from "../../../shared/constants/messages.js";
-import success from "../../../shared/responses/success.js";
+import * as service from "@/modules/users/service/users.service.js";
+import MESSAGES from "@/shared/constants/messages.js";
+import success from "@/shared/responses/success.js";
 
 // Lấy danh sách nhân viên
 async function getAll(req, res, next) {

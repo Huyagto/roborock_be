@@ -1,0 +1,348 @@
+import * as repo from "@/modules/product-manager/repository/product-manager.repository.js";
+import { ALLOWED_SECTION_KEYS } from "@/modules/product-manager/validation/product-manager.validation.js";
+import { uploadImage, uploadVideo } from "@/config/cloudinary.js";
+
+const PRODUCT_FIELDS = [
+  "name",
+  "slug",
+  "sku",
+  "shortDescription",
+  "description",
+  "priceOnline",
+  "pricePos",
+  "categoryId",
+  "displayStatus",
+  "isFeatured",
+  "sortOrder",
+];
+
+const BANNER_FIELDS = [
+  "pageKey",
+  "title",
+  "subtitle",
+  "ctaText",
+  "ctaLink",
+  "alt",
+  "sortOrder",
+  "status",
+  "startAt",
+  "endAt",
+];
+
+const VIDEO_FIELDS = [
+  "pageKey",
+  "sectionKey",
+  "title",
+  "description",
+  "videoUrl",
+  "posterUrl",
+  "autoplay",
+  "muted",
+  "loop",
+  "sortOrder",
+  "status",
+];
+
+function pick(input, fields) {
+  return fields.reduce((data, field) => {
+    if (input[field] !== undefined) data[field] = input[field];
+    return data;
+  }, {});
+}
+
+function pagination(page, limit, total) {
+  return {
+    total,
+    page: Number(page),
+    limit: Number(limit),
+    totalPages: Math.ceil(total / limit),
+  };
+}
+
+function skuFromSlug(slug) {
+  return `RR-${String(slug || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 47)}`;
+}
+
+async function assertCategory(categoryId) {
+  if (!categoryId) return;
+  const category = await repo.findCategoryById(categoryId);
+  if (!category) throw { status: 404, code: "CATEGORY_NOT_FOUND", message: "Category not found" };
+}
+
+async function assertUniqueProduct({ slug, sku }, currentId = null) {
+  if (slug) {
+    const owner = await repo.findProductSlugOwner(slug);
+    if (owner && owner.id !== Number(currentId)) {
+      throw { status: 409, code: "PRODUCT_SLUG_EXISTS", message: "Product slug already exists" };
+    }
+  }
+
+  if (sku) {
+    const owner = await repo.findProductSkuOwner(sku);
+    if (owner && owner.id !== Number(currentId)) {
+      throw { status: 409, code: "PRODUCT_SKU_EXISTS", message: "Product SKU already exists" };
+    }
+  }
+}
+
+async function listProducts(query) {
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 12);
+  const { items, total } = await repo.findProducts({
+    ...query,
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+
+  return { items, pagination: pagination(page, limit, total) };
+}
+
+async function getProduct(id) {
+  const product = await repo.findProductById(id);
+  if (!product) throw { status: 404, code: "PRODUCT_NOT_FOUND", message: "Product not found" };
+  return product;
+}
+
+async function createProduct(input) {
+  await assertCategory(input.categoryId);
+  const data = pick(input, PRODUCT_FIELDS);
+  data.sku = data.sku || skuFromSlug(data.slug);
+  data.pricePos = data.pricePos ?? data.priceOnline;
+  data.status = "ACTIVE";
+
+  await assertUniqueProduct(data);
+  return repo.createProduct(data);
+}
+
+async function updateProduct(id, input) {
+  await getProduct(id);
+  await assertCategory(input.categoryId);
+  const data = pick(input, PRODUCT_FIELDS);
+  if (!data.sku && data.slug) data.sku = skuFromSlug(data.slug);
+  await assertUniqueProduct(data, id);
+  return repo.updateProduct(id, data);
+}
+
+async function deleteProduct(id) {
+  await getProduct(id);
+  return repo.softDeleteProduct(id);
+}
+
+async function listProductImages(productId) {
+  await getProduct(productId);
+  return repo.listProductImages(productId);
+}
+
+async function createProductImage(productId, input, file) {
+  await getProduct(productId);
+  if (!file) {
+    throw { status: 400, code: "IMAGE_REQUIRED", message: "Product image file is required" };
+  }
+
+  const imageUrl = await uploadImage(file.buffer, "roborock/products");
+  return repo.createProductImage(productId, {
+    imageUrl,
+    alt: input.alt ?? file.originalname,
+    isPrimary: Boolean(input.isPrimary),
+    sortOrder: input.sortOrder ?? 0,
+    mimeType: file.mimetype,
+    sizeBytes: file.size,
+  });
+}
+
+async function updateProductImage(imageId, input) {
+  const image = await repo.updateProductImage(imageId, input);
+  if (!image) {
+    throw { status: 404, code: "PRODUCT_IMAGE_NOT_FOUND", message: "Product image not found" };
+  }
+  return image;
+}
+
+async function deleteProductImage(imageId) {
+  const image = await repo.findProductImageById(imageId);
+  if (!image) {
+    throw { status: 404, code: "PRODUCT_IMAGE_NOT_FOUND", message: "Product image not found" };
+  }
+  return repo.softDeleteProductImage(imageId);
+}
+
+async function setPrimaryProductImage(imageId) {
+  const image = await repo.setPrimaryProductImage(imageId);
+  if (!image) {
+    throw { status: 404, code: "PRODUCT_IMAGE_NOT_FOUND", message: "Product image not found" };
+  }
+  return image;
+}
+
+async function listBanners(query) {
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 12);
+  const { items, total } = await repo.findBanners({
+    ...query,
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+  return { items, pagination: pagination(page, limit, total) };
+}
+
+async function getBanner(id) {
+  const banner = await repo.findBannerById(id);
+  if (!banner) throw { status: 404, code: "BANNER_NOT_FOUND", message: "Banner not found" };
+  return banner;
+}
+
+async function applyBannerFiles(data, files = {}) {
+  if (files.desktopImage?.[0]) {
+    data.desktopImageUrl = await uploadImage(files.desktopImage[0].buffer, "roborock/client-banners");
+  }
+  if (files.mobileImage?.[0]) {
+    data.mobileImageUrl = await uploadImage(files.mobileImage[0].buffer, "roborock/client-banners");
+  }
+  return data;
+}
+
+async function createBanner(input, files) {
+  const data = await applyBannerFiles(pick(input, BANNER_FIELDS), files);
+  return repo.createBanner(data);
+}
+
+async function updateBanner(id, input, files) {
+  await getBanner(id);
+  const data = await applyBannerFiles(pick(input, BANNER_FIELDS), files);
+  return repo.updateBanner(id, data);
+}
+
+async function deleteBanner(id) {
+  await getBanner(id);
+  return repo.softDeleteBanner(id);
+}
+
+async function listVideos(query) {
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 12);
+  const { items, total } = await repo.findVideos({
+    ...query,
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+  return { items, pagination: pagination(page, limit, total) };
+}
+
+async function getVideo(id) {
+  const video = await repo.findVideoById(id);
+  if (!video) throw { status: 404, code: "VIDEO_NOT_FOUND", message: "Video not found" };
+  return video;
+}
+
+async function applyVideoFiles(data, files = {}) {
+  if (files.video?.[0]) {
+    data.videoUrl = await uploadVideo(files.video[0].buffer, "roborock/client-videos");
+  }
+  if (files.poster?.[0]) {
+    data.posterUrl = await uploadImage(files.poster[0].buffer, "roborock/client-videos/posters");
+  }
+  return data;
+}
+
+async function createVideo(input, files) {
+  const data = await applyVideoFiles(pick(input, VIDEO_FIELDS), files);
+  if (!data.videoUrl) {
+    throw { status: 400, code: "VIDEO_REQUIRED", message: "Video file or external videoUrl is required" };
+  }
+  return repo.createVideo(data);
+}
+
+async function updateVideo(id, input, files) {
+  await getVideo(id);
+  const data = await applyVideoFiles(pick(input, VIDEO_FIELDS), files);
+  return repo.updateVideo(id, data);
+}
+
+async function deleteVideo(id) {
+  await getVideo(id);
+  return repo.softDeleteVideo(id);
+}
+
+async function listPageSections(query) {
+  const sections = await repo.findPageSections(query);
+  return sections.map(formatPageSection);
+}
+
+async function getPageSection(key) {
+  assertAllowedSectionKey(key);
+  const section = await repo.findPageSectionByKey(key);
+  if (!section) {
+    throw { status: 404, code: "PAGE_SECTION_NOT_FOUND", message: "Page section not found" };
+  }
+  return formatPageSection(section);
+}
+
+async function updatePageSection(key, input) {
+  assertAllowedSectionKey(key);
+  const section = await repo.upsertPageSection(key, input);
+  return formatPageSection(section);
+}
+
+function assertAllowedSectionKey(key) {
+  if (!ALLOWED_SECTION_KEYS.includes(key)) {
+    throw {
+      status: 400,
+      code: "SECTION_KEY_NOT_ALLOWED",
+      message: "Page section key is not allowed",
+      details: { allowedSectionKeys: ALLOWED_SECTION_KEYS },
+    };
+  }
+}
+
+function formatPageSection(section) {
+  const mediaByRole = Object.fromEntries(section.media.map((item) => [item.role, item]));
+  return {
+    id: section.id,
+    key: `${section.page.key}.${section.sectionKey}`,
+    pageKey: section.page.key,
+    sectionKey: section.sectionKey,
+    title: section.title,
+    subtitle: section.subtitle,
+    description: section.description,
+    ctaLabel: section.ctaLabel,
+    ctaHref: section.ctaHref,
+    imageUrl: mediaByRole.image?.url || null,
+    videoUrl: mediaByRole.video?.url || null,
+    posterUrl: mediaByRole.video?.posterUrl || null,
+    sortOrder: section.sortOrder,
+    status: section.isActive ? "ACTIVE" : "INACTIVE",
+    items: section.items,
+    media: section.media,
+  };
+}
+
+export {
+  listProducts,
+  getProduct,
+  createProduct,
+  updateProduct,
+  deleteProduct,
+  listProductImages,
+  createProductImage,
+  updateProductImage,
+  deleteProductImage,
+  setPrimaryProductImage,
+  listBanners,
+  getBanner,
+  createBanner,
+  updateBanner,
+  deleteBanner,
+  listVideos,
+  getVideo,
+  createVideo,
+  updateVideo,
+  deleteVideo,
+  listPageSections,
+  getPageSection,
+  updatePageSection,
+};

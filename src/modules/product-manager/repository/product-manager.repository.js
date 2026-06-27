@@ -1,0 +1,475 @@
+import prisma from "@/config/prisma.js";
+
+const productInclude = {
+  category: true,
+  images: {
+    where: { deletedAt: null },
+    orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+  },
+};
+
+function productWhere({ search, categoryId, status, isFeatured, includeInactive = true } = {}) {
+  const where = { deletedAt: null };
+
+  if (!includeInactive) {
+    where.displayStatus = { in: ["ACTIVE", "OUT_OF_STOCK"] };
+    where.status = "ACTIVE";
+  } else if (status) {
+    where.displayStatus = status;
+  }
+
+  if (categoryId) where.categoryId = Number(categoryId);
+  if (isFeatured !== undefined) where.isFeatured = Boolean(isFeatured);
+  if (search) {
+    where.OR = [
+      { name: { contains: search, mode: "insensitive" } },
+      { slug: { contains: search, mode: "insensitive" } },
+      { shortDescription: { contains: search, mode: "insensitive" } },
+    ];
+  }
+
+  return where;
+}
+
+async function findProducts({ skip = 0, take = 12, sortBy = "createdAt", sortOrder = "desc", ...filters } = {}) {
+  const where = productWhere(filters);
+  const [items, total] = await Promise.all([
+    prisma.product.findMany({
+      where,
+      skip,
+      take,
+      orderBy: { [sortBy]: sortOrder },
+      include: productInclude,
+    }),
+    prisma.product.count({ where }),
+  ]);
+
+  return { items, total };
+}
+
+async function findProductById(id, includeInactive = true) {
+  return prisma.product.findFirst({
+    where: {
+      id: Number(id),
+      deletedAt: null,
+      ...(includeInactive ? {} : { status: "ACTIVE", displayStatus: { in: ["ACTIVE", "OUT_OF_STOCK"] } }),
+    },
+    include: productInclude,
+  });
+}
+
+async function findProductBySlug(slug) {
+  return prisma.product.findFirst({
+    where: {
+      slug,
+      deletedAt: null,
+      status: "ACTIVE",
+      displayStatus: { in: ["ACTIVE", "OUT_OF_STOCK"] },
+    },
+    include: productInclude,
+  });
+}
+
+async function findProductSlugOwner(slug) {
+  return prisma.product.findUnique({ where: { slug } });
+}
+
+async function findProductSkuOwner(sku) {
+  return prisma.product.findUnique({ where: { sku } });
+}
+
+async function findCategoryById(id) {
+  return prisma.category.findUnique({ where: { id: Number(id) } });
+}
+
+async function createProduct(data) {
+  return prisma.product.create({
+    data,
+    include: productInclude,
+  });
+}
+
+async function updateProduct(id, data) {
+  return prisma.product.update({
+    where: { id: Number(id) },
+    data,
+    include: productInclude,
+  });
+}
+
+async function softDeleteProduct(id) {
+  return prisma.product.update({
+    where: { id: Number(id) },
+    data: {
+      deletedAt: new Date(),
+      displayStatus: "INACTIVE",
+      status: "INACTIVE",
+    },
+    include: productInclude,
+  });
+}
+
+async function listProductImages(productId) {
+  return prisma.productImage.findMany({
+    where: { productId: Number(productId), deletedAt: null },
+    orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+  });
+}
+
+async function createProductImage(productId, data) {
+  return prisma.$transaction(async (tx) => {
+    if (data.isPrimary) {
+      await tx.productImage.updateMany({
+        where: { productId: Number(productId), deletedAt: null },
+        data: { isPrimary: false, role: "GALLERY" },
+      });
+    }
+
+    return tx.productImage.create({
+      data: {
+        ...data,
+        role: data.isPrimary ? "THUMBNAIL" : "GALLERY",
+        productId: Number(productId),
+      },
+    });
+  });
+}
+
+async function findProductImageById(imageId) {
+  return prisma.productImage.findFirst({
+    where: { id: Number(imageId), deletedAt: null },
+  });
+}
+
+async function updateProductImage(imageId, data) {
+  return prisma.$transaction(async (tx) => {
+    const image = await tx.productImage.findFirst({
+      where: { id: Number(imageId), deletedAt: null },
+    });
+    if (!image) return null;
+
+    if (data.isPrimary) {
+      await tx.productImage.updateMany({
+        where: { productId: image.productId, deletedAt: null },
+        data: { isPrimary: false, role: "GALLERY" },
+      });
+    }
+
+    return tx.productImage.update({
+      where: { id: Number(imageId) },
+      data: {
+        ...data,
+        ...(data.isPrimary !== undefined ? { role: data.isPrimary ? "THUMBNAIL" : "GALLERY" } : {}),
+      },
+    });
+  });
+}
+
+async function softDeleteProductImage(imageId) {
+  return prisma.productImage.update({
+    where: { id: Number(imageId) },
+    data: {
+      deletedAt: new Date(),
+      isPrimary: false,
+      role: "GALLERY",
+    },
+  });
+}
+
+async function setPrimaryProductImage(imageId) {
+  return prisma.$transaction(async (tx) => {
+    const image = await tx.productImage.findFirst({
+      where: { id: Number(imageId), deletedAt: null },
+    });
+    if (!image) return null;
+
+    await tx.productImage.updateMany({
+      where: { productId: image.productId, deletedAt: null },
+      data: { isPrimary: false, role: "GALLERY" },
+    });
+
+    return tx.productImage.update({
+      where: { id: Number(imageId) },
+      data: { isPrimary: true, role: "THUMBNAIL" },
+    });
+  });
+}
+
+function bannerWhere({ search, status, pageKey, page } = {}) {
+  const where = { deletedAt: null };
+  if (status) where.status = status;
+  if (pageKey || page) where.pageKey = pageKey || page;
+  if (search) {
+    where.OR = [
+      { title: { contains: search, mode: "insensitive" } },
+      { subtitle: { contains: search, mode: "insensitive" } },
+    ];
+  }
+  return where;
+}
+
+function videoWhere({ search, status, pageKey, sectionKey, page } = {}) {
+  const where = { deletedAt: null };
+  if (status) where.status = status;
+  if (pageKey || page) where.pageKey = pageKey || page;
+  if (sectionKey) where.sectionKey = sectionKey;
+  if (search) {
+    where.OR = [
+      { title: { contains: search, mode: "insensitive" } },
+      { description: { contains: search, mode: "insensitive" } },
+    ];
+  }
+  return where;
+}
+
+async function findBanners({ skip = 0, take = 12, ...filters } = {}) {
+  const where = bannerWhere(filters);
+  const [items, total] = await Promise.all([
+    prisma.clientBanner.findMany({
+      where,
+      skip,
+      take,
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+    }),
+    prisma.clientBanner.count({ where }),
+  ]);
+  return { items, total };
+}
+
+async function findActiveBanners(filters = {}) {
+  return prisma.clientBanner.findMany({
+    where: {
+      ...bannerWhere({ ...filters, status: "ACTIVE" }),
+      OR: [
+        { startAt: null },
+        { startAt: { lte: new Date() } },
+      ],
+      AND: [
+        {
+          OR: [
+            { endAt: null },
+            { endAt: { gte: new Date() } },
+          ],
+        },
+      ],
+    },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+  });
+}
+
+async function findBannerById(id, activeOnly = false) {
+  return prisma.clientBanner.findFirst({
+    where: {
+      id: Number(id),
+      deletedAt: null,
+      ...(activeOnly ? { status: "ACTIVE" } : {}),
+    },
+  });
+}
+
+async function createBanner(data) {
+  return prisma.clientBanner.create({ data });
+}
+
+async function updateBanner(id, data) {
+  return prisma.clientBanner.update({ where: { id: Number(id) }, data });
+}
+
+async function softDeleteBanner(id) {
+  return prisma.clientBanner.update({
+    where: { id: Number(id) },
+    data: { deletedAt: new Date(), status: "INACTIVE" },
+  });
+}
+
+async function findVideos({ skip = 0, take = 12, ...filters } = {}) {
+  const where = videoWhere(filters);
+  const [items, total] = await Promise.all([
+    prisma.clientVideo.findMany({
+      where,
+      skip,
+      take,
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+    }),
+    prisma.clientVideo.count({ where }),
+  ]);
+  return { items, total };
+}
+
+async function findActiveVideos(filters = {}) {
+  return prisma.clientVideo.findMany({
+    where: videoWhere({ ...filters, status: "ACTIVE" }),
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+  });
+}
+
+async function findVideoById(id, activeOnly = false) {
+  return prisma.clientVideo.findFirst({
+    where: {
+      id: Number(id),
+      deletedAt: null,
+      ...(activeOnly ? { status: "ACTIVE" } : {}),
+    },
+  });
+}
+
+async function createVideo(data) {
+  return prisma.clientVideo.create({ data });
+}
+
+async function updateVideo(id, data) {
+  return prisma.clientVideo.update({ where: { id: Number(id) }, data });
+}
+
+async function softDeleteVideo(id) {
+  return prisma.clientVideo.update({
+    where: { id: Number(id) },
+    data: { deletedAt: new Date(), status: "INACTIVE" },
+  });
+}
+
+const pageSectionInclude = {
+  page: true,
+  media: { orderBy: { sortOrder: "asc" } },
+  items: { orderBy: { sortOrder: "asc" } },
+};
+
+async function findPageSections({ page, status } = {}) {
+  return prisma.pageSection.findMany({
+    where: {
+      ...(page ? { page: { key: page } } : {}),
+      ...(status ? { isActive: status === "ACTIVE" } : {}),
+    },
+    include: pageSectionInclude,
+    orderBy: [{ pageId: "asc" }, { sortOrder: "asc" }],
+  });
+}
+
+async function findPageSectionByKey(key, activeOnly = false) {
+  const [pageKey, sectionKey] = key.split(".");
+  return prisma.pageSection.findFirst({
+    where: {
+      sectionKey,
+      page: { key: pageKey },
+      ...(activeOnly ? { isActive: true } : {}),
+    },
+    include: pageSectionInclude,
+  });
+}
+
+async function upsertPageSection(key, data) {
+  const [pageKey, sectionKey] = key.split(".");
+  return prisma.$transaction(async (tx) => {
+    const page = await tx.page.upsert({
+      where: { key: pageKey },
+      update: {},
+      create: { key: pageKey, title: pageKey, status: "PUBLISHED" },
+    });
+
+    const section = await tx.pageSection.upsert({
+      where: {
+        uq_page_section_key: {
+          pageId: page.id,
+          sectionKey,
+        },
+      },
+      update: {
+        title: data.title,
+        subtitle: data.subtitle,
+        description: data.description,
+        ctaLabel: data.ctaLabel,
+        ctaHref: data.ctaHref,
+        sortOrder: data.sortOrder,
+        isActive: data.status ? data.status === "ACTIVE" : undefined,
+      },
+      create: {
+        pageId: page.id,
+        sectionKey,
+        title: data.title,
+        subtitle: data.subtitle,
+        description: data.description,
+        ctaLabel: data.ctaLabel,
+        ctaHref: data.ctaHref,
+        sortOrder: data.sortOrder ?? 0,
+        isActive: data.status ? data.status === "ACTIVE" : true,
+      },
+    });
+
+    await upsertSectionMedia(tx, section.id, "image", "IMAGE", data.imageUrl, null);
+    await upsertSectionMedia(tx, section.id, "video", "VIDEO", data.videoUrl, data.posterUrl);
+
+    return tx.pageSection.findUnique({
+      where: { id: section.id },
+      include: pageSectionInclude,
+    });
+  });
+}
+
+async function upsertSectionMedia(tx, sectionId, role, mediaType, url, posterUrl) {
+  if (url === undefined && posterUrl === undefined) return;
+
+  const existing = await tx.sectionMedia.findFirst({
+    where: { sectionId, role },
+  });
+
+  if (url === null) {
+    if (existing) await tx.sectionMedia.delete({ where: { id: existing.id } });
+    return;
+  }
+
+  if (existing) {
+    await tx.sectionMedia.update({
+      where: { id: existing.id },
+      data: {
+        ...(url !== undefined ? { url } : {}),
+        ...(posterUrl !== undefined ? { posterUrl } : {}),
+      },
+    });
+    return;
+  }
+
+  if (url) {
+    await tx.sectionMedia.create({
+      data: {
+        sectionId,
+        role,
+        mediaType,
+        url,
+        posterUrl,
+      },
+    });
+  }
+}
+
+export {
+  findProducts,
+  findProductById,
+  findProductBySlug,
+  findProductSlugOwner,
+  findProductSkuOwner,
+  findCategoryById,
+  createProduct,
+  updateProduct,
+  softDeleteProduct,
+  listProductImages,
+  createProductImage,
+  findProductImageById,
+  updateProductImage,
+  softDeleteProductImage,
+  setPrimaryProductImage,
+  findBanners,
+  findActiveBanners,
+  findBannerById,
+  createBanner,
+  updateBanner,
+  softDeleteBanner,
+  findVideos,
+  findActiveVideos,
+  findVideoById,
+  createVideo,
+  updateVideo,
+  softDeleteVideo,
+  findPageSections,
+  findPageSectionByKey,
+  upsertPageSection,
+};

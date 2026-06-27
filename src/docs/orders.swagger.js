@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @swagger
  * tags:
  *   - name: Order
@@ -39,7 +39,7 @@
  *           example: "123 Đường ABC, Quận 1, TP.HCM"
  *         paymentMethod:
  *           type: string
- *           enum: [COD, CARD, TRANSFER, MOMO, VNPAY]
+ *           enum: [COD, CARD, BANK_TRANSFER, MOMO, VNPAY]
  *           example: COD
  *         note:
  *           type: string
@@ -63,7 +63,7 @@
  *           type: integer
  *         status:
  *           type: string
- *           enum: [PENDING, CONFIRMED, PACKING, SHIPPING, DELIVERED, CANCELLED]
+ *           enum: [PENDING_CONFIRMATION, CONFIRMED, PREPARING, READY_TO_SHIP, SHIPPING, DELIVERED, CANCELLED]
  *         totalAmount:
  *           type: number
  *         shippingAddress:
@@ -169,7 +169,7 @@
  *         name: status
  *         schema:
  *           type: string
- *           enum: [PENDING, CONFIRMED, PACKING, SHIPPING, DELIVERED, CANCELLED]
+ *           enum: [PENDING_CONFIRMATION, CONFIRMED, PREPARING, READY_TO_SHIP, SHIPPING, DELIVERED, CANCELLED]
  *       - in: query
  *         name: branchId
  *         schema:
@@ -264,7 +264,7 @@
  *             properties:
  *               status:
  *                 type: string
- *                 enum: [PACKING, SHIPPING, DELIVERED]
+ *                 enum: [PREPARING, READY_TO_SHIP, SHIPPING, DELIVERED]
  *     responses:
  *       200:
  *         description: Order status updated successfully

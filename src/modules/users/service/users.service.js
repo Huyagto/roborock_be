@@ -1,9 +1,10 @@
 import bcrypt from "bcryptjs";
-import env from "../../../config/env.js";
-import * as repo from "../repository/users.repository.js";
+import env from "@/config/env.js";
+import * as repo from "@/modules/users/repository/users.repository.js";
+import { STAFF_MANAGEMENT_ROLE_VALUES } from "@/shared/constants/roles.js";
 
 // Các role được phép tạo
-const ALLOWED_ROLES = ["STAFF", "STORE_MANAGER", "WAREHOUSE_MANAGER"];
+const ALLOWED_ROLES = STAFF_MANAGEMENT_ROLE_VALUES;
 
 // Lấy danh sách nhân viên có phân trang
 async function getAllUsers({ page = 1, limit = 10, roleId, status, search } = {}) {

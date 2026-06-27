@@ -1,8 +1,14 @@
+import errorResponse from "@/shared/responses/error.js";
+
 function requireRole(...allowedRoles) {
   return (req, res, next) => {
     const userRole = req.user?.role;
-    if (!userRole) return res.status(401).json({ error: 'Unauthorized' });
-    if (!allowedRoles.includes(userRole)) return res.status(403).json({ error: 'Forbidden' });
+    if (!userRole) {
+      return errorResponse(res, 401, "Unauthorized", null, "UNAUTHORIZED");
+    }
+    if (!allowedRoles.includes(userRole)) {
+      return errorResponse(res, 403, "Forbidden", { allowedRoles }, "FORBIDDEN");
+    }
     next();
   };
 }

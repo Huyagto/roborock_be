@@ -1,0 +1,14 @@
+import express from "express";
+import * as controller from "@/modules/client/controller/client.controller.js";
+import * as validation from "@/modules/client/validation/client.validation.js";
+import { validate } from "@/middleware/index.js";
+
+const router = express.Router();
+
+router.get("/products", validate(validation.productQuerySchema, "query"), controller.listProducts);
+router.get("/products/:slug", controller.getProductBySlug);
+router.get("/banners", validate(validation.bannerQuerySchema, "query"), controller.listBanners);
+router.get("/videos", validate(validation.videoQuerySchema, "query"), controller.listVideos);
+router.get("/page-sections", validate(validation.pageSectionQuerySchema, "query"), controller.listPageSections);
+
+export default router;

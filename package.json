@@ -1,6 +1,8 @@
 {
   "type": "module",
   "scripts": {
+    "start": "node --import ./register-alias.mjs src/server.js",
+    "dev": "node --import ./register-alias.mjs src/server.js",
     "db:generate": "prisma generate",
     "db:status": "prisma migrate status",
     "db:deploy": "prisma migrate deploy",

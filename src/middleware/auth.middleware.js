@@ -1,28 +1,38 @@
-import { verifyAccessToken } from "../config/jwt.js";
+import { verifyAccessToken } from "@/config/jwt.js";
+import prisma from "@/config/prisma.js";
+import errorResponse from "@/shared/responses/error.js";
 
-function authMiddleware(req, res, next) {
+async function authMiddleware(req, res, next) {
   const auth = req.headers.authorization;
 
   if (!auth || !auth.startsWith("Bearer ")) {
-    return res.status(401).json({
-      error: "Unauthorized",
-    });
+    return errorResponse(res, 401, "Unauthorized");
   }
 
   try {
     const token = auth.split(" ")[1];
     const payload = verifyAccessToken(token);
+    const user = await prisma.user.findFirst({
+      where: {
+        id: Number(payload.sub),
+        status: "ACTIVE",
+        deletedAt: null,
+      },
+      include: { role: true },
+    });
+
+    if (!user) {
+      return errorResponse(res, 401, "Invalid token");
+    }
 
     req.user = {
-      id: payload.sub,
-      role: payload.role,
+      id: user.id,
+      role: user.role.name,
     };
 
     next();
   } catch {
-    return res.status(401).json({
-      error: "Invalid token",
-    });
+    return errorResponse(res, 401, "Invalid token");
   }
 }
 

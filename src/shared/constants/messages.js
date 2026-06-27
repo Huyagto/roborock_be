@@ -5,6 +5,8 @@ const MESSAGES = {
     REFRESH_SUCCESS: "Token refreshed successfully",
     LOGOUT_SUCCESS: "Logged out successfully",
     LOGOUT_ALL_SUCCESS: "All sessions logged out successfully",
+    ME_SUCCESS: "Current user retrieved successfully",
+    CHANGE_PASSWORD_SUCCESS: "Password changed successfully",
   },
 
   USER: {
@@ -23,7 +25,12 @@ const MESSAGES = {
     CREATE_SUCCESS: "Product created successfully",
     UPDATE_SUCCESS: "Product updated successfully",
     DELETE_SUCCESS: "Product deleted successfully",
+    ADD_IMAGE_SUCCESS: "Product images added successfully",
+    REORDER_IMAGE_SUCCESS: "Product images reordered successfully",
     DELETE_IMAGE_SUCCESS: "Product image deleted successfully",
+    CREATE_VARIANT_SUCCESS: "Product variant created successfully",
+    UPDATE_VARIANT_SUCCESS: "Product variant updated successfully",
+    DELETE_VARIANT_SUCCESS: "Product variant deleted successfully",
   },
 
   CATEGORY: {
@@ -109,5 +116,4 @@ const MESSAGES = {
   },
 };
 
-export { MESSAGES };
 export default MESSAGES;

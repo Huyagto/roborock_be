@@ -1,7 +1,7 @@
 import express from "express";
-import * as controller from "../controller/auth.controller.js";
-import * as validation from "../validation/auth.validation.js";
-import { authMiddleware, validate } from "../../../middleware/index.js";
+import * as controller from "@/modules/Auth/controller/auth.controller.js";
+import * as validation from "@/modules/Auth/validation/auth.validation.js";
+import { authMiddleware, validate } from "@/middleware/index.js";
 
 const router = express.Router();
 
@@ -17,5 +17,14 @@ router.post('/login/admin',    validate(validation.loginSchema), controller.logi
 router.post('/refresh',     validate(validation.refreshSchema), controller.refresh);
 router.post('/logout',      validate(validation.logoutSchema),  controller.logout);
 router.post('/logout-all',  authMiddleware,                     controller.logoutAll);
+
+// Current session
+router.get('/me', authMiddleware, controller.me);
+router.patch(
+  '/change-password',
+  authMiddleware,
+  validate(validation.changePasswordSchema),
+  controller.changePassword
+);
 
 export default router;

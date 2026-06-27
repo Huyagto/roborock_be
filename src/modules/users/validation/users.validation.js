@@ -1,18 +1,19 @@
 import { z } from "zod";
+import { STAFF_MANAGEMENT_ROLE_VALUES } from "@/shared/constants/roles.js";
 
 // Schema validate tạo nhân viên mới
 const createUserSchema = z.object({
   fullName: z.string().min(1).max(100),
   email:    z.string().email(),
   password: z.string().min(6).max(100),
-  roleName: z.enum(["STAFF", "STORE_MANAGER", "WAREHOUSE_MANAGER"]),
+  roleName: z.enum(STAFF_MANAGEMENT_ROLE_VALUES),
 });
 
 // Schema validate cập nhật nhân viên
 const updateUserSchema = z.object({
   fullName: z.string().min(1).max(100).optional(),
   status:   z.enum(["ACTIVE", "INACTIVE", "BANNED"]).optional(),
-  roleName: z.enum(["STAFF", "STORE_MANAGER", "WAREHOUSE_MANAGER"]).optional(),
+  roleName: z.enum(STAFF_MANAGEMENT_ROLE_VALUES).optional(),
 });
 
 // Schema validate reset password

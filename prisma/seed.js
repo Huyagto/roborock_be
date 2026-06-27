@@ -70,6 +70,15 @@ async function main() {
     skipDuplicates: true,
     data: [
       { name: "SYSTEM_ADMIN" },
+      { name: "BOD" },
+      { name: "OPERATIONS_MANAGER" },
+      { name: "PRODUCT_MANAGER" },
+      { name: "HR_MANAGER" },
+      { name: "STORE_SUPERVISOR" },
+      { name: "POS_STAFF" },
+      { name: "CUSTOMER_SERVICE_STAFF" },
+      { name: "WAREHOUSE_STAFF" },
+      { name: "TECHNICAL_STAFF" },
       { name: "WAREHOUSE_MANAGER" },
       { name: "STORE_MANAGER" },
       { name: "STAFF" },
@@ -147,7 +156,6 @@ async function main() {
   await prisma.warehouse.createMany({
     skipDuplicates: true,
     data: [
-      { name: "Kho Tổng HCM",          type: "MAIN",   branchId: null },
       { name: "Kho Chi Nhánh Quận 1",  type: "BRANCH", branchId: branchMap["Chi Nhánh Quận 1"] },
       { name: "Kho Chi Nhánh Quận 7",  type: "BRANCH", branchId: branchMap["Chi Nhánh Quận 7"] },
     ],
@@ -252,7 +260,7 @@ async function main() {
   const supplierMap = {};
   suppliers.forEach((s) => (supplierMap[s.name] = s.id));
 
-  // ── Import Receipts (nhập kho tổng) ────────────────────
+  // ── Import Receipts (nhập kho chi nhánh) ────────────────────
   const importItems = PRODUCTS_JSON.map((product) => {
     const sku = slugSkuMap[product.slug];
     const productId = productMap[sku];
@@ -270,7 +278,7 @@ async function main() {
 
   const importReceipt = await prisma.importReceipt.create({
     data: {
-      warehouseId: warehouseMap["Kho Tổng HCM"],
+      warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
       supplierId:  supplierMap["Roborock Vietnam"],
       createdBy:   userMap["warehouse@roborock.com"],
       note:        "Nhập hàng đợt 1",
@@ -288,13 +296,13 @@ async function main() {
     await prisma.inventory.upsert({
       where: {
         uq_inventories_wh_prod: {
-          warehouseId: warehouseMap["Kho Tổng HCM"],
+          warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
           productId:   item.productId,
         },
       },
       update: { availableQuantity: { increment: item.quantity } },
       create: {
-        warehouseId:       warehouseMap["Kho Tổng HCM"],
+        warehouseId:       warehouseMap["Kho Chi Nhánh Quận 1"],
         productId:         item.productId,
         availableQuantity: item.quantity,
       },
@@ -302,9 +310,9 @@ async function main() {
 
     await prisma.inventoryTransaction.create({
       data: {
-        warehouseId:      warehouseMap["Kho Tổng HCM"],
+        warehouseId:      warehouseMap["Kho Chi Nhánh Quận 1"],
         productId:        item.productId,
-        type:             "IMPORT",
+        type:             "GOODS_RECEIPT",
         quantity:         item.quantity,
         importReceiptId:  importReceipt.id,
         createdBy:        userMap["warehouse@roborock.com"],
@@ -312,19 +320,19 @@ async function main() {
     });
   }
 
-  // ── Transfer (chuyển kho tổng → chi nhánh Q1) ─────────
+  // ── Transfer (chuyển chi nhánh Q1 → chi nhánh Q7) ─────────
   const transferItems = importItems.slice(0, 20);
 
   const transfer = await prisma.transferRequest.create({
     data: {
-      fromWarehouseId: warehouseMap["Kho Tổng HCM"],
-      toWarehouseId:   warehouseMap["Kho Chi Nhánh Quận 1"],
+      fromWarehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+      toWarehouseId:   warehouseMap["Kho Chi Nhánh Quận 7"],
       requestedBy:     userMap["warehouse@roborock.com"],
       approvedBy:      userMap["admin@roborock.com"],
-      receivedBy:      userMap["store.q1@roborock.com"],
+      receivedBy:      userMap["store.q7@roborock.com"],
       status:          "COMPLETED",
       completedAt:     new Date(),
-      note:            "Chuyển hàng cho chi nhánh Q1",
+      note:            "Chuyển hàng từ chi nhánh Q1 sang chi nhánh Q7",
       items: {
         create: transferItems.map((item) => ({
           productId: item.productId,
@@ -338,7 +346,7 @@ async function main() {
     await prisma.inventory.update({
       where: {
         uq_inventories_wh_prod: {
-          warehouseId: warehouseMap["Kho Tổng HCM"],
+          warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
           productId:   item.productId,
         },
       },
@@ -348,13 +356,13 @@ async function main() {
     await prisma.inventory.upsert({
       where: {
         uq_inventories_wh_prod: {
-          warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+          warehouseId: warehouseMap["Kho Chi Nhánh Quận 7"],
           productId:   item.productId,
         },
       },
       update: { availableQuantity: { increment: item.quantity } },
       create: {
-        warehouseId:       warehouseMap["Kho Chi Nhánh Quận 1"],
+        warehouseId:       warehouseMap["Kho Chi Nhánh Quận 7"],
         productId:         item.productId,
         availableQuantity: item.quantity,
       },
@@ -363,7 +371,7 @@ async function main() {
     await prisma.inventoryTransaction.createMany({
       data: [
         {
-          warehouseId:       warehouseMap["Kho Tổng HCM"],
+          warehouseId:       warehouseMap["Kho Chi Nhánh Quận 1"],
           productId:         item.productId,
           type:              "TRANSFER_OUT",
           quantity:          item.quantity,
@@ -371,7 +379,7 @@ async function main() {
           createdBy:         userMap["warehouse@roborock.com"],
         },
         {
-          warehouseId:       warehouseMap["Kho Chi Nhánh Quận 1"],
+          warehouseId:       warehouseMap["Kho Chi Nhánh Quận 7"],
           productId:         item.productId,
           type:              "TRANSFER_IN",
           quantity:          item.quantity,
@@ -394,3 +402,4 @@ async function main() {
 main()
   .catch(console.error)
   .finally(() => prisma.$disconnect());
+

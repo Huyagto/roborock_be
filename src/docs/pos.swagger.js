@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @swagger
  * tags:
  *   - name: POS
@@ -35,7 +35,7 @@
  *           example: 12
  *         paymentMethod:
  *           type: string
- *           enum: [CASH, CARD, TRANSFER, MOMO, VNPAY]
+ *           enum: [CASH, CARD, BANK_TRANSFER, MOMO, VNPAY]
  *           example: CASH
  *         note:
  *           type: string
@@ -62,7 +62,7 @@
  *           type: string
  *         status:
  *           type: string
- *           enum: [COMPLETED, REFUNDED, CANCELLED]
+ *           enum: [DRAFT, PENDING_PAYMENT, PAID, COMPLETED, CANCELLED]
  *         note:
  *           type: string
  *         createdAt:

@@ -1,1 +1,1 @@
-export { default } from "./routes/users.route.js";
+export { default } from "@/modules/users/routes/users.route.js";

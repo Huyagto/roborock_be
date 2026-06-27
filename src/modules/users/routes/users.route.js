@@ -1,11 +1,11 @@
 import express from "express";
-import * as controller from "../controller/users.controller.js";
-import * as validation from "../validation/users.validation.js";
-import { authMiddleware, requireRole, validate } from "../../../middleware/index.js";
+import * as controller from "@/modules/users/controller/users.controller.js";
+import * as validation from "@/modules/users/validation/users.validation.js";
+import { authMiddleware, requireRole, validate } from "@/middleware/index.js";
 import {
   ROLES,
   STORE_MANAGEMENT_ROLE_VALUES,
-} from "../../../shared/constants/roles.js";
+} from "@/shared/constants/roles.js";
 
 const router = express.Router();
 

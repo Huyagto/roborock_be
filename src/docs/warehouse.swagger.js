@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @swagger
  * tags:
  *   - name: Warehouse
@@ -24,8 +24,8 @@
  *           example: 1
  *         type:
  *           type: string
- *           enum: [MAIN, BRANCH]
- *           example: MAIN
+ *           enum: [BRANCH]
+ *           example: BRANCH
  *
  *     WarehouseResponse:
  *       type: object
@@ -39,7 +39,7 @@
  *           nullable: true
  *         type:
  *           type: string
- *           enum: [MAIN, BRANCH]
+ *           enum: [BRANCH]
  *         branch:
  *           type: object
  *           nullable: true

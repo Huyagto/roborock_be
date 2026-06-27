@@ -1,0 +1,50 @@
+import * as service from "@/modules/client/service/client.service.js";
+import success from "@/shared/responses/success.js";
+
+async function listProducts(req, res, next) {
+  try {
+    return success(res, 200, "Client products retrieved successfully", await service.listProducts(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getProductBySlug(req, res, next) {
+  try {
+    return success(res, 200, "Client product retrieved successfully", await service.getProductBySlug(req.params.slug));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listBanners(req, res, next) {
+  try {
+    return success(res, 200, "Client banners retrieved successfully", await service.listBanners(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listVideos(req, res, next) {
+  try {
+    return success(res, 200, "Client videos retrieved successfully", await service.listVideos(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listPageSections(req, res, next) {
+  try {
+    return success(res, 200, "Client page sections retrieved successfully", await service.listPageSections(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export {
+  listProducts,
+  getProductBySlug,
+  listBanners,
+  listVideos,
+  listPageSections,
+};

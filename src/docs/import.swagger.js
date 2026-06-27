@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @swagger
  * tags:
  *   - name: Import
@@ -182,7 +182,7 @@
  *             schema:
  *               $ref: '#/components/schemas/ImportResponse'
  *       400:
- *         description: Only MAIN warehouse imports are allowed
+ *         description: Goods receiving is recorded against a branch warehouse. The system has no MAIN warehouse.
  *       404:
  *         description: Warehouse or supplier not found
  */

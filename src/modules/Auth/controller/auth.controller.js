@@ -1,7 +1,13 @@
-import * as service from "../service/auth.service.js";
-import MESSAGES from "../../../shared/constants/messages.js";
-import success from "../../../shared/responses/success.js";
+import * as service from "@/modules/Auth/service/auth.service.js";
+import MESSAGES from "@/shared/constants/messages.js";
+import success from "@/shared/responses/success.js";
 
+function requestMeta(req) {
+  return {
+    userAgent: req.get("user-agent"),
+    ipAddress: req.ip,
+  };
+}
 
 async function register(req, res, next) {
   try {
@@ -12,10 +18,9 @@ async function register(req, res, next) {
   }
 }
 
-// ── 3 endpoint login ──────────────────────────────────
 async function loginCustomer(req, res, next) {
   try {
-    const result = await service.loginAs("customer", req.validated);
+    const result = await service.loginAs("customer", req.validated, requestMeta(req));
     return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
   } catch (err) {
     next(err);
@@ -24,7 +29,7 @@ async function loginCustomer(req, res, next) {
 
 async function loginStaff(req, res, next) {
   try {
-    const result = await service.loginAs("staff", req.validated);
+    const result = await service.loginAs("staff", req.validated, requestMeta(req));
     return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
   } catch (err) {
     next(err);
@@ -33,17 +38,16 @@ async function loginStaff(req, res, next) {
 
 async function loginAdmin(req, res, next) {
   try {
-    const result = await service.loginAs("admin", req.validated);
+    const result = await service.loginAs("admin", req.validated, requestMeta(req));
     return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
   } catch (err) {
     next(err);
   }
 }
 
-// ── refresh + logout ──────────────────────────────────
 async function refresh(req, res, next) {
   try {
-    const result = await service.refreshAccessToken(req.validated.refreshToken);
+    const result = await service.refreshAuthTokens(req.validated.refreshToken, requestMeta(req));
     return success(res, 200, MESSAGES.AUTH.REFRESH_SUCCESS, result);
   } catch (err) {
     next(err);
@@ -61,11 +65,39 @@ async function logout(req, res, next) {
 
 async function logoutAll(req, res, next) {
   try {
-    // req.user.id được set bởi authMiddleware
     await service.logoutAll(req.user.id);
     return success(res, 200, MESSAGES.AUTH.LOGOUT_ALL_SUCCESS);
   } catch (err) {
     next(err);
   }
 }
-export { register, loginCustomer, loginStaff, loginAdmin, refresh, logout, logoutAll };
+
+async function me(req, res, next) {
+  try {
+    const user = await service.getCurrentUser(req.user.id);
+    return success(res, 200, MESSAGES.AUTH.ME_SUCCESS, user);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function changePassword(req, res, next) {
+  try {
+    await service.changePassword(req.user.id, req.validated);
+    return success(res, 200, MESSAGES.AUTH.CHANGE_PASSWORD_SUCCESS);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export {
+  register,
+  loginCustomer,
+  loginStaff,
+  loginAdmin,
+  refresh,
+  logout,
+  logoutAll,
+  me,
+  changePassword,
+};

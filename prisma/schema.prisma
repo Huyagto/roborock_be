@@ -23,12 +23,19 @@ model Branch {
   id           Int           @id @default(autoincrement())
   name         String        @db.VarChar(100)
   address      String        @db.VarChar(255)
+  city         String?       @db.VarChar(100)
+  district     String?       @db.VarChar(100)
   phone        String?       @db.VarChar(20)
   email        String?       @db.VarChar(100)
+  openingHours String?       @map("opening_hours") @db.VarChar(120)
+  zaloUrl      String?       @map("zalo_url") @db.VarChar(500)
+  mapEmbedUrl  String?       @map("map_embed_url") @db.VarChar(1000)
+  storeType    StoreType     @default(AUTHORIZED) @map("store_type")
+  sortOrder    Int           @default(0) @map("sort_order")
   managerId    Int?          @map("manager_id")
   status       BranchStatus  @default(ACTIVE)
-  latitude  Decimal? @db.Decimal(10, 7)
-  longitude Decimal? @db.Decimal(10, 7)
+  latitude     Decimal?      @db.Decimal(10, 7)
+  longitude    Decimal?      @db.Decimal(10, 7)
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
   branchStaffs BranchStaff[]
@@ -37,7 +44,10 @@ model Branch {
   posOrders    PosOrder[]
   shifts       Shift[]
   warehouses   Warehouse[]
+  images       BranchImage[]
 
+  @@index([city, district], map: "idx_branches_location")
+  @@index([status, sortOrder], map: "idx_branches_status_sort")
   @@map("branches")
 }
 
@@ -61,6 +71,7 @@ model User {
   inventoryTransactions InventoryTransaction[]
   notifications         Notification[]
   oauthAccounts         OAuthAccount[]
+  refreshTokens         RefreshToken[]
   orderStatusChanges    OrderStatusHistory[]
   assignedOrders        Order[]                @relation("OrderAssignedStaff")
   orders                Order[]                @relation("OrderCustomer")
@@ -76,6 +87,7 @@ model User {
   transfersRequested    TransferRequest[]      @relation("TransferRequestedBy")
   role                  Role                   @relation(fields: [roleId], references: [id])
   deletedAt             DateTime?              @map("deleted_at")
+
   @@map("users")
 }
 
@@ -95,6 +107,22 @@ model OAuthAccount {
   @@map("oauth_accounts")
 }
 
+model RefreshToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  tokenHash String    @unique @map("token_hash") @db.VarChar(255)
+  userAgent String?   @map("user_agent") @db.VarChar(255)
+  ipAddress String?   @map("ip_address") @db.VarChar(45)
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt], map: "idx_refresh_tokens_user_revoked")
+  @@index([expiresAt], map: "idx_refresh_tokens_expires")
+  @@map("refresh_tokens")
+}
+
 model Profile {
   id        Int     @id @default(autoincrement())
   userId    Int     @map("user_id")
@@ -108,15 +136,22 @@ model Profile {
 }
 
 model Category {
-  id        Int        @id @default(autoincrement())
-  name      String     @db.VarChar(100)
-  slug      String     @unique @db.VarChar(120)
-  parentId  Int?       @map("parent_id")
-  createdAt DateTime   @default(now()) @map("created_at")
-  parent    Category?  @relation("CategoryChildren", fields: [parentId], references: [id])
-  children  Category[] @relation("CategoryChildren")
-  products  Product[]
+  id           Int           @id @default(autoincrement())
+  name         String        @db.VarChar(100)
+  slug         String        @unique @db.VarChar(120)
+  description  String?
+  imageUrl     String?       @map("image_url") @db.VarChar(500)
+  heroImageUrl String?       @map("hero_image_url") @db.VarChar(500)
+  heroAlt      String?       @map("hero_alt") @db.VarChar(255)
+  sortOrder    Int           @default(0) @map("sort_order")
+  status       ContentStatus @default(PUBLISHED)
+  parentId     Int?          @map("parent_id")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  parent       Category?     @relation("CategoryChildren", fields: [parentId], references: [id])
+  children     Category[]    @relation("CategoryChildren")
+  products     Product[]
 
+  @@index([status, sortOrder], map: "idx_categories_status_sort")
   @@map("categories")
 }
 
@@ -126,14 +161,24 @@ model Product {
   name                  String                 @db.VarChar(200)
   slug                  String                 @unique @db.VarChar(220)
   sku                   String                 @unique @db.VarChar(50)
+  brand                 String?                @db.VarChar(100)
+  badge                 String?                @db.VarChar(80)
+  shortDescription      String?                @map("short_description") @db.VarChar(500)
   description           String?
+  features              Json?
+  specifications        Json?
   priceOnline           Decimal                @default(0) @map("price_online") @db.Decimal(15, 2)
   pricePos              Decimal                @default(0) @map("price_pos") @db.Decimal(15, 2)
   weight                Decimal?               @db.Decimal(8, 2)
   warrantyMonths        Int?                   @map("warranty_months")
   thumbnail             String?                @db.VarChar(500)
-  status                ProductStatus          @default(ACTIVE)
-  deletedAt             DateTime?      @map("deleted_at")
+  metaTitle             String?                @map("meta_title") @db.VarChar(200)
+  metaDescription       String?                @map("meta_description") @db.VarChar(300)
+  isFeatured            Boolean                @default(false) @map("is_featured")
+  sortOrder             Int                    @default(0) @map("sort_order")
+  displayStatus         WebDisplayStatus       @default(ACTIVE) @map("display_status")
+  status                ProductStatus          @default(DRAFT)
+  deletedAt             DateTime?              @map("deleted_at")
   createdAt             DateTime               @default(now()) @map("created_at")
   updatedAt             DateTime               @updatedAt @map("updated_at")
   cartItems             CartItem[]
@@ -144,24 +189,67 @@ model Product {
   orderItems            OrderItem[]
   posOrderItems         PosOrderItem[]
   images                ProductImage[]
+  variants              ProductVariant[]
   category              Category               @relation(fields: [categoryId], references: [id])
   stocktakingItems      StocktakingItem[]
   transferRequestItems  TransferRequestItem[]
 
   @@index([status], map: "idx_products_status")
   @@index([categoryId], map: "idx_products_category")
+  @@index([isFeatured, sortOrder], map: "idx_products_featured_sort")
   @@map("products")
 }
 
 model ProductImage {
-  id        Int     @id @default(autoincrement())
-  productId Int     @map("product_id")
-  imageUrl  String  @map("image_url") @db.VarChar(500)
-  sortOrder Int     @default(0) @map("sort_order")
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  id        Int              @id @default(autoincrement())
+  productId Int              @map("product_id")
+  imageUrl  String           @map("image_url") @db.VarChar(500)
+  alt       String?          @db.VarChar(255)
+  role      ProductImageRole @default(GALLERY)
+  isPrimary Boolean          @default(false) @map("is_primary")
+  width     Int?
+  height    Int?
+  mimeType  String?          @map("mime_type") @db.VarChar(100)
+  sizeBytes Int?             @map("size_bytes")
+  sortOrder Int              @default(0) @map("sort_order")
+  deletedAt DateTime?        @map("deleted_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+  product   Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId], map: "idx_product_images_product")
+  @@index([productId, role, sortOrder], map: "idx_product_images_role_sort")
   @@map("product_images")
+}
+
+model ProductVariant {
+  id          Int                  @id @default(autoincrement())
+  productId   Int                  @map("product_id")
+  name        String?              @db.VarChar(120)
+  sku         String?              @unique @db.VarChar(80)
+  colorName   String?              @map("color_name") @db.VarChar(80)
+  colorHex    String?              @map("color_hex") @db.VarChar(20)
+  thumbnail   String?              @db.VarChar(500)
+  priceOnline Decimal?             @map("price_online") @db.Decimal(15, 2)
+  pricePos    Decimal?             @map("price_pos") @db.Decimal(15, 2)
+  sortOrder   Int                  @default(0) @map("sort_order")
+  status      ProductVariantStatus @default(ACTIVE)
+  product     Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, sortOrder], map: "idx_product_variants_product_sort")
+  @@map("product_variants")
+}
+
+model BranchImage {
+  id        Int     @id @default(autoincrement())
+  branchId  Int     @map("branch_id")
+  imageUrl  String  @map("image_url") @db.VarChar(500)
+  alt       String? @db.VarChar(255)
+  sortOrder Int     @default(0) @map("sort_order")
+  branch    Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, sortOrder], map: "idx_branch_images_branch_sort")
+  @@map("branch_images")
 }
 
 model Supplier {
@@ -181,7 +269,7 @@ model Supplier {
 model Warehouse {
   id                    Int                    @id @default(autoincrement())
   name                  String                 @db.VarChar(100)
-  branchId              Int?                   @map("branch_id")
+  branchId              Int                    @map("branch_id")
   type                  WarehouseType          @default(BRANCH)
   faultyProducts        FaultyProduct[]
   importReceipts        ImportReceipt[]
@@ -190,7 +278,7 @@ model Warehouse {
   stocktakings          Stocktaking[]
   transfersFrom         TransferRequest[]      @relation("TransferFrom")
   transfersTo           TransferRequest[]      @relation("TransferTo")
-  branch                Branch?                @relation(fields: [branchId], references: [id])
+  branch                Branch                 @relation(fields: [branchId], references: [id])
 
   @@unique([branchId, name], name: "uq_warehouse_branch_name")
   @@index([branchId], map: "idx_warehouses_branch")
@@ -359,7 +447,7 @@ model PosOrder {
   shiftId               Int                    @map("shift_id")
   totalAmount           Decimal                @default(0) @map("total_amount") @db.Decimal(15, 2)
   paymentMethod         PosPaymentMethod       @map("payment_method")
-  status                PosOrderStatus         @default(COMPLETED)
+  status                PosOrderStatus         @default(DRAFT)
   note                  String?                @db.VarChar(500)
   createdAt             DateTime               @default(now()) @map("created_at")
   inventoryTransactions InventoryTransaction[]
@@ -416,7 +504,7 @@ model Order {
   assignedStaffId       Int?                   @map("assigned_staff_id")
   shippingAddress       String                 @map("shipping_address") @db.VarChar(500)
   paymentMethod         OrderPaymentMethod     @map("payment_method")
-  status                OrderStatus            @default(PENDING)
+  status                OrderStatus            @default(PENDING_CONFIRMATION)
   totalAmount           Decimal                @default(0) @map("total_amount") @db.Decimal(15, 2)
   trackingNumber        String?                @map("tracking_number") @db.VarChar(100)
   note                  String?                @db.VarChar(500)
@@ -568,11 +656,200 @@ model Notification {
   @@map("notifications")
 }
 
+model ClientBanner {
+  id              Int                 @id @default(autoincrement())
+  pageKey         String              @map("page_key") @db.VarChar(80)
+  title           String?             @db.VarChar(240)
+  subtitle        String?             @db.VarChar(300)
+  ctaText         String?             @map("cta_text") @db.VarChar(120)
+  ctaLink         String?             @map("cta_link") @db.VarChar(500)
+  desktopImageUrl String?             @map("desktop_image_url") @db.VarChar(500)
+  mobileImageUrl  String?             @map("mobile_image_url") @db.VarChar(500)
+  alt             String?             @db.VarChar(255)
+  sortOrder       Int                 @default(0) @map("sort_order")
+  status          ClientContentStatus @default(ACTIVE)
+  startAt         DateTime?           @map("start_at")
+  endAt           DateTime?           @map("end_at")
+  deletedAt       DateTime?           @map("deleted_at")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  @@index([pageKey, status, sortOrder], map: "idx_client_banners_page_status_sort")
+  @@index([deletedAt], map: "idx_client_banners_deleted")
+  @@map("client_banners")
+}
+
+model ClientVideo {
+  id          Int                 @id @default(autoincrement())
+  pageKey     String?             @map("page_key") @db.VarChar(80)
+  sectionKey  String              @map("section_key") @db.VarChar(120)
+  title       String?             @db.VarChar(240)
+  description String?
+  videoUrl    String              @map("video_url") @db.VarChar(500)
+  posterUrl   String?             @map("poster_url") @db.VarChar(500)
+  autoplay    Boolean             @default(false)
+  muted       Boolean             @default(true)
+  loop        Boolean             @default(false)
+  sortOrder   Int                 @default(0) @map("sort_order")
+  status      ClientContentStatus @default(ACTIVE)
+  deletedAt   DateTime?           @map("deleted_at")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  @@index([sectionKey, status, sortOrder], map: "idx_client_videos_section_status_sort")
+  @@index([pageKey, status, sortOrder], map: "idx_client_videos_page_status_sort")
+  @@index([deletedAt], map: "idx_client_videos_deleted")
+  @@map("client_videos")
+}
+
+model Page {
+  id              Int           @id @default(autoincrement())
+  key             String        @unique @db.VarChar(120)
+  slug            String?       @unique @db.VarChar(160)
+  title           String        @db.VarChar(200)
+  description     String?
+  metaTitle       String?       @map("meta_title") @db.VarChar(200)
+  metaDescription String?       @map("meta_description") @db.VarChar(300)
+  status          ContentStatus @default(PUBLISHED)
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  sections        PageSection[]
+
+  @@index([status], map: "idx_pages_status")
+  @@map("pages")
+}
+
+model PageSection {
+  id            Int            @id @default(autoincrement())
+  pageId        Int            @map("page_id")
+  sectionKey    String         @map("section_key") @db.VarChar(120)
+  eyebrow       String?        @db.VarChar(160)
+  title         String?        @db.VarChar(240)
+  subtitle      String?        @db.VarChar(300)
+  description   String?
+  ctaLabel      String?        @map("cta_label") @db.VarChar(120)
+  ctaHref       String?        @map("cta_href") @db.VarChar(500)
+  layoutVariant String?        @map("layout_variant") @db.VarChar(80)
+  settings      Json?
+  sortOrder     Int            @default(0) @map("sort_order")
+  isActive      Boolean        @default(true) @map("is_active")
+  page          Page           @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  items         SectionItem[]
+  media         SectionMedia[]
+
+  @@unique([pageId, sectionKey], name: "uq_page_section_key")
+  @@index([pageId, sortOrder], map: "idx_page_sections_page_sort")
+  @@map("page_sections")
+}
+
+model SectionItem {
+  id         Int         @id @default(autoincrement())
+  sectionId  Int         @map("section_id")
+  itemKey    String?     @map("item_key") @db.VarChar(120)
+  title      String?     @db.VarChar(240)
+  subtitle   String?     @db.VarChar(300)
+  body       String?
+  excerpt    String?
+  href       String?     @db.VarChar(500)
+  badge      String?     @db.VarChar(80)
+  badgeColor String?     @map("badge_color") @db.VarChar(20)
+  imageUrl   String?     @map("image_url") @db.VarChar(500)
+  thumbUrl   String?     @map("thumb_url") @db.VarChar(500)
+  alt        String?     @db.VarChar(255)
+  xPosition  String?     @map("x_position") @db.VarChar(20)
+  yPosition  String?     @map("y_position") @db.VarChar(20)
+  metadata   Json?
+  sortOrder  Int         @default(0) @map("sort_order")
+  isActive   Boolean     @default(true) @map("is_active")
+  section    PageSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId, sortOrder], map: "idx_section_items_section_sort")
+  @@map("section_items")
+}
+
+model SectionMedia {
+  id        Int         @id @default(autoincrement())
+  sectionId Int         @map("section_id")
+  role      String      @db.VarChar(80)
+  mediaType MediaType   @default(IMAGE) @map("media_type")
+  url       String      @db.VarChar(500)
+  posterUrl String?     @map("poster_url") @db.VarChar(500)
+  alt       String?     @db.VarChar(255)
+  width     Int?
+  height    Int?
+  mimeType  String?     @map("mime_type") @db.VarChar(100)
+  sizeBytes Int?        @map("size_bytes")
+  sortOrder Int         @default(0) @map("sort_order")
+  section   PageSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId, role, sortOrder], map: "idx_section_media_role_sort")
+  @@map("section_media")
+}
+
+model Article {
+  id           Int           @id @default(autoincrement())
+  title        String        @db.VarChar(240)
+  slug         String        @unique @db.VarChar(260)
+  excerpt      String?
+  content      String?
+  category     String?       @db.VarChar(120)
+  badgeColor   String?       @map("badge_color") @db.VarChar(20)
+  thumbnail    String?       @db.VarChar(500)
+  thumbnailAlt String?       @map("thumbnail_alt") @db.VarChar(255)
+  publishedAt  DateTime?     @map("published_at")
+  status       ContentStatus @default(DRAFT)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  @@index([status, publishedAt], map: "idx_articles_status_published")
+  @@map("articles")
+}
+
 // ─────────────────────────────────────────
 // ENUMS
 // ─────────────────────────────────────────
 
 enum BranchStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum StoreType {
+  FLAGSHIP
+  AUTHORIZED
+  SERVICE_CENTER
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+enum ClientContentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum WebDisplayStatus {
+  ACTIVE
+  INACTIVE
+  OUT_OF_STOCK
+}
+
+enum ProductImageRole {
+  THUMBNAIL
+  GALLERY
+  HERO
+  DETAIL
+}
+
+enum ProductVariantStatus {
   ACTIVE
   INACTIVE
 }
@@ -584,9 +861,12 @@ enum UserStatus {
 }
 
 enum ProductStatus {
+  DRAFT
+  PENDING_REVIEW
   ACTIVE
+  TEMPORARILY_HIDDEN
   INACTIVE
-  OUT_OF_STOCK
+  DISCONTINUED
 }
 
 enum SupplierStatus {
@@ -595,20 +875,20 @@ enum SupplierStatus {
 }
 
 enum WarehouseType {
-  MAIN
   BRANCH
 }
 
 enum InventoryTransactionType {
-  IMPORT
-  EXPORT
+  GOODS_RECEIPT
+  POS_SALE
+  ONLINE_SALE
   TRANSFER_OUT
   TRANSFER_IN
-  POS_SELL
-  ONLINE_ORDER
-  FAULTY_REPORT
-  FAULTY_RESOLVE
-  STOCKTAKE_ADJUST
+  CUSTOMER_RETURN_RECEIPT
+  SUPPLIER_RETURN
+  STOCKTAKE_ADJUSTMENT
+  FAULTY_QUARANTINE
+  FAULTY_RELEASE
 }
 
 enum TransferStatus {
@@ -627,29 +907,32 @@ enum ShiftStatus {
 enum PosPaymentMethod {
   CASH
   CARD
-  TRANSFER
+  BANK_TRANSFER
   MOMO
   VNPAY
 }
 
 enum PosOrderStatus {
+  DRAFT
+  PENDING_PAYMENT
+  PAID
   COMPLETED
-  REFUNDED
   CANCELLED
 }
 
 enum OrderPaymentMethod {
   COD
   CARD
-  TRANSFER
+  BANK_TRANSFER
   MOMO
   VNPAY
 }
 
 enum OrderStatus {
-  PENDING
+  PENDING_CONFIRMATION
   CONFIRMED
-  PACKING
+  PREPARING
+  READY_TO_SHIP
   SHIPPING
   DELIVERED
   CANCELLED
@@ -658,7 +941,7 @@ enum OrderStatus {
 enum PaymentMethod {
   CASH
   CARD
-  TRANSFER
+  BANK_TRANSFER
   MOMO
   VNPAY
   COD
@@ -666,8 +949,11 @@ enum PaymentMethod {
 
 enum PaymentStatus {
   PENDING
-  PAID
+  PROCESSING
+  SUCCEEDED
   FAILED
+  CANCELLED
+  PARTIALLY_REFUNDED
   REFUNDED
 }
 

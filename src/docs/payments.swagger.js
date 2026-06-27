@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @swagger
  * tags:
  *   - name: Payment
@@ -19,12 +19,12 @@
  *           type: integer
  *         method:
  *           type: string
- *           enum: [COD, CARD, TRANSFER, MOMO, VNPAY]
+ *           enum: [COD, CARD, BANK_TRANSFER, MOMO, VNPAY]
  *         amount:
  *           type: number
  *         status:
  *           type: string
- *           enum: [PENDING, PAID, FAILED, REFUNDED]
+ *           enum: [PENDING, PROCESSING, SUCCEEDED, FAILED, CANCELLED, PARTIALLY_REFUNDED, REFUNDED]
  *         transactionCode:
  *           type: string
  *         paidAt:

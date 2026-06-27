@@ -1,11 +1,12 @@
-import prisma from "../../../config/prisma.js";
+import prisma from "@/config/prisma.js";
+import { STAFF_MANAGEMENT_ROLE_VALUES, ROLES } from "@/shared/constants/roles.js";
 
 // Lấy danh sách nhân viên có phân trang và filter, loại trừ CUSTOMER và đã xóa mềm
 async function findAll({ skip = 0, take = 10, roleId, status, search } = {}) {
   const where = {
     deletedAt: null,
     role: {
-      name: { in: ["STAFF", "STORE_MANAGER", "WAREHOUSE_MANAGER", "SYSTEM_ADMIN"] },
+      name: { in: [...STAFF_MANAGEMENT_ROLE_VALUES, ROLES.SYSTEM_ADMIN, ROLES.BOD] },
     },
   };
 

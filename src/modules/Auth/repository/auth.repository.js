@@ -1,7 +1,9 @@
-import prisma from "../../../config/prisma.js";
+import prisma from "@/config/prisma.js";
+
 async function findUserByEmail(email) {
   return prisma.user.findUnique({ where: { email }, include: { role: true } });
 }
+
 async function findUserById(id) {
   return prisma.user.findUnique({ where: { id }, include: { role: true } });
 }
@@ -17,10 +19,52 @@ async function createUser(data) {
 async function updateUser(id, data) {
   return prisma.user.update({ where: { id }, data });
 }
+
+async function createRefreshToken(data) {
+  return prisma.refreshToken.create({ data });
+}
+
+async function findActiveRefreshToken(tokenHash) {
+  return prisma.refreshToken.findFirst({
+    where: {
+      tokenHash,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+    include: {
+      user: { include: { role: true } },
+    },
+  });
+}
+
+async function revokeRefreshToken(tokenHash) {
+  return prisma.refreshToken.updateMany({
+    where: {
+      tokenHash,
+      revokedAt: null,
+    },
+    data: { revokedAt: new Date() },
+  });
+}
+
+async function revokeAllRefreshTokens(userId) {
+  return prisma.refreshToken.updateMany({
+    where: {
+      userId: Number(userId),
+      revokedAt: null,
+    },
+    data: { revokedAt: new Date() },
+  });
+}
+
 export {
   findUserByEmail,
   findUserById,
   findRoleByName,
   createUser,
   updateUser,
+  createRefreshToken,
+  findActiveRefreshToken,
+  revokeRefreshToken,
+  revokeAllRefreshTokens,
 };

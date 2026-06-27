@@ -56,6 +56,19 @@
  *         refreshToken:
  *           type: string
  *
+ *     ChangePasswordRequest:
+ *       type: object
+ *       required:
+ *         - oldPassword
+ *         - newPassword
+ *       properties:
+ *         oldPassword:
+ *           type: string
+ *           example: 123456
+ *         newPassword:
+ *           type: string
+ *           example: new-password-123
+ *
  *     AuthResponse:
  *       type: object
  *       properties:
@@ -74,6 +87,21 @@
  *               type: string
  *             role:
  *               type: string
+ */
+
+/**
+ * @swagger
+ * /auth/me:
+ *   get:
+ *     summary: Get current authenticated user
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Current user retrieved successfully
+ *       401:
+ *         description: Unauthorized
  */
 
 /* ====================== ROUTES ====================== */
@@ -156,7 +184,7 @@
  * @swagger
  * /auth/refresh:
  *   post:
- *     summary: Refresh access token
+ *     summary: Rotate refresh token and issue new auth tokens
  *     tags: [Auth]
  *     requestBody:
  *       required: true
@@ -167,6 +195,10 @@
  *     responses:
  *       200:
  *         description: Token refreshed successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AuthResponse'
  */
 
 /**
@@ -197,6 +229,27 @@
  *     responses:
  *       200:
  *         description: All sessions logged out successfully
+ */
+
+/**
+ * @swagger
+ * /auth/change-password:
+ *   patch:
+ *     summary: Change current user's password
+ *     tags: [Auth]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/ChangePasswordRequest'
+ *     responses:
+ *       200:
+ *         description: Password changed successfully
+ *       400:
+ *         description: Current password is incorrect
  */
 
 export {};
