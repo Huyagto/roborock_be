@@ -16,6 +16,18 @@ const PRODUCT_FIELDS = [
   "sortOrder",
 ];
 
+const CATEGORY_FIELDS = [
+  "name",
+  "slug",
+  "description",
+  "imageUrl",
+  "heroImageUrl",
+  "heroAlt",
+  "sortOrder",
+  "status",
+  "parentId",
+];
+
 const BANNER_FIELDS = [
   "pageKey",
   "title",
@@ -74,6 +86,22 @@ async function assertCategory(categoryId) {
   if (!category) throw { status: 404, code: "CATEGORY_NOT_FOUND", message: "Category not found" };
 }
 
+async function assertUniqueCategorySlug(slug, currentId = null) {
+  if (!slug) return;
+  const owner = await repo.findCategorySlugOwner(slug);
+  if (owner && owner.id !== Number(currentId)) {
+    throw { status: 409, code: "CATEGORY_SLUG_EXISTS", message: "Category slug already exists" };
+  }
+}
+
+async function assertValidCategoryParent(parentId, currentId = null) {
+  if (!parentId) return;
+  if (Number(parentId) === Number(currentId)) {
+    throw { status: 400, code: "INVALID_CATEGORY_PARENT", message: "Category cannot be its own parent" };
+  }
+  await assertCategory(parentId);
+}
+
 async function assertUniqueProduct({ slug, sku }, currentId = null) {
   if (slug) {
     const owner = await repo.findProductSlugOwner(slug);
@@ -100,6 +128,60 @@ async function listProducts(query) {
   });
 
   return { items, pagination: pagination(page, limit, total) };
+}
+
+async function listCategories(query) {
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 12);
+  const { items, total } = await repo.findCategories({
+    ...query,
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+
+  return { items, pagination: pagination(page, limit, total) };
+}
+
+async function getCategory(id) {
+  const category = await repo.findCategoryById(id);
+  if (!category) throw { status: 404, code: "CATEGORY_NOT_FOUND", message: "Category not found" };
+  return category;
+}
+
+async function getCategoryBySlug(slug) {
+  const category = await repo.findCategoryBySlug(slug);
+  if (!category) throw { status: 404, code: "CATEGORY_NOT_FOUND", message: "Category not found" };
+  return category;
+}
+
+async function applyCategoryFiles(data, files = {}) {
+  if (files.image?.[0]) {
+    data.imageUrl = await uploadImage(files.image[0].buffer, "roborock/categories");
+  }
+  if (files.heroImage?.[0]) {
+    data.heroImageUrl = await uploadImage(files.heroImage[0].buffer, "roborock/categories/hero");
+  }
+  return data;
+}
+
+async function createCategory(input, files) {
+  await assertUniqueCategorySlug(input.slug);
+  await assertValidCategoryParent(input.parentId);
+  const data = await applyCategoryFiles(pick(input, CATEGORY_FIELDS), files);
+  return repo.createCategory(data);
+}
+
+async function updateCategory(id, input, files) {
+  await getCategory(id);
+  await assertUniqueCategorySlug(input.slug, id);
+  await assertValidCategoryParent(input.parentId, id);
+  const data = await applyCategoryFiles(pick(input, CATEGORY_FIELDS), files);
+  return repo.updateCategory(id, data);
+}
+
+async function deleteCategory(id) {
+  await getCategory(id);
+  return repo.archiveCategory(id);
 }
 
 async function getProduct(id) {
@@ -322,6 +404,12 @@ function formatPageSection(section) {
 }
 
 export {
+  listCategories,
+  getCategory,
+  getCategoryBySlug,
+  createCategory,
+  updateCategory,
+  deleteCategory,
   listProducts,
   getProduct,
   createProduct,

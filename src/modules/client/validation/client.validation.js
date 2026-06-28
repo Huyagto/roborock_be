@@ -16,6 +16,13 @@ const productQuerySchema = z.object({
   sortOrder: z.enum(["asc", "desc"]).default("asc"),
 });
 
+const categoryQuerySchema = z.object({
+  page: numberLike(z.number().int().positive().default(1)),
+  limit: numberLike(z.number().int().positive().max(100).default(50)),
+  search: z.string().optional(),
+  parentId: numberLike(z.number().int().positive().optional()),
+});
+
 const bannerQuerySchema = z.object({
   page: z.string().optional(),
 });
@@ -31,6 +38,7 @@ const pageSectionQuerySchema = z.object({
 
 export {
   productQuerySchema,
+  categoryQuerySchema,
   bannerQuerySchema,
   videoQuerySchema,
   pageSectionQuerySchema,

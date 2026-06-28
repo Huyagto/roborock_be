@@ -9,6 +9,22 @@ async function listProducts(req, res, next) {
   }
 }
 
+async function listCategories(req, res, next) {
+  try {
+    return success(res, 200, "Client categories retrieved successfully", await service.listCategories(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getCategoryBySlug(req, res, next) {
+  try {
+    return success(res, 200, "Client category retrieved successfully", await service.getCategoryBySlug(req.params.slug));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function getProductBySlug(req, res, next) {
   try {
     return success(res, 200, "Client product retrieved successfully", await service.getProductBySlug(req.params.slug));
@@ -42,6 +58,8 @@ async function listPageSections(req, res, next) {
 }
 
 export {
+  listCategories,
+  getCategoryBySlug,
   listProducts,
   getProductBySlug,
   listBanners,

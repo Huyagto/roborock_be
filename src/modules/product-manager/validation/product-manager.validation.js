@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const displayStatusSchema = z.enum(["ACTIVE", "INACTIVE", "OUT_OF_STOCK"]);
 const contentStatusSchema = z.enum(["ACTIVE", "INACTIVE"]);
+const categoryStatusSchema = z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]);
 
 const ALLOWED_SECTION_KEYS = [
   "home.hero",
@@ -63,6 +64,27 @@ const productCreateSchema = z.object({
 });
 
 const productUpdateSchema = productCreateSchema.partial().strict();
+
+const categoryQuerySchema = paginationQuerySchema.extend({
+  status: categoryStatusSchema.optional(),
+  parentId: numberLike(z.number().int().positive().optional()),
+  sortBy: z.enum(["createdAt", "name", "sortOrder"]).default("sortOrder"),
+  sortOrder: z.enum(["asc", "desc"]).default("asc"),
+});
+
+const categoryCreateSchema = z.object({
+  name: z.string().min(1).max(100),
+  slug: z.string().min(1).max(120),
+  description: z.string().optional().nullable(),
+  imageUrl: z.string().max(500).optional().nullable(),
+  heroImageUrl: z.string().max(500).optional().nullable(),
+  heroAlt: z.string().max(255).optional().nullable(),
+  sortOrder: numberLike(z.number().int().nonnegative().default(0)),
+  status: categoryStatusSchema.default("PUBLISHED"),
+  parentId: numberLike(z.number().int().positive().optional().nullable()),
+});
+
+const categoryUpdateSchema = categoryCreateSchema.partial().strict();
 
 const imageCreateSchema = z.object({
   alt: z.string().max(255).optional().nullable(),
@@ -141,6 +163,9 @@ export {
   productQuerySchema,
   productCreateSchema,
   productUpdateSchema,
+  categoryQuerySchema,
+  categoryCreateSchema,
+  categoryUpdateSchema,
   imageCreateSchema,
   imageUpdateSchema,
   bannerQuerySchema,

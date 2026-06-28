@@ -20,7 +20,19 @@ const videoUpload = mediaUpload.fields([
   { name: "poster", maxCount: 1 },
 ]);
 
+const categoryUpload = upload.fields([
+  { name: "image", maxCount: 1 },
+  { name: "heroImage", maxCount: 1 },
+]);
+
 router.use(...canManageClientContent);
+
+router.get("/categories", validate(validation.categoryQuerySchema, "query"), controller.listCategories);
+router.get("/categories/slug/:slug", controller.getCategoryBySlug);
+router.get("/categories/:id", controller.getCategory);
+router.post("/categories", categoryUpload, validate(validation.categoryCreateSchema), controller.createCategory);
+router.patch("/categories/:id", categoryUpload, validate(validation.categoryUpdateSchema), controller.updateCategory);
+router.delete("/categories/:id", controller.deleteCategory);
 
 router.get("/products", validate(validation.productQuerySchema, "query"), controller.listProducts);
 router.get("/products/:id", controller.getProduct);

@@ -69,6 +69,7 @@ async function main() {
   await prisma.role.createMany({
     skipDuplicates: true,
     data: [
+      { name: "ADMIN" },
       { name: "SYSTEM_ADMIN" },
       { name: "BOD" },
       { name: "OPERATIONS_MANAGER" },
@@ -95,6 +96,7 @@ async function main() {
 
   const usersData = [
     { fullName: "System Admin",       email: "admin@roborock.com",     roleId: roleMap.SYSTEM_ADMIN },
+    { fullName: "Product Manager",    email: "pm@roborock.com",        roleId: roleMap.PRODUCT_MANAGER },
     { fullName: "Warehouse Manager",  email: "warehouse@roborock.com", roleId: roleMap.WAREHOUSE_MANAGER },
     { fullName: "Store Manager Q1",   email: "store.q1@roborock.com",  roleId: roleMap.STORE_MANAGER },
     { fullName: "Store Manager Q7",   email: "store.q7@roborock.com",  roleId: roleMap.STORE_MANAGER },
@@ -393,6 +395,7 @@ async function main() {
   console.log("✅ Seed completed!");
   console.log("📋 Test accounts (password: 123456):");
   console.log("   admin@roborock.com      → SYSTEM_ADMIN");
+  console.log("   pm@roborock.com         → PRODUCT_MANAGER");
   console.log("   warehouse@roborock.com  → WAREHOUSE_MANAGER");
   console.log("   store.q1@roborock.com   → STORE_MANAGER");
   console.log("   staff1@roborock.com     → STAFF");

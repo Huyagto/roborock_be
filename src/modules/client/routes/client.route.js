@@ -5,6 +5,8 @@ import { validate } from "@/middleware/index.js";
 
 const router = express.Router();
 
+router.get("/categories", validate(validation.categoryQuerySchema, "query"), controller.listCategories);
+router.get("/categories/:slug", controller.getCategoryBySlug);
 router.get("/products", validate(validation.productQuerySchema, "query"), controller.listProducts);
 router.get("/products/:slug", controller.getProductBySlug);
 router.get("/banners", validate(validation.bannerQuerySchema, "query"), controller.listBanners);

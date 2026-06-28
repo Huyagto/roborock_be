@@ -44,6 +44,54 @@ async function deleteProduct(req, res, next) {
   }
 }
 
+async function listCategories(req, res, next) {
+  try {
+    return ok(res, "Categories retrieved successfully", await service.listCategories(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getCategory(req, res, next) {
+  try {
+    return ok(res, "Category retrieved successfully", await service.getCategory(req.params.id));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getCategoryBySlug(req, res, next) {
+  try {
+    return ok(res, "Category retrieved successfully", await service.getCategoryBySlug(req.params.slug));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function createCategory(req, res, next) {
+  try {
+    return created(res, "Category created successfully", await service.createCategory(req.validated, req.files));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateCategory(req, res, next) {
+  try {
+    return ok(res, "Category updated successfully", await service.updateCategory(req.params.id, req.validated, req.files));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function deleteCategory(req, res, next) {
+  try {
+    return ok(res, "Category archived successfully", await service.deleteCategory(req.params.id));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function listProductImages(req, res, next) {
   try {
     return ok(res, "Product images retrieved successfully", await service.listProductImages(req.params.productId));
@@ -193,6 +241,12 @@ async function updatePageSection(req, res, next) {
 }
 
 export {
+  listCategories,
+  getCategory,
+  getCategoryBySlug,
+  createCategory,
+  updateCategory,
+  deleteCategory,
   listProducts,
   getProduct,
   createProduct,

@@ -22,6 +22,27 @@ async function listProducts(query) {
   return { items, pagination: pagination(page, limit, total) };
 }
 
+async function listCategories(query) {
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 50);
+  const { items, total } = await repo.findCategories({
+    ...query,
+    status: "PUBLISHED",
+    skip: (page - 1) * limit,
+    take: limit,
+    sortBy: "sortOrder",
+    sortOrder: "asc",
+  });
+
+  return { items, pagination: pagination(page, limit, total) };
+}
+
+async function getCategoryBySlug(slug) {
+  const category = await repo.findCategoryBySlug(slug, true);
+  if (!category) throw { status: 404, code: "CATEGORY_NOT_FOUND", message: "Category not found" };
+  return category;
+}
+
 async function getProductBySlug(slug) {
   const product = await repo.findProductBySlug(slug);
   if (!product) throw { status: 404, code: "PRODUCT_NOT_FOUND", message: "Product not found" };
@@ -63,6 +84,8 @@ function formatPageSection(section) {
 }
 
 export {
+  listCategories,
+  getCategoryBySlug,
   listProducts,
   getProductBySlug,
   listBanners,
