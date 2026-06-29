@@ -1,5 +1,5 @@
-import * as repo from "@/modules/product-manager/repository/product-manager.repository.js";
-import { ALLOWED_SECTION_KEYS } from "@/modules/product-manager/validation/product-manager.validation.js";
+import * as repo from "@/modules/content-management/repository/content-management.repository.js";
+import { ALLOWED_SECTION_KEYS } from "@/modules/content-management/validation/content-management.validation.js";
 import { uploadImage, uploadVideo } from "@/config/cloudinary.js";
 
 const PRODUCT_FIELDS = [
@@ -265,7 +265,9 @@ async function listBanners(query) {
   const page = Number(query.page || 1);
   const limit = Number(query.limit || 12);
   const { items, total } = await repo.findBanners({
-    ...query,
+    search: query.search,
+    status: query.status,
+    pageKey: query.pageKey,
     skip: (page - 1) * limit,
     take: limit,
   });
@@ -305,10 +307,13 @@ async function deleteBanner(id) {
 }
 
 async function listVideos(query) {
-  const page = Number(query.page || 1);
-  const limit = Number(query.limit || 12);
+  const page = Number(query.page);
+  const limit = Number(query.limit);
   const { items, total } = await repo.findVideos({
-    ...query,
+    search: query.search,
+    status: query.status,
+    pageKey: query.pageKey,
+    sectionKey: query.sectionKey,
     skip: (page - 1) * limit,
     take: limit,
   });

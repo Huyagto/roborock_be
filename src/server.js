@@ -1,8 +1,18 @@
+import http from "node:http";
 import app from "@/app.js";
 import env from "@/config/env.js";
 
-const port = env.PORT;
+const port = Number(env.PORT || 5000);
 
-app.listen(port, () => {
+const server = http.createServer(app);
+
+server.listen(port, "0.0.0.0", () => {
   console.log(`Server is running on port ${port}`);
+  console.log("address:", server.address());
 });
+
+server.on("error", (err) => {
+  console.error("Server error:", err);
+});
+
+setInterval(() => {}, 1000 * 60 * 60);

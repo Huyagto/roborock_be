@@ -1,4 +1,4 @@
-import * as repo from "@/modules/product-manager/repository/product-manager.repository.js";
+import * as repo from "@/modules/content-management/repository/content-management.repository.js";
 
 function pagination(page, limit, total) {
   return {
@@ -50,7 +50,7 @@ async function getProductBySlug(slug) {
 }
 
 async function listBanners(query) {
-  return repo.findActiveBanners(query);
+  return repo.findActiveBanners({ pageKey: query.page });
 }
 
 async function listVideos(query) {

@@ -289,10 +289,17 @@ async function setPrimaryProductImage(imageId) {
   });
 }
 
-function bannerWhere({ search, status, pageKey, page } = {}) {
+function asContentPageKey(value) {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function bannerWhere({ search, status, pageKey } = {}) {
   const where = { deletedAt: null };
   if (status) where.status = status;
-  if (pageKey || page) where.pageKey = pageKey || page;
+  const contentPageKey = asContentPageKey(pageKey);
+  if (contentPageKey) where.pageKey = contentPageKey;
   if (search) {
     where.OR = [
       { title: { contains: search, mode: "insensitive" } },
@@ -302,10 +309,11 @@ function bannerWhere({ search, status, pageKey, page } = {}) {
   return where;
 }
 
-function videoWhere({ search, status, pageKey, sectionKey, page } = {}) {
+function videoWhere({ search, status, pageKey, sectionKey } = {}) {
   const where = { deletedAt: null };
   if (status) where.status = status;
-  if (pageKey || page) where.pageKey = pageKey || page;
+  const contentPageKey = asContentPageKey(pageKey);
+  if (contentPageKey) where.pageKey = contentPageKey;
   if (sectionKey) where.sectionKey = sectionKey;
   if (search) {
     where.OR = [
@@ -316,8 +324,14 @@ function videoWhere({ search, status, pageKey, sectionKey, page } = {}) {
   return where;
 }
 
-async function findBanners({ skip = 0, take = 12, ...filters } = {}) {
-  const where = bannerWhere(filters);
+async function findBanners({
+  skip = 0,
+  take = 12,
+  search,
+  status,
+  pageKey,
+} = {}) {
+  const where = bannerWhere({ search, status, pageKey });
   const [items, total] = await Promise.all([
     prisma.clientBanner.findMany({
       where,
@@ -330,10 +344,10 @@ async function findBanners({ skip = 0, take = 12, ...filters } = {}) {
   return { items, total };
 }
 
-async function findActiveBanners(filters = {}) {
+async function findActiveBanners({ pageKey } = {}) {
   return prisma.clientBanner.findMany({
     where: {
-      ...bannerWhere({ ...filters, status: "ACTIVE" }),
+      ...bannerWhere({ pageKey, status: "ACTIVE" }),
       OR: [
         { startAt: null },
         { startAt: { lte: new Date() } },
@@ -376,8 +390,15 @@ async function softDeleteBanner(id) {
   });
 }
 
-async function findVideos({ skip = 0, take = 12, ...filters } = {}) {
-  const where = videoWhere(filters);
+async function findVideos({
+  skip = 0,
+  take = 12,
+  search,
+  status,
+  pageKey,
+  sectionKey,
+} = {}) {
+  const where = videoWhere({ search, status, pageKey, sectionKey });
   const [items, total] = await Promise.all([
     prisma.clientVideo.findMany({
       where,
@@ -390,9 +411,9 @@ async function findVideos({ skip = 0, take = 12, ...filters } = {}) {
   return { items, total };
 }
 
-async function findActiveVideos(filters = {}) {
+async function findActiveVideos({ pageKey, sectionKey } = {}) {
   return prisma.clientVideo.findMany({
-    where: videoWhere({ ...filters, status: "ACTIVE" }),
+    where: videoWhere({ pageKey, sectionKey, status: "ACTIVE" }),
     orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
   });
 }

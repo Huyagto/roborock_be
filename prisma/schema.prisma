@@ -12,11 +12,43 @@ datasource db {
 }
 
 model Role {
-  id    Int    @id @default(autoincrement())
-  name  String @unique @db.VarChar(50)
-  users User[]
+  id          Int              @id @default(autoincrement())
+  name        String           @unique @db.VarChar(50)
+  users       User[]
+  permissions RolePermission[]
 
   @@map("roles")
+}
+
+model Permission {
+  id              Int              @id @default(autoincrement())
+  key             String           @unique @db.VarChar(120)
+  name            String           @db.VarChar(160)
+  moduleKey       String           @default("general") @map("module_key") @db.VarChar(80)
+  moduleName      String           @default("General") @map("module_name") @db.VarChar(120)
+  actionKey       String           @default("manage") @map("action_key") @db.VarChar(80)
+  description     String?          @db.VarChar(500)
+  sortOrder       Int              @default(0) @map("sort_order")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  rolePermissions RolePermission[]
+  userPermissions UserPermission[]
+
+  @@index([moduleKey, sortOrder], map: "idx_permissions_module_sort")
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           Int        @id @default(autoincrement())
+  roleId       Int        @map("role_id")
+  permissionId Int        @map("permission_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId], map: "uq_role_permissions_role_permission")
+  @@index([permissionId], map: "idx_role_permissions_permission")
+  @@map("role_permissions")
 }
 
 model Branch {
@@ -87,8 +119,22 @@ model User {
   transfersRequested    TransferRequest[]      @relation("TransferRequestedBy")
   role                  Role                   @relation(fields: [roleId], references: [id])
   deletedAt             DateTime?              @map("deleted_at")
+  permissions           UserPermission[]
 
   @@map("users")
+}
+
+model UserPermission {
+  id           Int        @id @default(autoincrement())
+  userId       Int        @map("user_id")
+  permissionId Int        @map("permission_id")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, permissionId], map: "uq_user_permissions_user_permission")
+  @@index([permissionId], map: "idx_user_permissions_permission")
+  @@map("user_permissions")
 }
 
 model OAuthAccount {
@@ -654,6 +700,26 @@ model Notification {
 
   @@index([userId, isRead], map: "idx_notifications_user_read")
   @@map("notifications")
+}
+
+model MediaAsset {
+  id            Int       @id @default(autoincrement())
+  publicPath    String    @unique @map("public_path") @db.VarChar(500)
+  localPath     String?   @map("local_path") @db.VarChar(500)
+  fileName      String    @map("file_name") @db.VarChar(255)
+  mediaType     MediaType @default(IMAGE) @map("media_type")
+  mimeType      String?   @map("mime_type") @db.VarChar(120)
+  sizeBytes     Int?      @map("size_bytes")
+  width         Int?
+  height        Int?
+  cloudinaryUrl String    @map("cloudinary_url") @db.VarChar(500)
+  publicId      String?   @map("public_id") @db.VarChar(255)
+  sourceRefs    Json?     @map("source_refs")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([mediaType], map: "idx_media_assets_type")
+  @@map("media_assets")
 }
 
 model ClientBanner {

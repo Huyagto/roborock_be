@@ -1,11 +1,24 @@
 import prisma from "@/config/prisma.js";
 
+const userWithAccess = {
+  role: {
+    include: {
+      permissions: {
+        include: { permission: true },
+      },
+    },
+  },
+  permissions: {
+    include: { permission: true },
+  },
+};
+
 async function findUserByEmail(email) {
-  return prisma.user.findUnique({ where: { email }, include: { role: true } });
+  return prisma.user.findUnique({ where: { email }, include: userWithAccess });
 }
 
 async function findUserById(id) {
-  return prisma.user.findUnique({ where: { id }, include: { role: true } });
+  return prisma.user.findUnique({ where: { id }, include: userWithAccess });
 }
 
 async function findRoleByName(name) {
@@ -32,7 +45,7 @@ async function findActiveRefreshToken(tokenHash) {
       expiresAt: { gt: new Date() },
     },
     include: {
-      user: { include: { role: true } },
+      user: { include: userWithAccess },
     },
   });
 }

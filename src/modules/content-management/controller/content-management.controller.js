@@ -1,4 +1,4 @@
-import * as service from "@/modules/product-manager/service/product-manager.service.js";
+import * as service from "@/modules/content-management/service/content-management.service.js";
 import success from "@/shared/responses/success.js";
 
 const ok = (res, message, data) => success(res, 200, message, data);

@@ -2,6 +2,8 @@ import { ZodError } from "zod";
 import errorResponse from "@/shared/responses/error.js";
 
 function errorMiddleware(err, req, res, next) {
+    console.error("🔥 BACKEND ERROR:", err);
+  console.error("PATH:", req.method, req.originalUrl);
   if (res.headersSent) {
     return next(err);
   }

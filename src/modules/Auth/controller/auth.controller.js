@@ -1,6 +1,7 @@
 import * as service from "@/modules/Auth/service/auth.service.js";
 import MESSAGES from "@/shared/constants/messages.js";
 import success from "@/shared/responses/success.js";
+import { registerRealtimeClient } from "@/shared/realtime/event-bus.js";
 
 function requestMeta(req) {
   return {
@@ -81,6 +82,37 @@ async function me(req, res, next) {
   }
 }
 
+async function permissions(req, res, next) {
+  try {
+    const user = await service.getCurrentUser(req.user.id);
+    return success(res, 200, "Permissions retrieved successfully", {
+      permissions: user.permissions,
+      role: user.role,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function events(req, res) {
+  res.set({
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+  });
+  res.flushHeaders?.();
+
+  const unregister = registerRealtimeClient(req.user, res);
+  const heartbeat = setInterval(() => {
+    res.write(": heartbeat\n\n");
+  }, 25000);
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    unregister();
+  });
+}
+
 async function changePassword(req, res, next) {
   try {
     await service.changePassword(req.user.id, req.validated);
@@ -99,5 +131,7 @@ export {
   logout,
   logoutAll,
   me,
+  permissions,
+  events,
   changePassword,
 };

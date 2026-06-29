@@ -20,6 +20,8 @@ router.post('/logout-all',  authMiddleware,                     controller.logou
 
 // Current session
 router.get('/me', authMiddleware, controller.me);
+router.get('/permissions', authMiddleware, controller.permissions);
+router.get('/events', authMiddleware, controller.events);
 router.patch(
   '/change-password',
   authMiddleware,

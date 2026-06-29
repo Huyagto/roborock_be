@@ -1,8 +1,9 @@
 import { Router } from "express";
 import {
+  accessManagementRouter,
   authRouter,
   clientRouter,
-  productManagerRouter,
+  contentManagementRouter,
   productsRouter,
   usersRouter,
 } from "@/modules/index.js";
@@ -16,7 +17,8 @@ router.get("/health", (req, res) => {
 router.use("/auth", authRouter);
 router.use("/users", usersRouter);
 router.use("/products", productsRouter);
-router.use("/product-manager", productManagerRouter);
+router.use("/content-management", contentManagementRouter);
 router.use("/client", clientRouter);
+router.use("/access-management", accessManagementRouter);
 
 export default router;

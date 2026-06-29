@@ -18,16 +18,31 @@ async function authMiddleware(req, res, next) {
         status: "ACTIVE",
         deletedAt: null,
       },
-      include: { role: true },
+      include: {
+        role: {
+          include: {
+            permissions: {
+              include: { permission: true },
+            },
+          },
+        },
+        permissions: {
+          include: { permission: true },
+        },
+      },
     });
 
     if (!user) {
       return errorResponse(res, 401, "Invalid token");
     }
 
+    const rolePermissions = user.role?.permissions?.map((item) => item.permission.key) || [];
+    const userPermissions = user.permissions?.map((item) => item.permission.key) || [];
+
     req.user = {
       id: user.id,
       role: user.role.name,
+      permissions: [...new Set([...rolePermissions, ...userPermissions])],
     };
 
     next();

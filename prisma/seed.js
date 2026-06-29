@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
-import { PrismaClient } from "../generated/prisma/client.ts";
+import { PrismaClient } from "@prisma/client";
 import PRODUCTS_JSON from "./products.json" with { type: "json" };
 
 const connectionString = process.env.DIRECT_URL ?? process.env.DATABASE_URL;
@@ -14,6 +14,124 @@ const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
 
 const skuBaseCounters = {};
+
+const PERMISSION_MODULES = {
+  product: ["client-content", "Nội dung client", 10],
+  category: ["client-content", "Nội dung client", 20],
+  product_image: ["client-content", "Nội dung client", 30],
+  banner: ["client-content", "Nội dung client", 40],
+  video: ["client-content", "Nội dung client", 50],
+  page_section: ["client-content", "Nội dung client", 60],
+  analytics: ["analytics", "Phân tích", 10],
+  user: ["system-admin", "Quản trị hệ thống", 10],
+  role: ["system-admin", "Quản trị hệ thống", 20],
+  permission: ["system-admin", "Quản trị hệ thống", 30],
+  system: ["system-admin", "Quản trị hệ thống", 40],
+  audit_log: ["system-admin", "Quản trị hệ thống", 50],
+  pos: ["pos", "POS", 10],
+  inventory: ["inventory", "Kho vận", 10],
+  stocktake: ["inventory", "Kho vận", 20],
+  repair: ["service", "Bảo hành sửa chữa", 10],
+};
+
+function permissionCatalogItem([key, name], index) {
+  const [resource, action = "manage"] = key.split(".");
+  const [moduleKey, moduleName, moduleSort] = PERMISSION_MODULES[resource] || ["general", "General", 999];
+
+  return {
+    key,
+    name,
+    moduleKey,
+    moduleName,
+    actionKey: action,
+    sortOrder: moduleSort * 100 + index,
+  };
+}
+
+const PERMISSIONS = [
+  ["product.read", "View products"],
+  ["product.create", "Create products"],
+  ["product.update", "Update products"],
+  ["product.delete", "Delete products"],
+  ["category.read", "View categories"],
+  ["category.create", "Create categories"],
+  ["category.update", "Update categories"],
+  ["category.delete", "Delete categories"],
+  ["product_image.read", "View product images"],
+  ["product_image.create", "Create product images"],
+  ["product_image.update", "Update product images"],
+  ["product_image.delete", "Delete product images"],
+  ["banner.read", "View client banners"],
+  ["banner.create", "Create client banners"],
+  ["banner.update", "Update client banners"],
+  ["banner.delete", "Delete client banners"],
+  ["video.read", "View client videos"],
+  ["video.create", "Create client videos"],
+  ["video.update", "Update client videos"],
+  ["video.delete", "Delete client videos"],
+  ["page_section.read", "View client page sections"],
+  ["page_section.update", "Update client page sections"],
+  ["analytics.read", "View analytics"],
+  ["user.read", "View users"],
+  ["user.update", "Update users"],
+  ["role.read", "View roles"],
+  ["role.update", "Update roles"],
+  ["permission.assign", "Assign permissions"],
+  ["system.role.manage", "Manage system roles"],
+  ["system.permission.manage", "Manage system permissions"],
+  ["system.workflow.manage", "Manage system workflows"],
+  ["system.audit.view", "View system audit"],
+  ["audit_log.read", "View audit logs"],
+  ["system.setting.read", "View system settings"],
+  ["pos.sale.create", "Create POS sales"],
+  ["pos.checkout.create", "Create POS checkout"],
+  ["inventory.read", "View inventory"],
+  ["inventory.inbound.create", "Create inbound inventory"],
+  ["inventory.outbound.create", "Create outbound inventory"],
+  ["stocktake.read", "View stocktakes"],
+  ["repair.read", "View repairs"],
+  ["repair.update", "Update repairs"],
+  ["repair.part.read", "View repair parts"],
+];
+
+const PRODUCT_MANAGER_PERMISSIONS = [
+  "product.read",
+  "product.create",
+  "product.update",
+  "product.delete",
+  "category.read",
+  "category.create",
+  "category.update",
+  "category.delete",
+  "product_image.read",
+  "product_image.create",
+  "product_image.update",
+  "product_image.delete",
+  "banner.read",
+  "banner.create",
+  "banner.update",
+  "banner.delete",
+  "video.read",
+  "video.create",
+  "video.update",
+  "video.delete",
+  "page_section.read",
+  "page_section.update",
+  "analytics.read",
+];
+
+const ROLE_PERMISSION_KEYS = {
+  ADMIN: PERMISSIONS.map(([key]) => key),
+  SYSTEM_ADMIN: PERMISSIONS.map(([key]) => key),
+  PRODUCT_MANAGER: PRODUCT_MANAGER_PERMISSIONS,
+  POS_STAFF: ["pos.sale.create", "pos.checkout.create"],
+  WAREHOUSE_STAFF: ["inventory.read", "inventory.inbound.create", "inventory.outbound.create", "stocktake.read"],
+  WAREHOUSE_MANAGER: ["inventory.read", "inventory.inbound.create", "inventory.outbound.create", "stocktake.read"],
+  TECHNICAL_STAFF: ["repair.read", "repair.update", "repair.part.read"],
+  CUSTOMER_SERVICE_STAFF: ["repair.read"],
+  HR_MANAGER: ["user.read", "user.update"],
+  BOD: ["analytics.read", "audit_log.read"],
+};
 
 function getCategorySlug(tags = []) {
   const categoryMapping = {
@@ -91,6 +209,49 @@ async function main() {
   const roleMap = {};
   roles.forEach((r) => (roleMap[r.name] = r.id));
 
+  // ── Permissions ───────────────────────────────────────
+  await prisma.permission.createMany({
+    skipDuplicates: true,
+    data: PERMISSIONS.map(permissionCatalogItem),
+  });
+
+  for (const permission of PERMISSIONS.map(permissionCatalogItem)) {
+    await prisma.permission.update({
+      where: { key: permission.key },
+      data: {
+        name: permission.name,
+        moduleKey: permission.moduleKey,
+        moduleName: permission.moduleName,
+        actionKey: permission.actionKey,
+        sortOrder: permission.sortOrder,
+      },
+    });
+  }
+
+  const permissions = await prisma.permission.findMany();
+  const permissionMap = {};
+  permissions.forEach((permission) => (permissionMap[permission.key] = permission.id));
+
+  const rolePermissionRows = [];
+  Object.entries(ROLE_PERMISSION_KEYS).forEach(([roleName, permissionKeys]) => {
+    const roleId = roleMap[roleName];
+    if (!roleId) return;
+
+    permissionKeys.forEach((permissionKey) => {
+      const permissionId = permissionMap[permissionKey];
+      if (permissionId) {
+        rolePermissionRows.push({ roleId, permissionId });
+      }
+    });
+  });
+
+  if (rolePermissionRows.length) {
+    await prisma.rolePermission.createMany({
+      skipDuplicates: true,
+      data: rolePermissionRows,
+    });
+  }
+
   // ── Users ──────────────────────────────────────────────
   const password = await bcrypt.hash("123456", 10);
 
@@ -149,8 +310,8 @@ async function main() {
   await prisma.branchStaff.createMany({
     skipDuplicates: true,
     data: [
-      { branchId: branchMap["Chi Nhánh Quận 1"], staffId: userMap["staff1@roborock.com"] },
-      { branchId: branchMap["Chi Nhánh Quận 7"], staffId: userMap["staff2@roborock.com"] },
+      { branchId: branchMap["Chi Nhánh Quận 1"], staffId: userMap["Q1@roborock.com"] },
+      { branchId: branchMap["Chi Nhánh Quận 7"], staffId: userMap["Q7@roborock.com"] },
     ],
   });
 

@@ -9,22 +9,26 @@ import {
 import env from "@/config/env.js";
 import {
   ADMIN_PORTAL_ROLE_VALUES,
-  BACKOFFICE_ROLE_VALUES,
   ROLES,
+  STAFF_PORTAL_ROLE_VALUES,
 } from "@/shared/constants/roles.js";
 
 const ROLE_GROUPS = {
   customer: [ROLES.CUSTOMER],
-  staff: BACKOFFICE_ROLE_VALUES,
+  staff: STAFF_PORTAL_ROLE_VALUES,
   admin: ADMIN_PORTAL_ROLE_VALUES,
 };
 
 function userDto(user) {
+  const rolePermissions = user.role?.permissions?.map((item) => item.permission.key) || [];
+  const userPermissions = user.permissions?.map((item) => item.permission.key) || [];
+
   return {
     id: user.id,
     fullName: user.fullName,
     email: user.email,
     role: user.role.name,
+    permissions: [...new Set([...rolePermissions, ...userPermissions])].sort(),
   };
 }
 

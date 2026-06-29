@@ -2,13 +2,14 @@
   "type": "module",
   "scripts": {
     "start": "node --import ./register-alias.mjs src/server.js",
-    "dev": "node --import ./register-alias.mjs src/server.js",
+    "dev": "nodemon --exec \"node --import ./register-alias.mjs\" src/server.js",
     "db:generate": "prisma generate",
     "db:status": "prisma migrate status",
     "db:deploy": "prisma migrate deploy",
     "db:migration": "prisma migrate dev --create-only",
     "db:seed": "node prisma/seed.js",
-    "db:setup": "npm run db:deploy && npm run db:seed && npm run db:generate"
+    "db:setup": "npm run db:deploy && npm run db:seed && npm run db:generate",
+    "media:upload-public": "node --import ./register-alias.mjs scripts/upload-public-media-to-cloudinary-and-db.mjs"
   },
   "devDependencies": {
     "prisma": "^7.8.0"
@@ -23,6 +24,7 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.2.0",
     "node-cron": "^4.5.0",
+    "nodemon": "^3.1.14",
     "pg": "^8.22.0",
     "swagger-jsdoc": "^6.3.0",
     "swagger-ui-express": "^5.0.1",
