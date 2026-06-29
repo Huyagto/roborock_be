@@ -870,6 +870,13 @@ async function completePosPickRequest(id, { actorId }) {
     });
     if (!order) return null;
     if (order.status === "COMPLETED") return updatePosOrderStatus(id, { status: "COMPLETED" });
+    if (order.status === "CANCELLED") {
+      throw {
+        status: 400,
+        message: "Cancelled POS order cannot be picked",
+        code: "VALIDATION_ERROR",
+      };
+    }
 
     for (const item of order.items) {
       await consumeBranchInventory(tx, {

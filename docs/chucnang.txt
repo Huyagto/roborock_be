@@ -1,0 +1,198 @@
+1. POS_STAFF
+- Đăng nhập hệ thống POS
+- Xem dashboard cá nhân
+- Tìm kiếm sản phẩm
+- Xem chi tiết sản phẩm
+- Xem tồn kho tại chi nhánh đang làm việc
+- Xem giá bán, khuyến mãi
+- Tạo đơn bán tại quầy
+- Thêm/xóa/sửa sản phẩm trong đơn
+- Áp dụng mã giảm giá
+- Chọn khách hàng cho đơn
+- Tạo khách hàng mới
+- Cập nhật thông tin khách hàng cơ bản
+- Xác nhận thanh toán
+- Ghi nhận phương thức thanh toán
+- In/xuất hóa đơn
+- Xem danh sách đơn do mình tạo
+- Xem chi tiết đơn
+- Hủy đơn khi đơn chưa thanh toán
+- Tạo yêu cầu đổi trả
+- Tạo yêu cầu bảo hành
+- Xem trạng thái bảo hành/đổi trả
+- Xem thông báo nội bộ liên quan đến đơn
+2. CUSTOMER_SERVICE_STAFF
+- Đăng nhập dashboard CSKH
+- Xem danh sách đơn online
+- Lọc đơn theo trạng thái
+- Xem chi tiết đơn online
+- Xác nhận đơn online
+- Cập nhật thông tin khách hàng trong đơn
+- Cập nhật địa chỉ giao hàng
+- Chuyển đơn cho chi nhánh xử lý
+- Gửi yêu cầu xuất hàng tới kho chi nhánh
+- Hủy đơn online theo điều kiện
+- Ghi chú nội bộ cho đơn hàng
+- Xem lịch sử chăm sóc khách hàng
+- Tạo yêu cầu bảo hành
+- Tạo yêu cầu đổi trả
+- Xem trạng thái giao hàng
+3. WAREHOUSE_STAFF
+- Đăng nhập dashboard kho
+- Xem tồn kho chi nhánh
+- Xem chi tiết tồn kho theo sản phẩm/SKU
+- Xem danh sách đơn chờ xuất kho
+- Xác nhận đã nhận yêu cầu xuất kho
+- Cập nhật trạng thái chuẩn bị hàng
+- Xác nhận xuất kho cho đơn
+- Tạo phiếu xuất kho
+- Xem danh sách phiếu nhập kho
+- Xác nhận nhập kho
+- Cập nhật số lượng nhập thực tế
+- Xem danh sách yêu cầu chuyển kho
+- Xác nhận yêu cầu chuyển kho từ manager/supervisor
+- Tạo phiếu xuất chuyển kho
+- Xác nhận đã gửi hàng chuyển kho
+- Xác nhận nhận hàng chuyển kho
+- Thực hiện kiểm kê kho trên hệ thống
+- Nhập số lượng kiểm kê thực tế
+- Tạo báo cáo chênh lệch tồn kho
+- Gửi báo cáo kho cho supervisor
+- Xem lịch sử nhập/xuất/tồn
+- Xem cảnh báo sản phẩm sắp hết hàng
+4. TECHNICAL_STAFF
+- Đăng nhập dashboard kỹ thuật
+- Xem danh sách yêu cầu bảo hành
+- Xem danh sách sản phẩm lỗi
+- Tiếp nhận case lỗi trên hệ thống
+- Cập nhật kết quả kiểm tra kỹ thuật
+- Phân loại lỗi: lỗi người dùng, lỗi kỹ thuật, lỗi nhà sản xuất
+- Cập nhật trạng thái xử lý lỗi
+- Tạo phiếu kiểm tra kỹ thuật
+- Gắn hình ảnh/video minh chứng lỗi nếu có
+- Cập nhật đề xuất xử lý: sửa, đổi, gửi NCC, từ chối bảo hành
+- Quản lý kho hàng lỗi
+- Cập nhật trạng thái hàng lỗi
+- Gửi yêu cầu xử lý hàng lỗi lên supervisor/manager/BOD
+- Xem lịch sử xử lý bảo hành
+- Xem báo cáo số lượng lỗi theo sản phẩm
+5. STORE_SUPERVISOR
+- Đăng nhập dashboard quản lý chi nhánh
+- Xem tổng quan doanh thu chi nhánh
+- Xem số đơn theo trạng thái
+- Xem toàn bộ đơn của chi nhánh
+- Duyệt hủy đơn nếu vượt quyền nhân viên
+- Duyệt đổi trả/bảo hành cấp chi nhánh
+- Xem tồn kho bán
+- Xem kho hàng lỗi
+- Xem báo cáo nhập/xuất/tồn
+- Xem báo cáo kiểm kê
+- Duyệt báo cáo chênh lệch kho
+- Tạo yêu cầu nhập hàng gửi Operations Manager
+- Tạo yêu cầu chuyển kho gửi Operations Manager
+- Nhận yêu cầu chuyển kho từ Operations Manager
+- Duyệt/ từ chối yêu cầu chuyển kho
+- Xem danh sách nhân viên chi nhánh
+- Xem lịch làm việc/ca làm
+- Gán ca làm cho nhân viên
+- Xem KPI nhân viên
+- Xem báo cáo bán hàng theo nhân viên
+- Gửi báo cáo chi nhánh lên manager
+- Xem thông báo điều phối từ cấp trên
+6. OPERATIONS_MANAGER
+- Đăng nhập dashboard vận hành
+- Xem doanh thu tổng toàn hệ thống
+- Xem doanh thu theo chi nhánh
+- Xem số lượng đơn toàn hệ thống
+- Xem tồn kho toàn hệ thống
+- Xem tồn kho từng chi nhánh
+- Nhận yêu cầu nhập hàng từ Store Supervisor
+- Duyệt/từ chối yêu cầu nhập hàng
+- Kiểm tra chi nhánh nào còn hàng để điều phối
+- Tạo yêu cầu chuyển kho giữa các chi nhánh
+- Theo dõi trạng thái chuyển kho
+- Xác nhận hoàn tất luồng chuyển kho
+- Nếu không chi nhánh nào đủ hàng, tạo yêu cầu nhập hàng gửi BOD
+- Nhận báo cáo hàng lỗi từ supervisor/technical
+- Gửi yêu cầu xử lý hàng lỗi lên BOD
+- Xem báo cáo vận hành
+- Xem báo cáo hiệu suất chi nhánh
+- Xem báo cáo tồn kho chậm luân chuyển
+- Xem cảnh báo thiếu hàng toàn hệ thống
+7. HR_MANAGER
+- Đăng nhập dashboard HR
+- Tạo tài khoản nhân viên
+- Cập nhật thông tin nhân viên
+- Khóa/mở khóa tài khoản nhân viên
+- Gán role cho nhân viên
+- Gán nhân viên vào chi nhánh
+- Chuyển nhân viên sang chi nhánh khác
+- Xem danh sách nhân viên toàn hệ thống
+- Xem nhân viên theo chi nhánh
+- Quản lý trạng thái làm việc
+- Tạo ca làm
+- Cập nhật ca làm
+- Gán ca làm
+- Xem lịch làm việc
+- Xem lịch sử thay đổi role/chi nhánh
+- Xem log thao tác liên quan nhân sự
+8. PRODUCT_MANAGER
+- Đăng nhập dashboard Product Manager
+- Xem danh sách sản phẩm
+- Xem chi tiết sản phẩm
+- Tạo sản phẩm mới
+- Chỉnh sửa thông tin sản phẩm
+- Ngừng kinh doanh/Khôi phục sản phẩm
+- Quản lý SKU
+- Quản lý giá bán
+- Quản lý giá khuyến mãi
+- Quản lý thông số kỹ thuật
+- Quản lý thuộc tính sản phẩm
+- Quản lý thương hiệu
+- Quản lý Category
+- Tạo, chỉnh sửa, xóa Category
+- Quản lý hình ảnh sản phẩm
+- Upload/Xóa/Sắp xếp ảnh sản phẩm
+- Quản lý Banner Website
+- Tạo, chỉnh sửa, xóa Banner
+- Upload Banner Desktop/Mobile
+- Bật/Tắt Banner
+- Thiết lập thời gian hiển thị Banner
+- Quản lý Video Website
+- Upload, chỉnh sửa, xóa Video
+- Quản lý Homepage
+- Quản lý Landing Page
+- Quản lý Page Section
+- Quản lý nội dung giới thiệu Website
+9. BOD
+- Đăng nhập dashboard điều hành
+- Xem doanh thu toàn hệ thống
+- Xem báo cáo doanh thu theo chi nhánh
+- Xem báo cáo lợi nhuận nếu hệ thống có dữ liệu chi phí
+- Xem báo cáo tồn kho toàn hệ thống
+- Xem báo cáo hàng lỗi
+- Nhận yêu cầu nhập hàng từ Operations Manager
+- Duyệt/từ chối yêu cầu nhập hàng
+- Tạo yêu cầu/phiếu nhập hàng từ nhà cung cấp
+- Theo dõi trạng thái nhập hàng từ nhà cung cấp
+- Nhận yêu cầu xử lý hàng lỗi
+- Duyệt phương án xử lý hàng lỗi
+- Tạo yêu cầu gửi hàng lỗi tới nhà cung cấp
+- Xem báo cáo KPI vận hành
+- Xem báo cáo tổng hợp từ manager
+- Xem lịch sử phê duyệt
+10. SYSTEM_ADMIN
+Quản lý tài khoản người dùng
+Tạo, chỉnh sửa, khóa/mở khóa tài khoản
+Quản lý Role
+Quản lý Permission
+Gán Permission cho Role
+Thu hồi Permission của Role
+Quản lý chi nhánh
+Tạo, chỉnh sửa, đóng/mở chi nhánh
+Xem Audit Log
+Xem Login Log
+Xem Activity Log
+Xem Error Log
+Backup dữ liệu hệ thống
+Restore dữ liệu

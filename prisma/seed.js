@@ -180,7 +180,7 @@ const ROLE_PERMISSION_KEYS = {
   CUSTOMER_SERVICE_STAFF: ["repair.read", "repair.create", "warranty.read", "appointment.read", "handover.read", "customer.read"],
   STORE_SUPERVISOR: ["branch.read", "inventory.read", "pos.sale.read", "pos.sale.create", "repair.read", "repair.update", "user.read", "analytics.read", "workflow.approve"],
   OPERATIONS_MANAGER: ["branch.read", "customer.read", "inventory.read", "inventory.inbound.create", "inventory.outbound.create", "workflow.approve", "stocktake.read", "stocktake.create", "analytics.read", "audit_log.read"],
-  HR_MANAGER: ["user.read", "user.update", "hr.attendance.read", "hr.payroll.read", "hr.recruitment.read", "hr.recruitment.create"],
+  HR_MANAGER: ["user.read", "user.update", "role.read", "hr.attendance.read", "hr.payroll.read", "hr.recruitment.read", "hr.recruitment.create"],
   BOD: ["analytics.read", "audit_log.read", "partner.read", "marketing.campaign.read", "marketing.lead.read", "contract.read", "customer.read"],
 };
 
@@ -342,7 +342,7 @@ async function main() {
     { fullName: "Store Supervisor Quan 7", email: "supervisor.q7@roborock.com", roleId: roleMap.STORE_SUPERVISOR },
     { fullName: "POS Staff Quan 1", email: "pos.q1@roborock.com", roleId: roleMap.POS_STAFF },
     { fullName: "POS Staff Quan 7", email: "pos.q7@roborock.com", roleId: roleMap.POS_STAFF },
-    { fullName: "Customer Service Staff", email: "service@roborock.com", roleId: roleMap.CUSTOMER_SERVICE_STAFF },
+    { fullName: "Customer Service Staff", email: " ", roleId: roleMap.CUSTOMER_SERVICE_STAFF },
     { fullName: "Warehouse Staff", email: "warehouse@roborock.com", roleId: roleMap.WAREHOUSE_STAFF },
     { fullName: "Technical Staff", email: "tech@roborock.com", roleId: roleMap.TECHNICAL_STAFF },
     { fullName: "Nguyen Van A", email: "customer1@gmail.com", roleId: roleMap.CUSTOMER },
@@ -493,7 +493,11 @@ async function main() {
 
   const products = await prisma.product.findMany();
   const productMap = {};
-  products.forEach((p) => (productMap[p.sku] = p.id));
+  const productBySlugMap = {};
+  products.forEach((p) => {
+    productMap[p.sku] = p.id;
+    productBySlugMap[p.slug] = p.id;
+  });
 
   // ── Suppliers ──────────────────────────────────────────
   await prisma.supplier.createMany({
@@ -525,7 +529,7 @@ async function main() {
   // ── Import Receipts (nhập kho chi nhánh) ────────────────────
   const importItems = PRODUCTS_JSON.map((product) => {
     const sku = slugSkuMap[product.slug];
-    const productId = productMap[sku];
+    const productId = productBySlugMap[product.slug] || productMap[sku];
     if (!productId) {
       return null;
     }

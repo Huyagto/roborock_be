@@ -9,7 +9,9 @@
     "db:migration": "prisma migrate dev --create-only",
     "db:seed": "node prisma/seed.js",
     "db:setup": "npm run db:deploy && npm run db:seed && npm run db:generate",
-    "media:upload-public": "node --import ./register-alias.mjs scripts/upload-public-media-to-cloudinary-and-db.mjs"
+    "media:upload-public": "node --import ./register-alias.mjs scripts/upload-public-media-to-cloudinary-and-db.mjs",
+    "db:ensure-inventory": "node --import ./register-alias.mjs scripts/ensure-demo-inventory.mjs",
+    "db:repair-branch-scope": "node --import ./register-alias.mjs scripts/repair-branch-scope.mjs"
   },
   "devDependencies": {
     "prisma": "^7.8.0"
