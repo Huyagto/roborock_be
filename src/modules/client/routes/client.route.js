@@ -1,7 +1,7 @@
 import express from "express";
 import * as controller from "@/modules/client/controller/client.controller.js";
 import * as validation from "@/modules/client/validation/client.validation.js";
-import { validate } from "@/middleware/index.js";
+import { authMiddleware, validate } from "@/middleware/index.js";
 
 const router = express.Router();
 
@@ -14,5 +14,6 @@ router.get("/banners", validate(validation.bannerQuerySchema, "query"), controll
 router.get("/videos", validate(validation.videoQuerySchema, "query"), controller.listVideos);
 router.get("/page-sections", validate(validation.pageSectionQuerySchema, "query"), controller.listPageSections);
 router.get("/page-sections/:key", controller.getPageSection);
+router.post("/orders", authMiddleware, validate(validation.onlineOrderCreateSchema), controller.createOnlineOrder);
 
 export default router;

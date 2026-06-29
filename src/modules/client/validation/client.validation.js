@@ -46,10 +46,29 @@ const pageSectionQuerySchema = z.object({
   pageKey: z.string().optional(),
 });
 
+const onlineOrderCreateSchema = z.object({
+  branchId: z.coerce.number().int().positive(),
+  paymentMethod: z.literal("COD"),
+  shipping: z.object({
+    name: z.string().trim().min(2).max(100),
+    phone: z.string().trim().min(8).max(20),
+    email: z.string().trim().email().max(100).optional().or(z.literal("")),
+    address: z.string().trim().min(5).max(500),
+  }),
+  note: z.string().trim().max(500).optional(),
+  items: z.array(
+    z.object({
+      productId: z.coerce.number().int().positive(),
+      quantity: z.coerce.number().int().positive(),
+    }),
+  ).min(1),
+});
+
 export {
   productQuerySchema,
   categoryQuerySchema,
   bannerQuerySchema,
   videoQuerySchema,
   pageSectionQuerySchema,
+  onlineOrderCreateSchema,
 };

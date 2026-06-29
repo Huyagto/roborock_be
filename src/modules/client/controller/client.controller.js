@@ -19,7 +19,7 @@ async function listCategories(req, res, next) {
 
 async function listBranches(req, res, next) {
   try {
-    return success(res, 200, "Client branches retrieved successfully", await service.listBranches());
+    return success(res, 200, "Client branches retrieved successfully", await service.listBranches(req.query));
   } catch (err) {
     next(err);
   }
@@ -73,9 +73,18 @@ async function getPageSection(req, res, next) {
   }
 }
 
+async function createOnlineOrder(req, res, next) {
+  try {
+    return success(res, 201, "Online order created successfully", await service.createOnlineOrder(req.user.id, req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export {
   listCategories,
   listBranches,
+  createOnlineOrder,
   getCategoryBySlug,
   listProducts,
   getProductBySlug,
