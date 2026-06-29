@@ -20,8 +20,11 @@ router.put(
 );
 
 router.get("/permissions", can("role.read"), controller.listPermissions);
+router.get("/permissions/tree", can("role.read"), controller.listPermissionTree);
 
-router.get("/users", can("user.read"), controller.listUsers);
+router.get("/users", can("user.read"), validate(validation.usersQuerySchema, "query"), controller.listUsers);
 router.patch("/users/:id/role", can("user.update"), validate(validation.userRoleSchema), controller.updateUserRole);
+router.put("/users/:id/branches", can("user.update"), validate(validation.userBranchesSchema), controller.replaceUserBranches);
+router.get("/audit-logs", can("audit_log.read"), validate(validation.auditLogQuerySchema, "query"), controller.listAuditLogs);
 
 export default router;

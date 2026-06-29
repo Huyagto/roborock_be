@@ -29,8 +29,8 @@
  *           example: "123456"
  *         roleName:
  *           type: string
- *           enum: [STAFF, STORE_MANAGER, WAREHOUSE_MANAGER]
- *           example: STAFF
+ *           enum: [POS_STAFF, CUSTOMER_SERVICE_STAFF, WAREHOUSE_STAFF, TECHNICAL_STAFF, STORE_SUPERVISOR, OPERATIONS_MANAGER, PRODUCT_MANAGER, HR_MANAGER]
+ *           example: POS_STAFF
  *
  *     UserUpdateRequest:
  *       type: object
@@ -42,7 +42,7 @@
  *           enum: [ACTIVE, INACTIVE]
  *         roleName:
  *           type: string
- *           enum: [STAFF, STORE_MANAGER, WAREHOUSE_MANAGER]
+ *           enum: [POS_STAFF, CUSTOMER_SERVICE_STAFF, WAREHOUSE_STAFF, TECHNICAL_STAFF, STORE_SUPERVISOR, OPERATIONS_MANAGER, PRODUCT_MANAGER, HR_MANAGER]
  *
  *     UserResponse:
  *       type: object

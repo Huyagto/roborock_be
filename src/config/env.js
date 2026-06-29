@@ -15,6 +15,13 @@ const env = {
   JWT_REFRESH_EXPIRES:
     process.env.JWT_REFRESH_EXPIRES || "7d",
 
+  AUTH_REFRESH_COOKIE_NAME:
+    process.env.AUTH_REFRESH_COOKIE_NAME || "roborock_refresh_token",
+  AUTH_COOKIE_SECURE:
+    process.env.AUTH_COOKIE_SECURE === "true",
+  AUTH_COOKIE_SAME_SITE:
+    process.env.AUTH_COOKIE_SAME_SITE || "lax",
+
   BCRYPT_SALT_ROUNDS:
     Number(process.env.BCRYPT_SALT_ROUNDS || 10),
   CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,

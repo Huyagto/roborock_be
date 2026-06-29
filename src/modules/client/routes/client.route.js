@@ -7,10 +7,12 @@ const router = express.Router();
 
 router.get("/categories", validate(validation.categoryQuerySchema, "query"), controller.listCategories);
 router.get("/categories/:slug", controller.getCategoryBySlug);
+router.get("/branches", controller.listBranches);
 router.get("/products", validate(validation.productQuerySchema, "query"), controller.listProducts);
 router.get("/products/:slug", controller.getProductBySlug);
 router.get("/banners", validate(validation.bannerQuerySchema, "query"), controller.listBanners);
 router.get("/videos", validate(validation.videoQuerySchema, "query"), controller.listVideos);
 router.get("/page-sections", validate(validation.pageSectionQuerySchema, "query"), controller.listPageSections);
+router.get("/page-sections/:key", controller.getPageSection);
 
 export default router;

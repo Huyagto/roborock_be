@@ -7,11 +7,20 @@ function numberLike(schema) {
   }, schema);
 }
 
+function booleanLike(schema) {
+  return z.preprocess((value) => {
+    if (value === "" || value === undefined || value === null) return undefined;
+    if (typeof value === "boolean") return value;
+    return value === "true" || value === "1";
+  }, schema);
+}
+
 const productQuerySchema = z.object({
   page: numberLike(z.number().int().positive().default(1)),
   limit: numberLike(z.number().int().positive().max(100).default(12)),
   search: z.string().optional(),
   categoryId: numberLike(z.number().int().positive().optional()),
+  isFeatured: booleanLike(z.boolean().optional()),
   sortBy: z.enum(["createdAt", "updatedAt", "name", "priceOnline", "sortOrder"]).default("sortOrder"),
   sortOrder: z.enum(["asc", "desc"]).default("asc"),
 });
@@ -34,6 +43,7 @@ const videoQuerySchema = z.object({
 
 const pageSectionQuerySchema = z.object({
   page: z.string().optional(),
+  pageKey: z.string().optional(),
 });
 
 export {

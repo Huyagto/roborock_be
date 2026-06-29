@@ -4,3 +4,7 @@ export { default as productsRouter } from "@/modules/products/index.js";
 export { default as contentManagementRouter } from "@/modules/content-management/index.js";
 export { default as clientRouter } from "@/modules/client/index.js";
 export { default as accessManagementRouter } from "@/modules/access-management/index.js";
+export { default as workbenchRouter } from "@/modules/workbench/index.js";
+export { default as hrRouter } from "@/modules/hr/index.js";
+export { default as bdoRouter } from "@/modules/bdo/index.js";
+export { default as techRouter } from "@/modules/tech/index.js";

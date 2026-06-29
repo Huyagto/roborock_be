@@ -125,6 +125,35 @@ async function loginAs(group, { email, password }, meta = {}) {
   };
 }
 
+async function login({ email, password }, meta = {}) {
+  const user = await repo.findUserByEmail(email);
+
+  if (!user) {
+    throw { status: 401, message: "Invalid credentials" };
+  }
+
+  if (user.status !== "ACTIVE") {
+    throw { status: 403, message: "Account is not active" };
+  }
+
+  if (!user.password) {
+    throw { status: 400, message: "This account uses social login" };
+  }
+
+  const ok = await bcrypt.compare(password, user.password);
+  if (!ok) {
+    throw { status: 401, message: "Invalid credentials" };
+  }
+
+  const { accessToken, refreshToken } = await issueTokens(user, meta);
+
+  return {
+    accessToken,
+    refreshToken,
+    user: userDto(user),
+  };
+}
+
 async function refreshAuthTokens(refreshToken, meta = {}) {
   let payload;
 
@@ -201,6 +230,7 @@ async function changePassword(userId, { oldPassword, newPassword }) {
 
 export {
   register,
+  login,
   loginAs,
   refreshAuthTokens,
   logout,

@@ -6,6 +6,10 @@ import {
   contentManagementRouter,
   productsRouter,
   usersRouter,
+  workbenchRouter,
+  hrRouter,
+  bdoRouter,
+  techRouter,
 } from "@/modules/index.js";
 
 const router = Router();
@@ -20,5 +24,9 @@ router.use("/products", productsRouter);
 router.use("/content-management", contentManagementRouter);
 router.use("/client", clientRouter);
 router.use("/access-management", accessManagementRouter);
+router.use("/workbench", workbenchRouter);
+router.use("/hr", hrRouter);
+router.use("/bdo", bdoRouter);
+router.use("/tech", techRouter);
 
 export default router;

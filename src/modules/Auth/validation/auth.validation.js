@@ -13,13 +13,13 @@ const loginSchema = z.object({
 });
 
 const refreshSchema = z.object({
-  refreshToken: z.string().min(1),
-});
+  refreshToken: z.string().min(1).optional(),
+}).default({});
 
 // Thêm mới — dùng cho POST /logout
 const logoutSchema = z.object({
-  refreshToken: z.string().min(1),
-});
+  refreshToken: z.string().min(1).optional(),
+}).default({});
 
 const changePasswordSchema = z.object({
   oldPassword: z.string().min(1),

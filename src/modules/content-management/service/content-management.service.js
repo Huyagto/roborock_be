@@ -1,6 +1,8 @@
 import * as repo from "@/modules/content-management/repository/content-management.repository.js";
 import { ALLOWED_SECTION_KEYS } from "@/modules/content-management/validation/content-management.validation.js";
 import { uploadImage, uploadVideo } from "@/config/cloudinary.js";
+import { recordAudit } from "@/shared/audit/audit.service.js";
+import { publishToRole } from "@/shared/realtime/event-bus.js";
 
 const PRODUCT_FIELDS = [
   "name",
@@ -78,6 +80,23 @@ function skuFromSlug(slug) {
     .replace(/[^A-Z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 47)}`;
+}
+
+async function recordContentAudit(actor, action, description, oldValue, newValue) {
+  await recordAudit({
+    userId: actor?.userId,
+    module: "content-management",
+    action,
+    description,
+    oldValue,
+    newValue,
+    ipAddress: actor?.ipAddress,
+  });
+}
+
+function publishContentEvent(type, data, actor, scope = {}) {
+  publishToRole("PRODUCT_MANAGER", type, data, actor, scope);
+  publishToRole("SYSTEM_ADMIN", type, data, actor, scope);
 }
 
 async function assertCategory(categoryId) {
@@ -164,24 +183,33 @@ async function applyCategoryFiles(data, files = {}) {
   return data;
 }
 
-async function createCategory(input, files) {
+async function createCategory(input, files, actor) {
   await assertUniqueCategorySlug(input.slug);
   await assertValidCategoryParent(input.parentId);
   const data = await applyCategoryFiles(pick(input, CATEGORY_FIELDS), files);
-  return repo.createCategory(data);
+  const category = await repo.createCategory(data);
+  await recordContentAudit(actor, "category.create", `Created category ${category.name}`, null, category);
+  publishContentEvent("category.updated", { categoryId: category.id, categorySlug: category.slug, action: "create" }, actor);
+  return category;
 }
 
-async function updateCategory(id, input, files) {
-  await getCategory(id);
+async function updateCategory(id, input, files, actor) {
+  const currentCategory = await getCategory(id);
   await assertUniqueCategorySlug(input.slug, id);
   await assertValidCategoryParent(input.parentId, id);
   const data = await applyCategoryFiles(pick(input, CATEGORY_FIELDS), files);
-  return repo.updateCategory(id, data);
+  const category = await repo.updateCategory(id, data);
+  await recordContentAudit(actor, "category.update", `Updated category ${category.name}`, currentCategory, category);
+  publishContentEvent("category.updated", { categoryId: category.id, categorySlug: category.slug, action: "update" }, actor);
+  return category;
 }
 
-async function deleteCategory(id) {
-  await getCategory(id);
-  return repo.archiveCategory(id);
+async function deleteCategory(id, actor) {
+  const currentCategory = await getCategory(id);
+  const category = await repo.archiveCategory(id);
+  await recordContentAudit(actor, "category.archive", `Archived category ${currentCategory.name}`, currentCategory, category);
+  publishContentEvent("category.updated", { categoryId: category.id, categorySlug: category.slug, action: "archive" }, actor);
+  return category;
 }
 
 async function getProduct(id) {
@@ -190,7 +218,7 @@ async function getProduct(id) {
   return product;
 }
 
-async function createProduct(input) {
+async function createProduct(input, actor) {
   await assertCategory(input.categoryId);
   const data = pick(input, PRODUCT_FIELDS);
   data.sku = data.sku || skuFromSlug(data.slug);
@@ -198,21 +226,30 @@ async function createProduct(input) {
   data.status = "ACTIVE";
 
   await assertUniqueProduct(data);
-  return repo.createProduct(data);
+  const product = await repo.createProduct(data);
+  await recordContentAudit(actor, "product.create", `Created product ${product.name}`, null, product);
+  publishContentEvent("product.updated", { productId: product.id, productSlug: product.slug, action: "create" }, actor);
+  return product;
 }
 
-async function updateProduct(id, input) {
-  await getProduct(id);
+async function updateProduct(id, input, actor) {
+  const currentProduct = await getProduct(id);
   await assertCategory(input.categoryId);
   const data = pick(input, PRODUCT_FIELDS);
   if (!data.sku && data.slug) data.sku = skuFromSlug(data.slug);
   await assertUniqueProduct(data, id);
-  return repo.updateProduct(id, data);
+  const product = await repo.updateProduct(id, data);
+  await recordContentAudit(actor, "product.update", `Updated product ${product.name}`, currentProduct, product);
+  publishContentEvent("product.updated", { productId: product.id, productSlug: product.slug, action: "update" }, actor);
+  return product;
 }
 
-async function deleteProduct(id) {
-  await getProduct(id);
-  return repo.softDeleteProduct(id);
+async function deleteProduct(id, actor) {
+  const currentProduct = await getProduct(id);
+  const product = await repo.softDeleteProduct(id);
+  await recordContentAudit(actor, "product.delete", `Soft deleted product ${currentProduct.name}`, currentProduct, product);
+  publishContentEvent("product.updated", { productId: product.id, productSlug: product.slug, action: "delete" }, actor);
+  return product;
 }
 
 async function listProductImages(productId) {
@@ -220,14 +257,14 @@ async function listProductImages(productId) {
   return repo.listProductImages(productId);
 }
 
-async function createProductImage(productId, input, file) {
+async function createProductImage(productId, input, file, actor) {
   await getProduct(productId);
   if (!file) {
     throw { status: 400, code: "IMAGE_REQUIRED", message: "Product image file is required" };
   }
 
   const imageUrl = await uploadImage(file.buffer, "roborock/products");
-  return repo.createProductImage(productId, {
+  const image = await repo.createProductImage(productId, {
     imageUrl,
     alt: input.alt ?? file.originalname,
     isPrimary: Boolean(input.isPrimary),
@@ -235,29 +272,41 @@ async function createProductImage(productId, input, file) {
     mimeType: file.mimetype,
     sizeBytes: file.size,
   });
+  await recordContentAudit(actor, "product-image.create", `Added image to product ${productId}`, null, image);
+  publishContentEvent("product.updated", { productId: Number(productId), imageId: image.id, action: "image.create" }, actor);
+  return image;
 }
 
-async function updateProductImage(imageId, input) {
+async function updateProductImage(imageId, input, actor) {
+  const currentImage = await repo.findProductImageById(imageId);
   const image = await repo.updateProductImage(imageId, input);
   if (!image) {
     throw { status: 404, code: "PRODUCT_IMAGE_NOT_FOUND", message: "Product image not found" };
   }
+  await recordContentAudit(actor, "product-image.update", `Updated product image ${image.id}`, currentImage, image);
+  publishContentEvent("product.updated", { productId: image.productId, imageId: image.id, action: "image.update" }, actor);
   return image;
 }
 
-async function deleteProductImage(imageId) {
+async function deleteProductImage(imageId, actor) {
   const image = await repo.findProductImageById(imageId);
   if (!image) {
     throw { status: 404, code: "PRODUCT_IMAGE_NOT_FOUND", message: "Product image not found" };
   }
-  return repo.softDeleteProductImage(imageId);
+  const deletedImage = await repo.softDeleteProductImage(imageId);
+  await recordContentAudit(actor, "product-image.delete", `Deleted product image ${image.id}`, image, deletedImage);
+  publishContentEvent("product.updated", { productId: image.productId, imageId: image.id, action: "image.delete" }, actor);
+  return deletedImage;
 }
 
-async function setPrimaryProductImage(imageId) {
+async function setPrimaryProductImage(imageId, actor) {
+  const currentImage = await repo.findProductImageById(imageId);
   const image = await repo.setPrimaryProductImage(imageId);
   if (!image) {
     throw { status: 404, code: "PRODUCT_IMAGE_NOT_FOUND", message: "Product image not found" };
   }
+  await recordContentAudit(actor, "product-image.primary", `Set primary image ${image.id}`, currentImage, image);
+  publishContentEvent("product.updated", { productId: image.productId, imageId: image.id, action: "image.primary" }, actor);
   return image;
 }
 
@@ -290,25 +339,34 @@ async function applyBannerFiles(data, files = {}) {
   return data;
 }
 
-async function createBanner(input, files) {
+async function createBanner(input, files, actor) {
   const data = await applyBannerFiles(pick(input, BANNER_FIELDS), files);
-  return repo.createBanner(data);
+  const banner = await repo.createBanner(data);
+  await recordContentAudit(actor, "banner.create", `Created banner ${banner.title || banner.id}`, null, banner);
+  publishContentEvent("content.banner.updated", { bannerId: banner.id, pageKey: banner.pageKey, action: "create" }, actor);
+  return banner;
 }
 
-async function updateBanner(id, input, files) {
-  await getBanner(id);
+async function updateBanner(id, input, files, actor) {
+  const currentBanner = await getBanner(id);
   const data = await applyBannerFiles(pick(input, BANNER_FIELDS), files);
-  return repo.updateBanner(id, data);
+  const banner = await repo.updateBanner(id, data);
+  await recordContentAudit(actor, "banner.update", `Updated banner ${banner.title || banner.id}`, currentBanner, banner);
+  publishContentEvent("content.banner.updated", { bannerId: banner.id, pageKey: banner.pageKey, action: "update" }, actor);
+  return banner;
 }
 
-async function deleteBanner(id) {
-  await getBanner(id);
-  return repo.softDeleteBanner(id);
+async function deleteBanner(id, actor) {
+  const currentBanner = await getBanner(id);
+  const banner = await repo.softDeleteBanner(id);
+  await recordContentAudit(actor, "banner.delete", `Deleted banner ${currentBanner.title || currentBanner.id}`, currentBanner, banner);
+  publishContentEvent("content.banner.updated", { bannerId: banner.id, pageKey: banner.pageKey, action: "delete" }, actor);
+  return banner;
 }
 
 async function listVideos(query) {
-  const page = Number(query.page);
-  const limit = Number(query.limit);
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 12);
   const { items, total } = await repo.findVideos({
     search: query.search,
     status: query.status,
@@ -336,23 +394,32 @@ async function applyVideoFiles(data, files = {}) {
   return data;
 }
 
-async function createVideo(input, files) {
+async function createVideo(input, files, actor) {
   const data = await applyVideoFiles(pick(input, VIDEO_FIELDS), files);
   if (!data.videoUrl) {
     throw { status: 400, code: "VIDEO_REQUIRED", message: "Video file or external videoUrl is required" };
   }
-  return repo.createVideo(data);
+  const video = await repo.createVideo(data);
+  await recordContentAudit(actor, "video.create", `Created video ${video.title || video.id}`, null, video);
+  publishContentEvent("content.video.updated", { videoId: video.id, pageKey: video.pageKey, sectionKey: video.sectionKey, action: "create" }, actor);
+  return video;
 }
 
-async function updateVideo(id, input, files) {
-  await getVideo(id);
+async function updateVideo(id, input, files, actor) {
+  const currentVideo = await getVideo(id);
   const data = await applyVideoFiles(pick(input, VIDEO_FIELDS), files);
-  return repo.updateVideo(id, data);
+  const video = await repo.updateVideo(id, data);
+  await recordContentAudit(actor, "video.update", `Updated video ${video.title || video.id}`, currentVideo, video);
+  publishContentEvent("content.video.updated", { videoId: video.id, pageKey: video.pageKey, sectionKey: video.sectionKey, action: "update" }, actor);
+  return video;
 }
 
-async function deleteVideo(id) {
-  await getVideo(id);
-  return repo.softDeleteVideo(id);
+async function deleteVideo(id, actor) {
+  const currentVideo = await getVideo(id);
+  const video = await repo.softDeleteVideo(id);
+  await recordContentAudit(actor, "video.delete", `Deleted video ${currentVideo.title || currentVideo.id}`, currentVideo, video);
+  publishContentEvent("content.video.updated", { videoId: video.id, pageKey: video.pageKey, sectionKey: video.sectionKey, action: "delete" }, actor);
+  return video;
 }
 
 async function listPageSections(query) {
@@ -369,9 +436,12 @@ async function getPageSection(key) {
   return formatPageSection(section);
 }
 
-async function updatePageSection(key, input) {
+async function updatePageSection(key, input, actor) {
   assertAllowedSectionKey(key);
+  const currentSection = await repo.findPageSectionByKey(key);
   const section = await repo.upsertPageSection(key, input);
+  await recordContentAudit(actor, "page-section.update", `Updated page section ${key}`, currentSection ? formatPageSection(currentSection) : null, formatPageSection(section));
+  publishContentEvent("content.section.updated", { sectionKey: key, pageKey: section.page.key, action: "update" }, actor);
   return formatPageSection(section);
 }
 
