@@ -120,6 +120,12 @@ model User {
   role                  Role                   @relation(fields: [roleId], references: [id])
   deletedAt             DateTime?              @map("deleted_at")
   permissions           UserPermission[]
+  attendances           Attendance[]
+  payrolls              Payroll[]
+  contractsCreated      Contract[]             @relation("ContractCreatedBy")
+  contractsApproved     Contract[]             @relation("ContractApprovedBy")
+  appointments          Appointment[]          @relation("AppointmentCustomer")
+  diagnostics           DiagnosticResult[]     @relation("DiagnosticTechnician")
 
   @@map("users")
 }
@@ -635,6 +641,7 @@ model FaultyProduct {
   resolver              User?                  @relation("FaultyResolvedBy", fields: [resolvedBy], references: [id])
   warehouse             Warehouse              @relation(fields: [warehouseId], references: [id])
   inventoryTransactions InventoryTransaction[]
+  diagnostics           DiagnosticResult[]
 
   @@index([warehouseId], map: "idx_faulty_warehouse")
   @@index([status], map: "idx_faulty_status")
@@ -1036,4 +1043,158 @@ enum StocktakingStatus {
   DRAFT
   SUBMITTED
   CONFIRMED
+}
+
+model Attendance {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  date      DateTime @db.Date
+  checkIn   DateTime @map("check_in")
+  checkOut  DateTime? @map("check_out")
+  status    String   @default("PRESENT") @db.VarChar(50)
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date], map: "idx_attendance_user_date")
+  @@map("attendances")
+}
+
+model Payroll {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  month       Int
+  year        Int
+  baseSalary  Decimal  @map("base_salary") @db.Decimal(15, 2)
+  allowance   Decimal  @default(0) @db.Decimal(15, 2)
+  deduction   Decimal  @default(0) @db.Decimal(15, 2)
+  netSalary   Decimal  @map("net_salary") @db.Decimal(15, 2)
+  status      String   @default("DRAFT") @db.VarChar(50)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, month, year], name: "uq_payroll_user_month_year")
+  @@map("payrolls")
+}
+
+model Candidate {
+  id          Int      @id @default(autoincrement())
+  fullName    String   @map("full_name") @db.VarChar(100)
+  email       String   @db.VarChar(100)
+  phone       String?  @db.VarChar(20)
+  position    String   @db.VarChar(100)
+  status      String   @default("NEW") @db.VarChar(50)
+  resumeUrl   String?  @map("resume_url") @db.VarChar(500)
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("candidates")
+}
+
+model Partner {
+  id          Int        @id @default(autoincrement())
+  name        String     @db.VarChar(150)
+  contactName String?    @map("contact_name") @db.VarChar(100)
+  phone       String?    @db.VarChar(20)
+  email       String?    @db.VarChar(100)
+  type        String     @default("AGENCY") @db.VarChar(50)
+  status      String     @default("ACTIVE") @db.VarChar(50)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  contracts   Contract[]
+  campaigns   Campaign[]
+
+  @@map("partners")
+}
+
+model Campaign {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(200)
+  partnerId   Int?     @map("partner_id")
+  budget      Decimal  @default(0) @db.Decimal(15, 2)
+  startDate   DateTime @map("start_date") @db.Date
+  endDate     DateTime @map("end_date") @db.Date
+  status      String   @default("DRAFT") @db.VarChar(50)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  partner     Partner? @relation(fields: [partnerId], references: [id])
+  leads       Lead[]
+
+  @@map("campaigns")
+}
+
+model Contract {
+  id          Int      @id @default(autoincrement())
+  partnerId   Int      @map("partner_id")
+  title       String   @db.VarChar(200)
+  value       Decimal  @default(0) @db.Decimal(15, 2)
+  status      String   @default("PENDING") @db.VarChar(50)
+  signedDate  DateTime? @map("signed_date") @db.Date
+  createdBy   Int      @map("created_by")
+  approvedBy  Int?     @map("approved_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  partner     Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  creator     User     @relation("ContractCreatedBy", fields: [createdBy], references: [id])
+  approver    User?    @relation("ContractApprovedBy", fields: [approvedBy], references: [id])
+
+  @@map("contracts")
+}
+
+model Lead {
+  id          Int       @id @default(autoincrement())
+  campaignId  Int?      @map("campaign_id")
+  name        String    @db.VarChar(100)
+  phone       String?   @db.VarChar(20)
+  email       String?   @db.VarChar(100)
+  status      String    @default("NEW") @db.VarChar(50)
+  source      String?   @db.VarChar(100)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  campaign    Campaign? @relation(fields: [campaignId], references: [id])
+
+  @@map("leads")
+}
+
+model Appointment {
+  id          Int      @id @default(autoincrement())
+  customerId  Int      @map("customer_id")
+  serviceType String   @map("service_type") @db.VarChar(100)
+  scheduleAt  DateTime @map("schedule_at")
+  status      String   @default("PENDING") @db.VarChar(50)
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  customer    User     @relation("AppointmentCustomer", fields: [customerId], references: [id])
+
+  @@map("appointments")
+}
+
+model DiagnosticResult {
+  id              Int      @id @default(autoincrement())
+  faultyProductId Int      @map("faulty_product_id")
+  technicianId    Int      @map("technician_id")
+  issue           String   @db.VarChar(500)
+  actionTaken     String?  @map("action_taken")
+  status          String   @default("COMPLETED") @db.VarChar(50)
+  createdAt       DateTime @default(now()) @map("created_at")
+  faultyProduct   FaultyProduct @relation(fields: [faultyProductId], references: [id])
+  technician      User     @relation("DiagnosticTechnician", fields: [technicianId], references: [id])
+
+  @@map("diagnostic_results")
+}
+
+model Part {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(150)
+  sku         String   @unique @db.VarChar(100)
+  quantity    Int      @default(0)
+  price       Decimal  @default(0) @db.Decimal(15, 2)
+  status      String   @default("ACTIVE") @db.VarChar(50)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("parts")
 }

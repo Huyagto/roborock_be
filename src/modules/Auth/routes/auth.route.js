@@ -8,6 +8,8 @@ const router = express.Router();
 // Register
 router.post('/register', validate(validation.registerSchema), controller.register);
 
+router.post('/login', validate(validation.loginSchema), controller.login);
+
 // Login theo nhóm
 router.post('/login/customer', validate(validation.loginSchema), controller.loginCustomer);
 router.post('/login/staff',    validate(validation.loginSchema), controller.loginStaff);

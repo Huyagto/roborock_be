@@ -184,8 +184,21 @@ async function upsertMediaAsset(asset) {
   });
 }
 
+function pageSectionKeyParts(sectionKey) {
+  const normalizedKey = String(sectionKey || "").trim();
+  const separatorIndex = normalizedKey.indexOf(".");
+  if (separatorIndex <= 0 || separatorIndex === normalizedKey.length - 1) {
+    return { pageKey: normalizedKey, key: "" };
+  }
+
+  return {
+    pageKey: normalizedKey.slice(0, separatorIndex),
+    key: normalizedKey.slice(separatorIndex + 1),
+  };
+}
+
 async function upsertPageSectionMedia(sectionKey, asset, role = "image") {
-  const [pageKey, key] = sectionKey.split(".");
+  const { pageKey, key } = pageSectionKeyParts(sectionKey);
   if (!pageKey || !key || !asset) return;
 
   await prisma.$transaction(async (tx) => {

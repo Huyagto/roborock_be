@@ -28,7 +28,18 @@ const PERMISSION_MODULES = {
   permission: ["system-admin", "Quản trị hệ thống", 30],
   system: ["system-admin", "Quản trị hệ thống", 40],
   audit_log: ["system-admin", "Quản trị hệ thống", 50],
+  branch: ["operations", "Branches", 10],
+  customer: ["operations", "Customers", 20],
   pos: ["pos", "POS", 10],
+  warranty: ["service", "Warranty", 20],
+  appointment: ["service", "Appointments", 30],
+  handover: ["service", "Handovers", 40],
+  quality: ["service", "Quality", 50],
+  hr: ["hr", "HR", 10],
+  partner: ["business-development", "Business development", 10],
+  marketing: ["business-development", "Business development", 20],
+  contract: ["business-development", "Business development", 30],
+  workflow: ["operations", "Approvals", 30],
   inventory: ["inventory", "Kho vận", 10],
   stocktake: ["inventory", "Kho vận", 20],
   repair: ["service", "Bảo hành sửa chữa", 10],
@@ -83,15 +94,34 @@ const PERMISSIONS = [
   ["system.audit.view", "View system audit"],
   ["audit_log.read", "View audit logs"],
   ["system.setting.read", "View system settings"],
+  ["branch.read", "View branches"],
+  ["customer.read", "View customers"],
   ["pos.sale.create", "Create POS sales"],
+  ["pos.sale.read", "View POS sales"],
   ["pos.checkout.create", "Create POS checkout"],
   ["inventory.read", "View inventory"],
   ["inventory.inbound.create", "Create inbound inventory"],
   ["inventory.outbound.create", "Create outbound inventory"],
+  ["workflow.approve", "Approve workflow requests"],
   ["stocktake.read", "View stocktakes"],
+  ["stocktake.create", "Create stocktakes"],
   ["repair.read", "View repairs"],
+  ["repair.create", "Create repair tickets"],
   ["repair.update", "Update repairs"],
+  ["repair.diagnose", "Diagnose repairs"],
   ["repair.part.read", "View repair parts"],
+  ["warranty.read", "View warranty cases"],
+  ["appointment.read", "View service appointments"],
+  ["handover.read", "View device handovers"],
+  ["quality.read", "View quality checks"],
+  ["hr.attendance.read", "View attendance"],
+  ["hr.payroll.read", "View payroll"],
+  ["hr.recruitment.read", "View recruitment"],
+  ["hr.recruitment.create", "Create candidates"],
+  ["partner.read", "View partners"],
+  ["marketing.campaign.read", "View campaigns"],
+  ["marketing.lead.read", "View leads"],
+  ["contract.read", "View contracts"],
 ];
 
 const PRODUCT_MANAGER_PERMISSIONS = [
@@ -120,17 +150,38 @@ const PRODUCT_MANAGER_PERMISSIONS = [
   "analytics.read",
 ];
 
+const STANDARD_ROLE_NAMES = [
+  "CUSTOMER",
+  "POS_STAFF",
+  "CUSTOMER_SERVICE_STAFF",
+  "WAREHOUSE_STAFF",
+  "TECHNICAL_STAFF",
+  "STORE_SUPERVISOR",
+  "OPERATIONS_MANAGER",
+  "PRODUCT_MANAGER",
+  "HR_MANAGER",
+  "BOD",
+  "SYSTEM_ADMIN",
+];
+
+const LEGACY_ROLE_MAPPINGS = {
+  ADMIN: "SYSTEM_ADMIN",
+  STAFF: "POS_STAFF",
+  STORE_MANAGER: "STORE_SUPERVISOR",
+  WAREHOUSE_MANAGER: "WAREHOUSE_STAFF",
+};
+
 const ROLE_PERMISSION_KEYS = {
-  ADMIN: PERMISSIONS.map(([key]) => key),
   SYSTEM_ADMIN: PERMISSIONS.map(([key]) => key),
   PRODUCT_MANAGER: PRODUCT_MANAGER_PERMISSIONS,
-  POS_STAFF: ["pos.sale.create", "pos.checkout.create"],
-  WAREHOUSE_STAFF: ["inventory.read", "inventory.inbound.create", "inventory.outbound.create", "stocktake.read"],
-  WAREHOUSE_MANAGER: ["inventory.read", "inventory.inbound.create", "inventory.outbound.create", "stocktake.read"],
-  TECHNICAL_STAFF: ["repair.read", "repair.update", "repair.part.read"],
-  CUSTOMER_SERVICE_STAFF: ["repair.read"],
-  HR_MANAGER: ["user.read", "user.update"],
-  BOD: ["analytics.read", "audit_log.read"],
+  POS_STAFF: ["pos.sale.create", "pos.sale.read", "pos.checkout.create", "customer.read"],
+  WAREHOUSE_STAFF: ["inventory.read", "inventory.inbound.create", "inventory.outbound.create", "stocktake.read", "stocktake.create", "repair.create"],
+  TECHNICAL_STAFF: ["repair.read", "repair.update", "repair.diagnose", "repair.part.read", "warranty.read", "appointment.read", "handover.read", "quality.read"],
+  CUSTOMER_SERVICE_STAFF: ["repair.read", "repair.create", "warranty.read", "appointment.read", "handover.read", "customer.read"],
+  STORE_SUPERVISOR: ["branch.read", "inventory.read", "pos.sale.read", "pos.sale.create", "repair.read", "repair.update", "user.read", "analytics.read", "workflow.approve"],
+  OPERATIONS_MANAGER: ["branch.read", "customer.read", "inventory.read", "inventory.inbound.create", "inventory.outbound.create", "workflow.approve", "stocktake.read", "stocktake.create", "analytics.read", "audit_log.read"],
+  HR_MANAGER: ["user.read", "user.update", "hr.attendance.read", "hr.payroll.read", "hr.recruitment.read", "hr.recruitment.create"],
+  BOD: ["analytics.read", "audit_log.read", "partner.read", "marketing.campaign.read", "marketing.lead.read", "contract.read", "customer.read"],
 };
 
 function getCategorySlug(tags = []) {
@@ -186,28 +237,48 @@ async function main() {
   // ── Roles ──────────────────────────────────────────────
   await prisma.role.createMany({
     skipDuplicates: true,
-    data: [
-      { name: "ADMIN" },
-      { name: "SYSTEM_ADMIN" },
-      { name: "BOD" },
-      { name: "OPERATIONS_MANAGER" },
-      { name: "PRODUCT_MANAGER" },
-      { name: "HR_MANAGER" },
-      { name: "STORE_SUPERVISOR" },
-      { name: "POS_STAFF" },
-      { name: "CUSTOMER_SERVICE_STAFF" },
-      { name: "WAREHOUSE_STAFF" },
-      { name: "TECHNICAL_STAFF" },
-      { name: "WAREHOUSE_MANAGER" },
-      { name: "STORE_MANAGER" },
-      { name: "STAFF" },
-      { name: "CUSTOMER" },
-    ],
+    data: STANDARD_ROLE_NAMES.map((name) => ({ name })),
   });
 
   const roles = await prisma.role.findMany();
   const roleMap = {};
   roles.forEach((r) => (roleMap[r.name] = r.id));
+
+  for (const [legacyRoleName, targetRoleName] of Object.entries(LEGACY_ROLE_MAPPINGS)) {
+    const legacyRoleId = roleMap[legacyRoleName];
+    const targetRoleId = roleMap[targetRoleName];
+
+    if (!legacyRoleId || !targetRoleId || legacyRoleId === targetRoleId) {
+      continue;
+    }
+
+    await prisma.user.updateMany({
+      where: { roleId: legacyRoleId },
+      data: { roleId: targetRoleId },
+    });
+  }
+
+  const standardRoleIds = roles
+    .filter((role) => STANDARD_ROLE_NAMES.includes(role.name))
+    .map((role) => role.id);
+
+  if (standardRoleIds.length) {
+    await prisma.rolePermission.deleteMany({
+      where: {
+        roleId: { notIn: standardRoleIds },
+      },
+    });
+  }
+
+  await prisma.role.deleteMany({
+    where: {
+      name: { notIn: STANDARD_ROLE_NAMES },
+    },
+  });
+
+  const normalizedRoles = await prisma.role.findMany();
+  Object.keys(roleMap).forEach((key) => delete roleMap[key]);
+  normalizedRoles.forEach((role) => (roleMap[role.name] = role.id));
 
   // ── Permissions ───────────────────────────────────────
   await prisma.permission.createMany({
@@ -231,6 +302,12 @@ async function main() {
   const permissions = await prisma.permission.findMany();
   const permissionMap = {};
   permissions.forEach((permission) => (permissionMap[permission.key] = permission.id));
+
+  await prisma.rolePermission.deleteMany({
+    where: {
+      roleId: { in: Object.values(roleMap) },
+    },
+  });
 
   const rolePermissionRows = [];
   Object.entries(ROLE_PERMISSION_KEYS).forEach(([roleName, permissionKeys]) => {
@@ -256,23 +333,38 @@ async function main() {
   const password = await bcrypt.hash("123456", 10);
 
   const usersData = [
-    { fullName: "System Admin",       email: "admin@roborock.com",     roleId: roleMap.SYSTEM_ADMIN },
-    { fullName: "Product Manager",    email: "pm@roborock.com",        roleId: roleMap.PRODUCT_MANAGER },
-    { fullName: "Warehouse Manager",  email: "warehouse@roborock.com", roleId: roleMap.WAREHOUSE_MANAGER },
-    { fullName: "Store Manager Q1",   email: "store.q1@roborock.com",  roleId: roleMap.STORE_MANAGER },
-    { fullName: "Store Manager Q7",   email: "store.q7@roborock.com",  roleId: roleMap.STORE_MANAGER },
-    { fullName: "Quan 7",             email: "Q7@roborock.com",        roleId: roleMap.STAFF },
-    { fullName: "Quan 1",             email: "Q1@roborock.com",        roleId: roleMap.STAFF },
-    { fullName: "Staff POS 2",        email: "staff2@roborock.com",    roleId: roleMap.STAFF },
-    { fullName: "Nguyen Van A",       email: "customer1@gmail.com",    roleId: roleMap.CUSTOMER },
-    { fullName: "Tran Thi B",         email: "customer2@gmail.com",    roleId: roleMap.CUSTOMER },
+    { fullName: "System Admin", email: "admin@roborock.com", roleId: roleMap.SYSTEM_ADMIN },
+    { fullName: "Product Manager", email: "pm@roborock.com", roleId: roleMap.PRODUCT_MANAGER },
+    { fullName: "Operations Manager", email: "ops@roborock.com", roleId: roleMap.OPERATIONS_MANAGER },
+    { fullName: "HR Manager", email: "hr@roborock.com", roleId: roleMap.HR_MANAGER },
+    { fullName: "BOD Executive", email: "bod@roborock.com", roleId: roleMap.BOD },
+    { fullName: "Store Supervisor Quan 1", email: "supervisor.q1@roborock.com", roleId: roleMap.STORE_SUPERVISOR },
+    { fullName: "Store Supervisor Quan 7", email: "supervisor.q7@roborock.com", roleId: roleMap.STORE_SUPERVISOR },
+    { fullName: "POS Staff Quan 1", email: "pos.q1@roborock.com", roleId: roleMap.POS_STAFF },
+    { fullName: "POS Staff Quan 7", email: "pos.q7@roborock.com", roleId: roleMap.POS_STAFF },
+    { fullName: "Customer Service Staff", email: "service@roborock.com", roleId: roleMap.CUSTOMER_SERVICE_STAFF },
+    { fullName: "Warehouse Staff", email: "warehouse@roborock.com", roleId: roleMap.WAREHOUSE_STAFF },
+    { fullName: "Technical Staff", email: "tech@roborock.com", roleId: roleMap.TECHNICAL_STAFF },
+    { fullName: "Nguyen Van A", email: "customer1@gmail.com", roleId: roleMap.CUSTOMER },
+    { fullName: "Tran Thi B", email: "customer2@gmail.com", roleId: roleMap.CUSTOMER },
   ];
 
   for (const u of usersData) {
     const existed = await prisma.user.findUnique({ where: { email: u.email } });
     if (!existed) {
       await prisma.user.create({ data: { ...u, password } });
+      continue;
     }
+
+    await prisma.user.update({
+      where: { id: existed.id },
+      data: {
+        fullName: u.fullName,
+        roleId: u.roleId,
+        password: existed.password || password,
+        deletedAt: null,
+      },
+    });
   }
 
   const userMap = {};
@@ -288,7 +380,7 @@ async function main() {
         address:   "123 Nguyễn Huệ, Q1, HCM",
         phone:     "0901234567",
         email:     "q1@roborock.com",
-        managerId: userMap["store.q1@roborock.com"],
+        managerId: userMap["supervisor.q1@roborock.com"],
         status:    "ACTIVE",
       },
       {
@@ -296,7 +388,7 @@ async function main() {
         address:   "456 Nguyễn Thị Thập, Q7, HCM",
         phone:     "0907654321",
         email:     "q7@roborock.com",
-        managerId: userMap["store.q7@roborock.com"],
+        managerId: userMap["supervisor.q7@roborock.com"],
         status:    "ACTIVE",
       },
     ],
@@ -305,13 +397,20 @@ async function main() {
   const branches = await prisma.branch.findMany();
   const branchMap = {};
   branches.forEach((b) => (branchMap[b.name] = b.id));
+  const branchIdQ1 = branches.find((branch) => branch.email === "q1@roborock.com")?.id;
+  const branchIdQ7 = branches.find((branch) => branch.email === "q7@roborock.com")?.id;
 
   // ── BranchStaffs ───────────────────────────────────────
   await prisma.branchStaff.createMany({
     skipDuplicates: true,
     data: [
-      { branchId: branchMap["Chi Nhánh Quận 1"], staffId: userMap["Q1@roborock.com"] },
-      { branchId: branchMap["Chi Nhánh Quận 7"], staffId: userMap["Q7@roborock.com"] },
+      { branchId: branchIdQ1, staffId: userMap["supervisor.q1@roborock.com"] },
+      { branchId: branchIdQ1, staffId: userMap["pos.q1@roborock.com"] },
+      { branchId: branchIdQ1, staffId: userMap["service@roborock.com"] },
+      { branchId: branchIdQ1, staffId: userMap["tech@roborock.com"] },
+      { branchId: branchIdQ1, staffId: userMap["warehouse@roborock.com"] },
+      { branchId: branchIdQ7, staffId: userMap["supervisor.q7@roborock.com"] },
+      { branchId: branchIdQ7, staffId: userMap["pos.q7@roborock.com"] },
     ],
   });
 
@@ -491,8 +590,8 @@ async function main() {
       fromWarehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
       toWarehouseId:   warehouseMap["Kho Chi Nhánh Quận 7"],
       requestedBy:     userMap["warehouse@roborock.com"],
-      approvedBy:      userMap["admin@roborock.com"],
-      receivedBy:      userMap["store.q7@roborock.com"],
+      approvedBy:      userMap["ops@roborock.com"],
+      receivedBy:      userMap["supervisor.q7@roborock.com"],
       status:          "COMPLETED",
       completedAt:     new Date(),
       note:            "Chuyển hàng từ chi nhánh Q1 sang chi nhánh Q7",
@@ -555,15 +654,21 @@ async function main() {
 
   console.log("✅ Seed completed!");
   console.log("📋 Test accounts (password: 123456):");
-  console.log("   admin@roborock.com      → SYSTEM_ADMIN");
-  console.log("   pm@roborock.com         → PRODUCT_MANAGER");
-  console.log("   warehouse@roborock.com  → WAREHOUSE_MANAGER");
-  console.log("   store.q1@roborock.com   → STORE_MANAGER");
-  console.log("   staff1@roborock.com     → STAFF");
-  console.log("   customer1@gmail.com     → CUSTOMER");
+  console.log("   admin@roborock.com      -> SYSTEM_ADMIN");
+  console.log("   pm@roborock.com         -> PRODUCT_MANAGER");
+  console.log("   ops@roborock.com        -> OPERATIONS_MANAGER");
+  console.log("   hr@roborock.com         -> HR_MANAGER");
+  console.log("   bod@roborock.com        -> BOD");
+  console.log("   supervisor.q1@roborock.com -> STORE_SUPERVISOR");
+  console.log("   supervisor.q7@roborock.com -> STORE_SUPERVISOR");
+  console.log("   pos.q1@roborock.com     -> POS_STAFF");
+  console.log("   pos.q7@roborock.com     -> POS_STAFF");
+  console.log("   service@roborock.com    -> CUSTOMER_SERVICE_STAFF");
+  console.log("   warehouse@roborock.com  -> WAREHOUSE_STAFF");
+  console.log("   tech@roborock.com       -> TECHNICAL_STAFF");
+  console.log("   customer1@gmail.com     -> CUSTOMER");
 }
 
 main()
   .catch(console.error)
   .finally(() => prisma.$disconnect());
-

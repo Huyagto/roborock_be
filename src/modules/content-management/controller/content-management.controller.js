@@ -4,6 +4,10 @@ import success from "@/shared/responses/success.js";
 const ok = (res, message, data) => success(res, 200, message, data);
 const created = (res, message, data) => success(res, 201, message, data);
 
+function actorFrom(req) {
+  return { userId: req.user?.id, roleCode: req.user?.role, ipAddress: req.ip };
+}
+
 async function listProducts(req, res, next) {
   try {
     return ok(res, "Products retrieved successfully", await service.listProducts(req.validated));
@@ -22,7 +26,7 @@ async function getProduct(req, res, next) {
 
 async function createProduct(req, res, next) {
   try {
-    return created(res, "Product created successfully", await service.createProduct(req.validated));
+    return created(res, "Product created successfully", await service.createProduct(req.validated, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -30,7 +34,7 @@ async function createProduct(req, res, next) {
 
 async function updateProduct(req, res, next) {
   try {
-    return ok(res, "Product updated successfully", await service.updateProduct(req.params.id, req.validated));
+    return ok(res, "Product updated successfully", await service.updateProduct(req.params.id, req.validated, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -38,7 +42,7 @@ async function updateProduct(req, res, next) {
 
 async function deleteProduct(req, res, next) {
   try {
-    return ok(res, "Product deleted successfully", await service.deleteProduct(req.params.id));
+    return ok(res, "Product deleted successfully", await service.deleteProduct(req.params.id, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -70,7 +74,7 @@ async function getCategoryBySlug(req, res, next) {
 
 async function createCategory(req, res, next) {
   try {
-    return created(res, "Category created successfully", await service.createCategory(req.validated, req.files));
+    return created(res, "Category created successfully", await service.createCategory(req.validated, req.files, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -78,7 +82,7 @@ async function createCategory(req, res, next) {
 
 async function updateCategory(req, res, next) {
   try {
-    return ok(res, "Category updated successfully", await service.updateCategory(req.params.id, req.validated, req.files));
+    return ok(res, "Category updated successfully", await service.updateCategory(req.params.id, req.validated, req.files, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -86,7 +90,7 @@ async function updateCategory(req, res, next) {
 
 async function deleteCategory(req, res, next) {
   try {
-    return ok(res, "Category archived successfully", await service.deleteCategory(req.params.id));
+    return ok(res, "Category archived successfully", await service.deleteCategory(req.params.id, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -105,7 +109,7 @@ async function createProductImage(req, res, next) {
     return created(
       res,
       "Product image created successfully",
-      await service.createProductImage(req.params.productId, req.validated, req.file),
+      await service.createProductImage(req.params.productId, req.validated, req.file, actorFrom(req)),
     );
   } catch (err) {
     next(err);
@@ -114,7 +118,7 @@ async function createProductImage(req, res, next) {
 
 async function updateProductImage(req, res, next) {
   try {
-    return ok(res, "Product image updated successfully", await service.updateProductImage(req.params.imageId, req.validated));
+    return ok(res, "Product image updated successfully", await service.updateProductImage(req.params.imageId, req.validated, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -122,7 +126,7 @@ async function updateProductImage(req, res, next) {
 
 async function deleteProductImage(req, res, next) {
   try {
-    return ok(res, "Product image deleted successfully", await service.deleteProductImage(req.params.imageId));
+    return ok(res, "Product image deleted successfully", await service.deleteProductImage(req.params.imageId, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -130,7 +134,7 @@ async function deleteProductImage(req, res, next) {
 
 async function setPrimaryProductImage(req, res, next) {
   try {
-    return ok(res, "Primary product image updated successfully", await service.setPrimaryProductImage(req.params.imageId));
+    return ok(res, "Primary product image updated successfully", await service.setPrimaryProductImage(req.params.imageId, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -154,7 +158,7 @@ async function getBanner(req, res, next) {
 
 async function createBanner(req, res, next) {
   try {
-    return created(res, "Banner created successfully", await service.createBanner(req.validated, req.files));
+    return created(res, "Banner created successfully", await service.createBanner(req.validated, req.files, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -162,7 +166,7 @@ async function createBanner(req, res, next) {
 
 async function updateBanner(req, res, next) {
   try {
-    return ok(res, "Banner updated successfully", await service.updateBanner(req.params.id, req.validated, req.files));
+    return ok(res, "Banner updated successfully", await service.updateBanner(req.params.id, req.validated, req.files, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -170,7 +174,7 @@ async function updateBanner(req, res, next) {
 
 async function deleteBanner(req, res, next) {
   try {
-    return ok(res, "Banner deleted successfully", await service.deleteBanner(req.params.id));
+    return ok(res, "Banner deleted successfully", await service.deleteBanner(req.params.id, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -194,7 +198,7 @@ async function getVideo(req, res, next) {
 
 async function createVideo(req, res, next) {
   try {
-    return created(res, "Video created successfully", await service.createVideo(req.validated, req.files));
+    return created(res, "Video created successfully", await service.createVideo(req.validated, req.files, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -202,7 +206,7 @@ async function createVideo(req, res, next) {
 
 async function updateVideo(req, res, next) {
   try {
-    return ok(res, "Video updated successfully", await service.updateVideo(req.params.id, req.validated, req.files));
+    return ok(res, "Video updated successfully", await service.updateVideo(req.params.id, req.validated, req.files, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -210,7 +214,7 @@ async function updateVideo(req, res, next) {
 
 async function deleteVideo(req, res, next) {
   try {
-    return ok(res, "Video deleted successfully", await service.deleteVideo(req.params.id));
+    return ok(res, "Video deleted successfully", await service.deleteVideo(req.params.id, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -234,7 +238,7 @@ async function getPageSection(req, res, next) {
 
 async function updatePageSection(req, res, next) {
   try {
-    return ok(res, "Page section updated successfully", await service.updatePageSection(req.params.key, req.validated));
+    return ok(res, "Page section updated successfully", await service.updatePageSection(req.params.key, req.validated, actorFrom(req)));
   } catch (err) {
     next(err);
   }

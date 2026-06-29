@@ -2,12 +2,70 @@ import * as service from "@/modules/Auth/service/auth.service.js";
 import MESSAGES from "@/shared/constants/messages.js";
 import success from "@/shared/responses/success.js";
 import { registerRealtimeClient } from "@/shared/realtime/event-bus.js";
+import env from "@/config/env.js";
 
 function requestMeta(req) {
   return {
     userAgent: req.get("user-agent"),
     ipAddress: req.ip,
   };
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie;
+  if (!header) return {};
+
+  return header.split(";").reduce((cookies, chunk) => {
+    const [key, ...rest] = chunk.trim().split("=");
+    if (!key) return cookies;
+    cookies[key] = decodeURIComponent(rest.join("=") || "");
+    return cookies;
+  }, {});
+}
+
+function readRefreshToken(req) {
+  return req.validated?.refreshToken
+    || parseCookies(req)[env.AUTH_REFRESH_COOKIE_NAME]
+    || null;
+}
+
+function refreshCookieOptions() {
+  const maxAge = parseDurationToMs(env.JWT_REFRESH_EXPIRES);
+  return {
+    httpOnly: true,
+    secure: env.AUTH_COOKIE_SECURE,
+    sameSite: env.AUTH_COOKIE_SAME_SITE,
+    path: "/api/auth",
+    ...(maxAge ? { maxAge } : {}),
+  };
+}
+
+function parseDurationToMs(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  const match = normalized.match(/^(\d+)(ms|s|m|h|d)$/);
+  if (!match) return null;
+
+  const amount = Number(match[1]);
+  const unit = match[2];
+  const multipliers = {
+    ms: 1,
+    s: 1000,
+    m: 60 * 1000,
+    h: 60 * 60 * 1000,
+    d: 24 * 60 * 60 * 1000,
+  };
+
+  return amount * multipliers[unit];
+}
+
+function setRefreshCookie(res, refreshToken) {
+  return res.cookie(env.AUTH_REFRESH_COOKIE_NAME, refreshToken, {
+    ...refreshCookieOptions(),
+  });
+}
+
+function clearRefreshCookie(res) {
+  return res.clearCookie(env.AUTH_REFRESH_COOKIE_NAME, refreshCookieOptions());
 }
 
 async function register(req, res, next) {
@@ -22,6 +80,7 @@ async function register(req, res, next) {
 async function loginCustomer(req, res, next) {
   try {
     const result = await service.loginAs("customer", req.validated, requestMeta(req));
+    setRefreshCookie(res, result.refreshToken);
     return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
   } catch (err) {
     next(err);
@@ -31,6 +90,7 @@ async function loginCustomer(req, res, next) {
 async function loginStaff(req, res, next) {
   try {
     const result = await service.loginAs("staff", req.validated, requestMeta(req));
+    setRefreshCookie(res, result.refreshToken);
     return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
   } catch (err) {
     next(err);
@@ -40,6 +100,17 @@ async function loginStaff(req, res, next) {
 async function loginAdmin(req, res, next) {
   try {
     const result = await service.loginAs("admin", req.validated, requestMeta(req));
+    setRefreshCookie(res, result.refreshToken);
+    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function login(req, res, next) {
+  try {
+    const result = await service.login(req.validated, requestMeta(req));
+    setRefreshCookie(res, result.refreshToken);
     return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
   } catch (err) {
     next(err);
@@ -48,7 +119,9 @@ async function loginAdmin(req, res, next) {
 
 async function refresh(req, res, next) {
   try {
-    const result = await service.refreshAuthTokens(req.validated.refreshToken, requestMeta(req));
+    const refreshToken = readRefreshToken(req);
+    const result = await service.refreshAuthTokens(refreshToken, requestMeta(req));
+    setRefreshCookie(res, result.refreshToken);
     return success(res, 200, MESSAGES.AUTH.REFRESH_SUCCESS, result);
   } catch (err) {
     next(err);
@@ -57,7 +130,11 @@ async function refresh(req, res, next) {
 
 async function logout(req, res, next) {
   try {
-    await service.logout(req.validated.refreshToken);
+    const refreshToken = readRefreshToken(req);
+    if (refreshToken) {
+      await service.logout(refreshToken);
+    }
+    clearRefreshCookie(res);
     return success(res, 200, MESSAGES.AUTH.LOGOUT_SUCCESS);
   } catch (err) {
     next(err);
@@ -67,6 +144,7 @@ async function logout(req, res, next) {
 async function logoutAll(req, res, next) {
   try {
     await service.logoutAll(req.user.id);
+    clearRefreshCookie(res);
     return success(res, 200, MESSAGES.AUTH.LOGOUT_ALL_SUCCESS);
   } catch (err) {
     next(err);
@@ -124,6 +202,7 @@ async function changePassword(req, res, next) {
 
 export {
   register,
+  login,
   loginCustomer,
   loginStaff,
   loginAdmin,

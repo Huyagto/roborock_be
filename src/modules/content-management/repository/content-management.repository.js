@@ -449,10 +449,24 @@ const pageSectionInclude = {
   items: { orderBy: { sortOrder: "asc" } },
 };
 
-async function findPageSections({ page, status } = {}) {
+function pageSectionKeyParts(key) {
+  const normalizedKey = String(key || "").trim();
+  const separatorIndex = normalizedKey.indexOf(".");
+  if (separatorIndex <= 0 || separatorIndex === normalizedKey.length - 1) {
+    return { pageKey: normalizedKey, sectionKey: "" };
+  }
+
+  return {
+    pageKey: normalizedKey.slice(0, separatorIndex),
+    sectionKey: normalizedKey.slice(separatorIndex + 1),
+  };
+}
+
+async function findPageSections({ page, pageKey, status } = {}) {
+  const contentPageKey = page || pageKey;
   return prisma.pageSection.findMany({
     where: {
-      ...(page ? { page: { key: page } } : {}),
+      ...(contentPageKey ? { page: { key: contentPageKey } } : {}),
       ...(status ? { isActive: status === "ACTIVE" } : {}),
     },
     include: pageSectionInclude,
@@ -461,7 +475,7 @@ async function findPageSections({ page, status } = {}) {
 }
 
 async function findPageSectionByKey(key, activeOnly = false) {
-  const [pageKey, sectionKey] = key.split(".");
+  const { pageKey, sectionKey } = pageSectionKeyParts(key);
   return prisma.pageSection.findFirst({
     where: {
       sectionKey,
@@ -473,7 +487,7 @@ async function findPageSectionByKey(key, activeOnly = false) {
 }
 
 async function upsertPageSection(key, data) {
-  const [pageKey, sectionKey] = key.split(".");
+  const { pageKey, sectionKey } = pageSectionKeyParts(key);
   return prisma.$transaction(async (tx) => {
     const page = await tx.page.upsert({
       where: { key: pageKey },

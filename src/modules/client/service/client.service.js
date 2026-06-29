@@ -1,4 +1,5 @@
 import * as repo from "@/modules/content-management/repository/content-management.repository.js";
+import prisma from "@/config/prisma.js";
 
 function pagination(page, limit, total) {
   return {
@@ -37,6 +38,36 @@ async function listCategories(query) {
   return { items, pagination: pagination(page, limit, total) };
 }
 
+async function listBranches() {
+  const branches = await prisma.branch.findMany({
+    where: { status: "ACTIVE" },
+    select: {
+      id: true,
+      name: true,
+      address: true,
+      city: true,
+      district: true,
+      phone: true,
+      email: true,
+      openingHours: true,
+      mapEmbedUrl: true,
+      imageUrl: true,
+      heroImageUrl: true,
+      latitude: true,
+      longitude: true,
+      storeType: true,
+      status: true,
+    },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+  });
+
+  return branches.map((branch) => ({
+    ...branch,
+    latitude: branch.latitude == null ? null : Number(branch.latitude),
+    longitude: branch.longitude == null ? null : Number(branch.longitude),
+  }));
+}
+
 async function getCategoryBySlug(slug) {
   const category = await repo.findCategoryBySlug(slug, true);
   if (!category) throw { status: 404, code: "CATEGORY_NOT_FOUND", message: "Category not found" };
@@ -62,6 +93,12 @@ async function listPageSections(query) {
   return sections.map(formatPageSection);
 }
 
+async function getPageSection(key) {
+  const section = await repo.findPageSectionByKey(key, true);
+  if (!section) throw { status: 404, code: "PAGE_SECTION_NOT_FOUND", message: "Page section not found" };
+  return formatPageSection(section);
+}
+
 function formatPageSection(section) {
   const mediaByRole = Object.fromEntries(section.media.map((item) => [item.role, item]));
   return {
@@ -85,10 +122,12 @@ function formatPageSection(section) {
 
 export {
   listCategories,
+  listBranches,
   getCategoryBySlug,
   listProducts,
   getProductBySlug,
   listBanners,
   listVideos,
   listPageSections,
+  getPageSection,
 };
