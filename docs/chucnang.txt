@@ -22,7 +22,7 @@
 - Xem trạng thái bảo hành/đổi trả
 - Xem thông báo nội bộ liên quan đến đơn
 2. CUSTOMER_SERVICE_STAFF
-- Đăng nhập dashboard CSKH
+- Đăng nhập dashboard CSKH  
 - Xem danh sách đơn online
 - Lọc đơn theo trạng thái
 - Xem chi tiết đơn online

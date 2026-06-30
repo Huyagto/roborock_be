@@ -14,6 +14,10 @@ router.get("/banners", validate(validation.bannerQuerySchema, "query"), controll
 router.get("/videos", validate(validation.videoQuerySchema, "query"), controller.listVideos);
 router.get("/page-sections", validate(validation.pageSectionQuerySchema, "query"), controller.listPageSections);
 router.get("/page-sections/:key", controller.getPageSection);
+router.get("/notifications", authMiddleware, controller.listNotifications);
+router.patch("/notifications/:id/read", authMiddleware, controller.markNotificationRead);
+router.post("/tickets", authMiddleware, validate(validation.customerTicketCreateSchema), controller.createCustomerTicket);
 router.post("/orders", authMiddleware, validate(validation.onlineOrderCreateSchema), controller.createOnlineOrder);
+router.get("/orders/:id", authMiddleware, controller.getOnlineOrder);
 
 export default router;

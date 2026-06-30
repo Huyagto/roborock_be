@@ -224,6 +224,78 @@ async function listCustomers(req, res, next) {
   }
 }
 
+async function listCustomerTickets(req, res, next) {
+  try {
+    return ok(res, "Customer tickets retrieved successfully", await service.listCustomerTickets(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function createCustomerTicket(req, res, next) {
+  try {
+    return created(res, "Customer ticket created successfully", await service.createCustomerTicket(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function updateCustomerTicketStatus(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Customer ticket status updated successfully",
+      await service.updateCustomerTicketStatus(req.user.id, req.params.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function listProcurementRequests(req, res, next) {
+  try {
+    return ok(res, "Procurement requests retrieved successfully", await service.listProcurementRequests(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function createProcurementRequest(req, res, next) {
+  try {
+    return created(res, "Procurement request created successfully", await service.createProcurementRequest(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function updateProcurementRequestStatus(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Procurement request status updated successfully",
+      await service.updateProcurementRequestStatus(req.user.id, req.params.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function listNotifications(req, res, next) {
+  try {
+    return ok(res, "Notifications retrieved successfully", await service.listNotifications(req.user.id, req.query));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function markNotificationRead(req, res, next) {
+  try {
+    return ok(res, "Notification marked as read", await service.markNotificationRead(req.user.id, req.params.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function getBdoSummary(req, res, next) {
   try {
     return ok(res, "Business development summary retrieved successfully", await service.getBdoSummary(req.user.id));
@@ -234,29 +306,37 @@ async function getBdoSummary(req, res, next) {
 
 export {
   closeShift,
+  createCustomerTicket,
   createFaultyProduct,
   createImportReceipt,
   createPosSale,
+  createProcurementRequest,
   createStocktaking,
   createTransfer,
   completeWarehousePickRequest,
   getBdoSummary,
   getOverview,
   listCustomers,
+  listCustomerTickets,
   listBranches,
   listFaultyProducts,
   listImportReceipts,
   listInventory,
+  listNotifications,
   listOnlineOrders,
   listPosOrders,
+  listProcurementRequests,
   listShifts,
   listStocktakings,
   listTransfers,
   listWarehouses,
   listWarehousePickRequests,
   openShift,
+  markNotificationRead,
+  updateCustomerTicketStatus,
   updateOnlineOrderStatus,
   updateFaultyStatus,
   updatePosOrderStatus,
+  updateProcurementRequestStatus,
   updateTransferStatus,
 };

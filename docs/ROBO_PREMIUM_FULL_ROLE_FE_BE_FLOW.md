@@ -9,6 +9,8 @@ It does two things:
 1. keeps the target enterprise direction visible
 2. separates implemented features from roadmap features so developers do not assume unfinished modules already exist
 
+Detailed target business workflow: `../../BUSINESS_FLOW.md`
+
 ---
 
 ## 1. Current implemented platform scope

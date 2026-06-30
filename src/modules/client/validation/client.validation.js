@@ -64,6 +64,15 @@ const onlineOrderCreateSchema = z.object({
   ).min(1),
 });
 
+const customerTicketCreateSchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  orderId: z.coerce.number().int().positive().optional(),
+  productId: z.coerce.number().int().positive().optional(),
+  type: z.enum(["GENERAL", "ORDER_SUPPORT", "PRODUCT_FAULT", "WARRANTY", "FEEDBACK"]).default("GENERAL"),
+  subject: z.string().trim().min(3).max(200),
+  message: z.string().trim().min(3).max(2000),
+});
+
 export {
   productQuerySchema,
   categoryQuerySchema,
@@ -71,4 +80,5 @@ export {
   videoQuerySchema,
   pageSectionQuerySchema,
   onlineOrderCreateSchema,
+  customerTicketCreateSchema,
 };

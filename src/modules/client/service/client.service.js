@@ -1,5 +1,6 @@
 import * as repo from "@/modules/content-management/repository/content-management.repository.js";
 import prisma from "@/config/prisma.js";
+import { ROLES } from "@/shared/constants/roles.js";
 
 function pagination(page, limit, total) {
   return {
@@ -102,23 +103,37 @@ async function listBranches(query = {}) {
       email: true,
       openingHours: true,
       mapEmbedUrl: true,
-      imageUrl: true,
-      heroImageUrl: true,
       latitude: true,
       longitude: true,
       storeType: true,
       status: true,
+      images: {
+        select: {
+          imageUrl: true,
+          alt: true,
+          sortOrder: true,
+        },
+        orderBy: { sortOrder: "asc" },
+      },
     },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
 
   return Promise.all(
-    branches.map(async (branch) => ({
-      ...branch,
-      latitude: branch.latitude == null ? null : Number(branch.latitude),
-      longitude: branch.longitude == null ? null : Number(branch.longitude),
-      ...(await getBranchStockSummary(branch.id, cartItems)),
-    })),
+    branches.map(async (branch) => {
+      const primaryImage = branch.images[0] || null;
+
+      return {
+        ...branch,
+        imageUrl: primaryImage?.imageUrl || null,
+        heroImageUrl: primaryImage?.imageUrl || null,
+        thumbnailUrl: primaryImage?.imageUrl || null,
+        imageAlt: primaryImage?.alt || branch.name,
+        latitude: branch.latitude == null ? null : Number(branch.latitude),
+        longitude: branch.longitude == null ? null : Number(branch.longitude),
+        ...(await getBranchStockSummary(branch.id, cartItems)),
+      };
+    }),
   );
 }
 
@@ -140,6 +155,44 @@ async function assertBranchCanFulfillOrder(tx, branchId, items) {
       };
     }
   }
+}
+
+async function findServiceStaffRecipients(tx, branchId) {
+  const branchScopedStaff = await tx.user.findMany({
+    where: {
+      status: "ACTIVE",
+      role: { name: ROLES.CUSTOMER_SERVICE_STAFF },
+      branchStaffs: { some: { branchId: Number(branchId) } },
+    },
+    select: { id: true },
+  });
+
+  if (branchScopedStaff.length) return branchScopedStaff;
+
+  return tx.user.findMany({
+    where: {
+      status: "ACTIVE",
+      role: { name: ROLES.CUSTOMER_SERVICE_STAFF },
+    },
+    select: { id: true },
+  });
+}
+
+async function notifyServiceStaffForOnlineOrder(tx, order) {
+  const recipients = await findServiceStaffRecipients(tx, order.branchId);
+  if (!recipients.length) return;
+
+  await tx.notification.createMany({
+    data: recipients.map((recipient) => ({
+      userId: recipient.id,
+      title: `Đơn online mới #${order.id}`,
+      message: [
+        `${order.customer?.fullName || order.customer?.email || "Khách hàng"} vừa tạo đơn online`,
+        `Chi nhánh: ${order.branch?.name || "Chưa xác định"}`,
+        `Tổng tiền: ${new Intl.NumberFormat("vi-VN").format(toNumber(order.totalAmount))} đ`,
+      ].join(" • "),
+    })),
+  });
 }
 
 async function createOnlineOrder(customerId, payload) {
@@ -207,6 +260,7 @@ async function createOnlineOrder(customerId, payload) {
       },
       select: {
         id: true,
+        branchId: true,
         status: true,
         paymentMethod: true,
         totalAmount: true,
@@ -214,6 +268,7 @@ async function createOnlineOrder(customerId, payload) {
         note: true,
         createdAt: true,
         branch: { select: { id: true, name: true } },
+        customer: { select: { id: true, fullName: true, email: true } },
         items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
         payments: { select: { id: true, method: true, amount: true, status: true } },
       },
@@ -228,12 +283,155 @@ async function createOnlineOrder(customerId, payload) {
       },
     });
 
+    await notifyServiceStaffForOnlineOrder(tx, order);
+
     return {
       ...order,
       totalAmount: toNumber(order.totalAmount),
       items: order.items.map((item) => ({ ...item, price: toNumber(item.price) })),
       payments: order.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
     };
+  });
+}
+
+async function getOnlineOrder(customerId, orderId) {
+  const order = await prisma.order.findFirst({
+    where: {
+      id: Number(orderId),
+      customerId: Number(customerId),
+    },
+    select: {
+      id: true,
+      status: true,
+      paymentMethod: true,
+      totalAmount: true,
+      shippingAddress: true,
+      createdAt: true,
+      branch: { select: { id: true, name: true } },
+      payments: { select: { id: true, method: true, amount: true, status: true } },
+      items: {
+        select: {
+          id: true,
+          quantity: true,
+          price: true,
+          product: { select: { id: true, name: true, sku: true } },
+        },
+      },
+    },
+  });
+
+  if (!order) {
+    throw { status: 404, code: "ORDER_NOT_FOUND", message: "Order not found" };
+  }
+
+  return {
+    ...order,
+    totalAmount: toNumber(order.totalAmount),
+    items: order.items.map((item) => ({ ...item, price: toNumber(item.price) })),
+    payments: order.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
+  };
+}
+
+async function listNotifications(customerId, query = {}) {
+  const limit = Math.min(50, Math.max(1, Number(query.limit || 20)));
+
+  return prisma.notification.findMany({
+    where: {
+      userId: Number(customerId),
+      ...(query.unreadOnly === true || query.unreadOnly === "true" ? { isRead: false } : {}),
+    },
+    select: {
+      id: true,
+      title: true,
+      message: true,
+      isRead: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+    take: limit,
+  });
+}
+
+async function markNotificationRead(customerId, id) {
+  const notification = await prisma.notification.findFirst({
+    where: {
+      id: Number(id),
+      userId: Number(customerId),
+    },
+    select: { id: true },
+  });
+
+  if (!notification) {
+    throw { status: 404, code: "NOTIFICATION_NOT_FOUND", message: "Notification not found" };
+  }
+
+  return prisma.notification.update({
+    where: { id: notification.id },
+    data: { isRead: true },
+    select: {
+      id: true,
+      title: true,
+      message: true,
+      isRead: true,
+      createdAt: true,
+    },
+  });
+}
+
+async function createCustomerTicket(customerId, payload) {
+  return prisma.$transaction(async (tx) => {
+    let branchId = payload.branchId ? Number(payload.branchId) : null;
+
+    if (payload.orderId) {
+      const order = await tx.order.findFirst({
+        where: {
+          id: Number(payload.orderId),
+          customerId: Number(customerId),
+        },
+        select: { id: true, branchId: true },
+      });
+
+      if (!order) {
+        throw { status: 404, code: "ORDER_NOT_FOUND", message: "Order not found" };
+      }
+      branchId = order.branchId;
+    }
+
+    const ticket = await tx.customerTicket.create({
+      data: {
+        customerId: Number(customerId),
+        branchId,
+        orderId: payload.orderId ? Number(payload.orderId) : null,
+        productId: payload.productId ? Number(payload.productId) : null,
+        type: payload.type,
+        subject: payload.subject,
+        message: payload.message,
+      },
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        subject: true,
+        message: true,
+        createdAt: true,
+        branch: { select: { id: true, name: true } },
+        customer: { select: { id: true, fullName: true, email: true } },
+        product: { select: { id: true, name: true, sku: true } },
+      },
+    });
+
+    const recipients = await findServiceStaffRecipients(tx, branchId);
+    if (recipients.length) {
+      await tx.notification.createMany({
+        data: recipients.map((recipient) => ({
+          userId: recipient.id,
+          title: `Customer ticket #${ticket.id}`,
+          message: `${ticket.customer?.fullName || ticket.customer?.email || "Customer"} sent ${ticket.type}: ${ticket.subject}`,
+        })),
+      });
+    }
+
+    return ticket;
   });
 }
 
@@ -293,6 +491,10 @@ export {
   listCategories,
   listBranches,
   createOnlineOrder,
+  getOnlineOrder,
+  listNotifications,
+  markNotificationRead,
+  createCustomerTicket,
   getCategoryBySlug,
   listProducts,
   getProductBySlug,

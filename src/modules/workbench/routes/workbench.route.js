@@ -15,6 +15,16 @@ router.get(
   controller.getOverview,
 );
 router.get("/branches", canAny("inventory.read", "pos.sale.create", "repair.read", "user.read", "analytics.read", "branch.read", "customer.read"), controller.listBranches);
+router.get(
+  "/notifications",
+  canAny("inventory.read", "pos.sale.create", "repair.read", "user.read", "analytics.read", "branch.read", "customer.read"),
+  controller.listNotifications,
+);
+router.patch(
+  "/notifications/:id/read",
+  canAny("inventory.read", "pos.sale.create", "repair.read", "user.read", "analytics.read", "branch.read", "customer.read"),
+  controller.markNotificationRead,
+);
 router.get("/warehouses", canAny("inventory.read", "stocktake.read"), controller.listWarehouses);
 router.get(
   "/inventory",
@@ -96,6 +106,42 @@ router.patch(
   controller.updateOnlineOrderStatus,
 );
 router.get("/customers", canAll("customer.read"), validate(validation.customerQuerySchema, "query"), controller.listCustomers);
+router.get(
+  "/customer-tickets",
+  canAny("customer.read", "repair.read", "workflow.approve"),
+  validate(validation.statusFilterSchema, "query"),
+  controller.listCustomerTickets,
+);
+router.post(
+  "/customer-tickets",
+  canAny("customer.read", "repair.create"),
+  validate(validation.customerTicketCreateSchema),
+  controller.createCustomerTicket,
+);
+router.patch(
+  "/customer-tickets/:id/status",
+  canAny("customer.read", "repair.update", "workflow.approve"),
+  validate(validation.customerTicketStatusUpdateSchema),
+  controller.updateCustomerTicketStatus,
+);
+router.get(
+  "/procurement-requests",
+  canAny("inventory.read", "inventory.inbound.create", "workflow.approve"),
+  validate(validation.statusFilterSchema, "query"),
+  controller.listProcurementRequests,
+);
+router.post(
+  "/procurement-requests",
+  canAny("inventory.inbound.create", "inventory.outbound.create"),
+  validate(validation.procurementCreateSchema),
+  controller.createProcurementRequest,
+);
+router.patch(
+  "/procurement-requests/:id/status",
+  canAny("workflow.approve", "inventory.inbound.create"),
+  validate(validation.procurementStatusUpdateSchema),
+  controller.updateProcurementRequestStatus,
+);
 router.get(
   "/bdo-summary",
   canAny("partner.read", "marketing.campaign.read", "marketing.lead.read", "contract.read", "analytics.read"),

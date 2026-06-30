@@ -2,11 +2,36 @@ import prisma from "@/config/prisma.js";
 
 async function listAppointments(req, res) {
   const appointments = await prisma.appointment.findMany({
-    include: { customer: { select: { id: true, fullName: true, phone: true } } },
+    include: {
+      customer: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          profiles: {
+            select: { phone: true },
+            orderBy: { isDefault: "desc" },
+            take: 1,
+          },
+        },
+      },
+    },
     orderBy: { createdAt: "desc" },
     take: 50,
   });
-  res.json(appointments);
+  res.json(
+    appointments.map((appointment) => ({
+      ...appointment,
+      customer: appointment.customer
+        ? {
+            id: appointment.customer.id,
+            fullName: appointment.customer.fullName,
+            email: appointment.customer.email,
+            phone: appointment.customer.profiles?.[0]?.phone || "",
+          }
+        : null,
+    }))
+  );
 }
 
 async function listDiagnostics(req, res) {

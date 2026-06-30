@@ -73,6 +73,7 @@ const posOrderStatusUpdateSchema = z.object({
 
 const statusFilterSchema = z.object({
   status: z.string().trim().optional(),
+  type: z.string().trim().optional(),
 });
 
 const customerQuerySchema = z.object({
@@ -87,6 +88,47 @@ const faultyStatusUpdateSchema = z.object({
   status: z.enum(["PENDING", "REPAIRING", "WARRANTY", "DISPOSAL", "DESTROYED", "RESOLVED"]),
 });
 
+const customerTicketCreateSchema = z.object({
+  customerId: z.coerce.number().int().positive().optional(),
+  branchId: z.coerce.number().int().positive().optional(),
+  orderId: z.coerce.number().int().positive().optional(),
+  posOrderId: z.coerce.number().int().positive().optional(),
+  productId: z.coerce.number().int().positive().optional(),
+  type: z.enum(["GENERAL", "ORDER_SUPPORT", "PRODUCT_FAULT", "WARRANTY", "FEEDBACK"]).default("GENERAL"),
+  subject: z.string().trim().min(3).max(200),
+  message: z.string().trim().min(3).max(2000),
+});
+
+const customerTicketStatusUpdateSchema = z.object({
+  status: z.enum(["OPEN", "SERVICE_REVIEWING", "ESCALATED_TO_TECH", "TECH_REVIEWING", "WAITING_CUSTOMER", "RESOLVED", "CLOSED", "CANCELLED"]),
+  resolution: z.string().trim().max(2000).optional(),
+});
+
+const procurementItemSchema = z.object({
+  productId: z.coerce.number().int().positive(),
+  quantity: z.coerce.number().int().positive(),
+  estimatedImportPrice: z.coerce.number().nonnegative().optional(),
+});
+
+const procurementCreateSchema = z.object({
+  warehouseId: z.coerce.number().int().positive(),
+  supplierId: z.coerce.number().int().positive().optional(),
+  note: z.string().trim().max(500).optional(),
+  items: z.array(procurementItemSchema).min(1),
+});
+
+const procurementStatusUpdateSchema = z.object({
+  status: z.enum([
+    "SUPERVISOR_APPROVED",
+    "OPS_REVIEWING",
+    "WAITING_BOD_APPROVAL",
+    "BOD_APPROVED",
+    "REJECTED",
+    "COMPLETED",
+    "CANCELLED",
+  ]),
+});
+
 const shiftOpenSchema = z.object({
   branchId: z.coerce.number().int().positive(),
   name: z.string().trim().min(2).max(100),
@@ -94,6 +136,8 @@ const shiftOpenSchema = z.object({
 
 export {
   customerQuerySchema,
+  customerTicketCreateSchema,
+  customerTicketStatusUpdateSchema,
   faultyStatusUpdateSchema,
   faultyCreateSchema,
   importReceiptCreateSchema,
@@ -101,6 +145,8 @@ export {
   onlineOrderStatusUpdateSchema,
   posOrderStatusUpdateSchema,
   posSaleCreateSchema,
+  procurementCreateSchema,
+  procurementStatusUpdateSchema,
   shiftOpenSchema,
   statusFilterSchema,
   stocktakingCreateSchema,

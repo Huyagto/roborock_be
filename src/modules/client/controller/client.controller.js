@@ -81,10 +81,46 @@ async function createOnlineOrder(req, res, next) {
   }
 }
 
+async function getOnlineOrder(req, res, next) {
+  try {
+    return success(res, 200, "Online order retrieved successfully", await service.getOnlineOrder(req.user.id, req.params.id));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listNotifications(req, res, next) {
+  try {
+    return success(res, 200, "Notifications retrieved successfully", await service.listNotifications(req.user.id, req.query));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function markNotificationRead(req, res, next) {
+  try {
+    return success(res, 200, "Notification marked as read", await service.markNotificationRead(req.user.id, req.params.id));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function createCustomerTicket(req, res, next) {
+  try {
+    return success(res, 201, "Customer ticket created successfully", await service.createCustomerTicket(req.user.id, req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export {
   listCategories,
   listBranches,
   createOnlineOrder,
+  getOnlineOrder,
+  listNotifications,
+  markNotificationRead,
+  createCustomerTicket,
   getCategoryBySlug,
   listProducts,
   getProductBySlug,
