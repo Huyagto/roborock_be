@@ -11,4 +11,5 @@ export { default as workbenchRouter } from "@/modules/workbench/index.js";
 export { default as hrRouter } from "@/modules/hr/index.js";
 export { default as bdoRouter } from "@/modules/bdo/index.js";
 export { default as techRouter } from "@/modules/tech/index.js";
+export { default as profilesRouter } from "@/modules/profiles/index.js";
 

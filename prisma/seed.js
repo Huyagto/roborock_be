@@ -47,7 +47,11 @@ const PERMISSION_MODULES = {
 
 function permissionCatalogItem([key, name], index) {
   const [resource, action = "manage"] = key.split(".");
-  const [moduleKey, moduleName, moduleSort] = PERMISSION_MODULES[resource] || ["general", "General", 999];
+  const [moduleKey, moduleName, moduleSort] = PERMISSION_MODULES[resource] || [
+    "general",
+    "General",
+    999,
+  ];
 
   return {
     key,
@@ -174,14 +178,79 @@ const LEGACY_ROLE_MAPPINGS = {
 const ROLE_PERMISSION_KEYS = {
   SYSTEM_ADMIN: PERMISSIONS.map(([key]) => key),
   PRODUCT_MANAGER: PRODUCT_MANAGER_PERMISSIONS,
-  POS_STAFF: ["pos.sale.create", "pos.sale.read", "pos.checkout.create", "customer.read"],
-  WAREHOUSE_STAFF: ["inventory.read", "inventory.inbound.create", "inventory.outbound.create", "stocktake.read", "stocktake.create", "repair.create"],
-  TECHNICAL_STAFF: ["repair.read", "repair.update", "repair.diagnose", "repair.part.read", "warranty.read", "appointment.read", "handover.read", "quality.read"],
-  CUSTOMER_SERVICE_STAFF: ["repair.read", "repair.create", "warranty.read", "appointment.read", "handover.read", "customer.read"],
-  STORE_SUPERVISOR: ["branch.read", "inventory.read", "pos.sale.read", "pos.sale.create", "repair.read", "repair.update", "user.read", "analytics.read", "workflow.approve"],
-  OPERATIONS_MANAGER: ["branch.read", "customer.read", "inventory.read", "inventory.inbound.create", "inventory.outbound.create", "workflow.approve", "stocktake.read", "stocktake.create", "analytics.read", "audit_log.read"],
-  HR_MANAGER: ["user.read", "user.update", "role.read", "hr.attendance.read", "hr.payroll.read", "hr.recruitment.read", "hr.recruitment.create"],
-  BOD: ["analytics.read", "audit_log.read", "partner.read", "marketing.campaign.read", "marketing.lead.read", "contract.read", "customer.read"],
+  POS_STAFF: [
+    "pos.sale.create",
+    "pos.sale.read",
+    "pos.checkout.create",
+    "customer.read",
+  ],
+  WAREHOUSE_STAFF: [
+    "inventory.read",
+    "inventory.inbound.create",
+    "inventory.outbound.create",
+    "stocktake.read",
+    "stocktake.create",
+    "repair.create",
+  ],
+  TECHNICAL_STAFF: [
+    "repair.read",
+    "repair.update",
+    "repair.diagnose",
+    "repair.part.read",
+    "warranty.read",
+    "appointment.read",
+    "handover.read",
+    "quality.read",
+  ],
+  CUSTOMER_SERVICE_STAFF: [
+    "repair.read",
+    "repair.create",
+    "warranty.read",
+    "appointment.read",
+    "handover.read",
+    "customer.read",
+  ],
+  STORE_SUPERVISOR: [
+    "branch.read",
+    "inventory.read",
+    "pos.sale.read",
+    "pos.sale.create",
+    "repair.read",
+    "repair.update",
+    "user.read",
+    "analytics.read",
+    "workflow.approve",
+  ],
+  OPERATIONS_MANAGER: [
+    "branch.read",
+    "customer.read",
+    "inventory.read",
+    "inventory.inbound.create",
+    "inventory.outbound.create",
+    "workflow.approve",
+    "stocktake.read",
+    "stocktake.create",
+    "analytics.read",
+    "audit_log.read",
+  ],
+  HR_MANAGER: [
+    "user.read",
+    "user.update",
+    "role.read",
+    "hr.attendance.read",
+    "hr.payroll.read",
+    "hr.recruitment.read",
+    "hr.recruitment.create",
+  ],
+  BOD: [
+    "analytics.read",
+    "audit_log.read",
+    "partner.read",
+    "marketing.campaign.read",
+    "marketing.lead.read",
+    "contract.read",
+    "customer.read",
+  ],
 };
 
 function getCategorySlug(tags = []) {
@@ -198,7 +267,11 @@ function getCategorySlug(tags = []) {
     "dung dịch": "dung-dich",
   };
 
-  const normalizedTags = (tags || []).map((tag) => String(tag || "").trim().toLowerCase());
+  const normalizedTags = (tags || []).map((tag) =>
+    String(tag || "")
+      .trim()
+      .toLowerCase(),
+  );
   for (const tag of normalizedTags) {
     if (categoryMapping[tag]) {
       return categoryMapping[tag];
@@ -226,7 +299,10 @@ function slugToSku(product) {
 function generateUniqueSku(product) {
   const baseSku = slugToSku(product);
   const count = skuBaseCounters[baseSku] || 0;
-  const sku = count === 0 ? baseSku : `${baseSku}-${count + 1}`.slice(0, 50).replace(/-+$/g, "");
+  const sku =
+    count === 0
+      ? baseSku
+      : `${baseSku}-${count + 1}`.slice(0, 50).replace(/-+$/g, "");
   skuBaseCounters[baseSku] = count + 1;
   return sku;
 }
@@ -244,7 +320,9 @@ async function main() {
   const roleMap = {};
   roles.forEach((r) => (roleMap[r.name] = r.id));
 
-  for (const [legacyRoleName, targetRoleName] of Object.entries(LEGACY_ROLE_MAPPINGS)) {
+  for (const [legacyRoleName, targetRoleName] of Object.entries(
+    LEGACY_ROLE_MAPPINGS,
+  )) {
     const legacyRoleId = roleMap[legacyRoleName];
     const targetRoleId = roleMap[targetRoleName];
 
@@ -301,7 +379,9 @@ async function main() {
 
   const permissions = await prisma.permission.findMany();
   const permissionMap = {};
-  permissions.forEach((permission) => (permissionMap[permission.key] = permission.id));
+  permissions.forEach(
+    (permission) => (permissionMap[permission.key] = permission.id),
+  );
 
   await prisma.rolePermission.deleteMany({
     where: {
@@ -333,20 +413,76 @@ async function main() {
   const password = await bcrypt.hash("123456", 10);
 
   const usersData = [
-    { fullName: "System Admin", email: "admin@roborock.com", roleId: roleMap.SYSTEM_ADMIN },
-    { fullName: "Product Manager", email: "pm@roborock.com", roleId: roleMap.PRODUCT_MANAGER },
-    { fullName: "Operations Manager", email: "ops@roborock.com", roleId: roleMap.OPERATIONS_MANAGER },
-    { fullName: "HR Manager", email: "hr@roborock.com", roleId: roleMap.HR_MANAGER },
-    { fullName: "BOD Executive", email: "bod@roborock.com", roleId: roleMap.BOD },
-    { fullName: "Store Supervisor Quan 1", email: "supervisor.q1@roborock.com", roleId: roleMap.STORE_SUPERVISOR },
-    { fullName: "Store Supervisor Quan 7", email: "supervisor.q7@roborock.com", roleId: roleMap.STORE_SUPERVISOR },
-    { fullName: "POS Staff Quan 1", email: "pos.q1@roborock.com", roleId: roleMap.POS_STAFF },
-    { fullName: "POS Staff Quan 7", email: "pos.q7@roborock.com", roleId: roleMap.POS_STAFF },
-    { fullName: "Customer Service Staff", email: " ", roleId: roleMap.CUSTOMER_SERVICE_STAFF },
-    { fullName: "Warehouse Staff", email: "warehouse@roborock.com", roleId: roleMap.WAREHOUSE_STAFF },
-    { fullName: "Technical Staff", email: "tech@roborock.com", roleId: roleMap.TECHNICAL_STAFF },
-    { fullName: "Nguyen Van A", email: "customer1@gmail.com", roleId: roleMap.CUSTOMER },
-    { fullName: "Tran Thi B", email: "customer2@gmail.com", roleId: roleMap.CUSTOMER },
+    {
+      fullName: "System Admin",
+      email: "admin@roborock.com",
+      roleId: roleMap.SYSTEM_ADMIN,
+    },
+    {
+      fullName: "Product Manager",
+      email: "pm@roborock.com",
+      roleId: roleMap.PRODUCT_MANAGER,
+    },
+    {
+      fullName: "Operations Manager",
+      email: "ops@roborock.com",
+      roleId: roleMap.OPERATIONS_MANAGER,
+    },
+    {
+      fullName: "HR Manager",
+      email: "hr@roborock.com",
+      roleId: roleMap.HR_MANAGER,
+    },
+    {
+      fullName: "BOD Executive",
+      email: "bod@roborock.com",
+      roleId: roleMap.BOD,
+    },
+    {
+      fullName: "Store Supervisor Quan 1",
+      email: "supervisor.q1@roborock.com",
+      roleId: roleMap.STORE_SUPERVISOR,
+    },
+    {
+      fullName: "Store Supervisor Quan 7",
+      email: "supervisor.q7@roborock.com",
+      roleId: roleMap.STORE_SUPERVISOR,
+    },
+    {
+      fullName: "POS Staff Quan 1",
+      email: "pos.q1@roborock.com",
+      roleId: roleMap.POS_STAFF,
+    },
+    {
+      fullName: "POS Staff Quan 7",
+      email: "pos.q7@roborock.com",
+      roleId: roleMap.POS_STAFF,
+    },
+    {
+      fullName: "Customer Service Staff",
+      email: "service@roborock.com",
+      roleId: roleMap.CUSTOMER_SERVICE_STAFF,
+    },
+    {
+      fullName: "Warehouse Staff",
+      email: "warehouse@roborock.com",
+      roleId: roleMap.WAREHOUSE_STAFF,
+    },
+    {
+      fullName: "Technical Staff",
+      email: "tech@roborock.com",
+      roleId: roleMap.TECHNICAL_STAFF,
+    },
+    {
+      fullName: "Nguyen Van A",
+      email: "customer1@gmail.com",
+      roleId: roleMap.CUSTOMER,
+    },
+    {
+      fullName: "Tran Thi B",
+      email: "customer2@gmail.com",
+      roleId: roleMap.CUSTOMER,
+    },
   ];
 
   for (const u of usersData) {
@@ -376,20 +512,20 @@ async function main() {
     skipDuplicates: true,
     data: [
       {
-        name:      "Chi Nhánh Quận 1",
-        address:   "123 Nguyễn Huệ, Q1, HCM",
-        phone:     "0901234567",
-        email:     "q1@roborock.com",
+        name: "Chi Nhánh Quận 1",
+        address: "123 Nguyễn Huệ, Q1, HCM",
+        phone: "0901234567",
+        email: "q1@roborock.com",
         managerId: userMap["supervisor.q1@roborock.com"],
-        status:    "ACTIVE",
+        status: "ACTIVE",
       },
       {
-        name:      "Chi Nhánh Quận 7",
-        address:   "456 Nguyễn Thị Thập, Q7, HCM",
-        phone:     "0907654321",
-        email:     "q7@roborock.com",
+        name: "Chi Nhánh Quận 7",
+        address: "456 Nguyễn Thị Thập, Q7, HCM",
+        phone: "0907654321",
+        email: "q7@roborock.com",
         managerId: userMap["supervisor.q7@roborock.com"],
-        status:    "ACTIVE",
+        status: "ACTIVE",
       },
     ],
   });
@@ -397,8 +533,12 @@ async function main() {
   const branches = await prisma.branch.findMany();
   const branchMap = {};
   branches.forEach((b) => (branchMap[b.name] = b.id));
-  const branchIdQ1 = branches.find((branch) => branch.email === "q1@roborock.com")?.id;
-  const branchIdQ7 = branches.find((branch) => branch.email === "q7@roborock.com")?.id;
+  const branchIdQ1 = branches.find(
+    (branch) => branch.email === "q1@roborock.com",
+  )?.id;
+  const branchIdQ7 = branches.find(
+    (branch) => branch.email === "q7@roborock.com",
+  )?.id;
 
   // ── BranchStaffs ───────────────────────────────────────
   await prisma.branchStaff.createMany({
@@ -418,8 +558,16 @@ async function main() {
   await prisma.warehouse.createMany({
     skipDuplicates: true,
     data: [
-      { name: "Kho Chi Nhánh Quận 1",  type: "BRANCH", branchId: branchMap["Chi Nhánh Quận 1"] },
-      { name: "Kho Chi Nhánh Quận 7",  type: "BRANCH", branchId: branchMap["Chi Nhánh Quận 7"] },
+      {
+        name: "Kho Chi Nhánh Quận 1",
+        type: "BRANCH",
+        branchId: branchMap["Chi Nhánh Quận 1"],
+      },
+      {
+        name: "Kho Chi Nhánh Quận 7",
+        type: "BRANCH",
+        branchId: branchMap["Chi Nhánh Quận 7"],
+      },
     ],
   });
 
@@ -431,9 +579,9 @@ async function main() {
   await prisma.category.createMany({
     skipDuplicates: true,
     data: [
-      { name: "Robot Hút Bụi",  slug: "robot-hut-bui" },
-      { name: "Phụ Kiện",       slug: "phu-kien" },
-      { name: "Dung Dịch",      slug: "dung-dich" },
+      { name: "Robot Hút Bụi", slug: "robot-hut-bui" },
+      { name: "Phụ Kiện", slug: "phu-kien" },
+      { name: "Dung Dịch", slug: "dung-dich" },
     ],
   });
 
@@ -458,32 +606,38 @@ async function main() {
       continue;
     }
 
-    const existingProduct = await prisma.product.findUnique({ where: { slug: product.slug } });
+    const existingProduct = await prisma.product.findUnique({
+      where: { slug: product.slug },
+    });
     if (existingProduct) {
       continue;
     }
 
     const categorySlug = getCategorySlug(product.tags);
-    const categoryId = categoryMap[categorySlug] || categoryMap["robot-hut-bui"];
+    const categoryId =
+      categoryMap[categorySlug] || categoryMap["robot-hut-bui"];
     const sku = slugSkuMap[product.slug];
 
     const images = Array.isArray(product.images)
-      ? product.images.map((imageUrl, index) => ({ imageUrl, sortOrder: index }))
+      ? product.images.map((imageUrl, index) => ({
+          imageUrl,
+          sortOrder: index,
+        }))
       : [];
 
     await prisma.product.create({
       data: {
         categoryId,
-        name:           product.title || "Untitled Product",
-        slug:           product.slug,
+        name: product.title || "Untitled Product",
+        slug: product.slug,
         sku,
-        description:    product.description || null,
-        thumbnail:      product.thumbnail || null,
-        priceOnline:    product.price ?? 0,
-        pricePos:       product.price ?? 0,
-        weight:         null,
+        description: product.description || null,
+        thumbnail: product.thumbnail || null,
+        priceOnline: product.price ?? 0,
+        pricePos: product.price ?? 0,
+        weight: null,
         warrantyMonths: null,
-        status:         product.available === false ? "INACTIVE" : "ACTIVE",
+        status: product.available === false ? "INACTIVE" : "ACTIVE",
         images: {
           create: images,
         },
@@ -504,20 +658,20 @@ async function main() {
     skipDuplicates: true,
     data: [
       {
-        name:        "Roborock Vietnam",
+        name: "Roborock Vietnam",
         contactName: "Nguyen Van Supplier",
-        phone:       "0281234567",
-        email:       "supplier@roborock.vn",
-        address:     "789 Lê Văn Việt, Q9, HCM",
-        status:      "ACTIVE",
+        phone: "0281234567",
+        email: "supplier@roborock.vn",
+        address: "789 Lê Văn Việt, Q9, HCM",
+        status: "ACTIVE",
       },
       {
-        name:        "Tech Distribution Co.",
+        name: "Tech Distribution Co.",
         contactName: "Tran Thi Dist",
-        phone:       "0289876543",
-        email:       "dist@techdist.vn",
-        address:     "321 Điện Biên Phủ, Q3, HCM",
-        status:      "ACTIVE",
+        phone: "0289876543",
+        email: "dist@techdist.vn",
+        address: "321 Điện Biên Phủ, Q3, HCM",
+        status: "ACTIVE",
       },
     ],
   });
@@ -545,13 +699,13 @@ async function main() {
   const importReceipt = await prisma.importReceipt.create({
     data: {
       warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
-      supplierId:  supplierMap["Roborock Vietnam"],
-      createdBy:   userMap["warehouse@roborock.com"],
-      note:        "Nhập hàng đợt 1",
+      supplierId: supplierMap["Roborock Vietnam"],
+      createdBy: userMap["warehouse@roborock.com"],
+      note: "Nhập hàng đợt 1",
       items: {
         create: importItems.map((item) => ({
-          productId:   item.productId,
-          quantity:    item.quantity,
+          productId: item.productId,
+          quantity: item.quantity,
           importPrice: item.importPrice,
         })),
       },
@@ -563,25 +717,25 @@ async function main() {
       where: {
         uq_inventories_wh_prod: {
           warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
-          productId:   item.productId,
+          productId: item.productId,
         },
       },
       update: { availableQuantity: { increment: item.quantity } },
       create: {
-        warehouseId:       warehouseMap["Kho Chi Nhánh Quận 1"],
-        productId:         item.productId,
+        warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+        productId: item.productId,
         availableQuantity: item.quantity,
       },
     });
 
     await prisma.inventoryTransaction.create({
       data: {
-        warehouseId:      warehouseMap["Kho Chi Nhánh Quận 1"],
-        productId:        item.productId,
-        type:             "GOODS_RECEIPT",
-        quantity:         item.quantity,
-        importReceiptId:  importReceipt.id,
-        createdBy:        userMap["warehouse@roborock.com"],
+        warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+        productId: item.productId,
+        type: "GOODS_RECEIPT",
+        quantity: item.quantity,
+        importReceiptId: importReceipt.id,
+        createdBy: userMap["warehouse@roborock.com"],
       },
     });
   }
@@ -592,17 +746,17 @@ async function main() {
   const transfer = await prisma.transferRequest.create({
     data: {
       fromWarehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
-      toWarehouseId:   warehouseMap["Kho Chi Nhánh Quận 7"],
-      requestedBy:     userMap["warehouse@roborock.com"],
-      approvedBy:      userMap["ops@roborock.com"],
-      receivedBy:      userMap["supervisor.q7@roborock.com"],
-      status:          "COMPLETED",
-      completedAt:     new Date(),
-      note:            "Chuyển hàng từ chi nhánh Q1 sang chi nhánh Q7",
+      toWarehouseId: warehouseMap["Kho Chi Nhánh Quận 7"],
+      requestedBy: userMap["warehouse@roborock.com"],
+      approvedBy: userMap["ops@roborock.com"],
+      receivedBy: userMap["supervisor.q7@roborock.com"],
+      status: "COMPLETED",
+      completedAt: new Date(),
+      note: "Chuyển hàng từ chi nhánh Q1 sang chi nhánh Q7",
       items: {
         create: transferItems.map((item) => ({
           productId: item.productId,
-          quantity:  item.quantity,
+          quantity: item.quantity,
         })),
       },
     },
@@ -613,7 +767,7 @@ async function main() {
       where: {
         uq_inventories_wh_prod: {
           warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
-          productId:   item.productId,
+          productId: item.productId,
         },
       },
       data: { availableQuantity: { decrement: item.quantity } },
@@ -623,13 +777,13 @@ async function main() {
       where: {
         uq_inventories_wh_prod: {
           warehouseId: warehouseMap["Kho Chi Nhánh Quận 7"],
-          productId:   item.productId,
+          productId: item.productId,
         },
       },
       update: { availableQuantity: { increment: item.quantity } },
       create: {
-        warehouseId:       warehouseMap["Kho Chi Nhánh Quận 7"],
-        productId:         item.productId,
+        warehouseId: warehouseMap["Kho Chi Nhánh Quận 7"],
+        productId: item.productId,
         availableQuantity: item.quantity,
       },
     });
@@ -637,20 +791,20 @@ async function main() {
     await prisma.inventoryTransaction.createMany({
       data: [
         {
-          warehouseId:       warehouseMap["Kho Chi Nhánh Quận 1"],
-          productId:         item.productId,
-          type:              "TRANSFER_OUT",
-          quantity:          item.quantity,
+          warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+          productId: item.productId,
+          type: "TRANSFER_OUT",
+          quantity: item.quantity,
           transferRequestId: transfer.id,
-          createdBy:         userMap["warehouse@roborock.com"],
+          createdBy: userMap["warehouse@roborock.com"],
         },
         {
-          warehouseId:       warehouseMap["Kho Chi Nhánh Quận 7"],
-          productId:         item.productId,
-          type:              "TRANSFER_IN",
-          quantity:          item.quantity,
+          warehouseId: warehouseMap["Kho Chi Nhánh Quận 7"],
+          productId: item.productId,
+          type: "TRANSFER_IN",
+          quantity: item.quantity,
           transferRequestId: transfer.id,
-          createdBy:         userMap["warehouse@roborock.com"],
+          createdBy: userMap["warehouse@roborock.com"],
         },
       ],
     });
