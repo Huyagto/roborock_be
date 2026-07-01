@@ -32,35 +32,59 @@ router.get(
   validate(validation.inventoryQuerySchema, "query"),
   controller.listInventory,
 );
+router.get(
+  "/inventory-history",
+  canAny("inventory.read", "inventory.outbound.create", "inventory.inbound.create"),
+  validate(validation.inventoryHistoryQuerySchema, "query"),
+  controller.listInventoryHistory,
+);
+router.get(
+  "/inventory-alerts/low-stock",
+  canAny("inventory.read", "analytics.read"),
+  validate(validation.lowStockQuerySchema, "query"),
+  controller.listLowStockAlerts,
+);
 router.get("/transfers", canAll("inventory.read"), validate(validation.statusFilterSchema, "query"), controller.listTransfers);
-router.post("/transfers", canAll("inventory.outbound.create"), validate(validation.transferCreateSchema), controller.createTransfer);
+router.post("/transfers", canAny("inventory.outbound.create", "workflow.approve"), validate(validation.transferCreateSchema), controller.createTransfer);
 router.patch(
   "/transfers/:id/status",
   canAll("workflow.approve"),
   validate(validation.transferStatusUpdateSchema),
   controller.updateTransferStatus,
 );
-router.get("/import-receipts", canAll("inventory.inbound.create"), controller.listImportReceipts);
+router.get("/import-receipts", canAny("inventory.inbound.create", "workflow.approve"), controller.listImportReceipts);
 router.post(
   "/import-receipts",
   canAll("inventory.inbound.create"),
   validate(validation.importReceiptCreateSchema),
   controller.createImportReceipt,
 );
-router.get("/stocktakings", canAll("stocktake.read"), validate(validation.statusFilterSchema, "query"), controller.listStocktakings);
+router.get("/stocktakings", canAny("stocktake.read", "workflow.approve"), validate(validation.statusFilterSchema, "query"), controller.listStocktakings);
 router.post(
   "/stocktakings",
   canAll("stocktake.create"),
   validate(validation.stocktakingCreateSchema),
   controller.createStocktaking,
 );
-router.get("/faulty-products", canAll("repair.read"), validate(validation.statusFilterSchema, "query"), controller.listFaultyProducts);
+router.patch(
+  "/stocktakings/:id/status",
+  canAny("stocktake.create", "workflow.approve"),
+  validate(validation.stocktakingStatusUpdateSchema),
+  controller.updateStocktakingStatus,
+);
+router.get("/faulty-products", canAny("repair.read", "workflow.approve"), validate(validation.statusFilterSchema, "query"), controller.listFaultyProducts);
 router.post("/faulty-products", canAll("repair.create"), validate(validation.faultyCreateSchema), controller.createFaultyProduct);
 router.patch(
   "/faulty-products/:id/status",
-  canAll("repair.update"),
+  canAny("repair.update", "workflow.approve"),
   validate(validation.faultyStatusUpdateSchema),
   controller.updateFaultyStatus,
+);
+router.post(
+  "/faulty-products/escalations",
+  canAll("workflow.approve"),
+  validate(validation.faultyEscalationSchema),
+  controller.escalateFaultyProductToBod,
 );
 router.get(
   "/shifts",
@@ -68,8 +92,15 @@ router.get(
   validate(validation.statusFilterSchema, "query"),
   controller.listShifts,
 );
-router.post("/shifts/open", canAll("pos.sale.create"), validate(validation.shiftOpenSchema), controller.openShift);
-router.patch("/shifts/:id/close", canAll("pos.sale.create"), controller.closeShift);
+router.post("/shifts/open", canAny("pos.sale.create", "user.update"), validate(validation.shiftOpenSchema), controller.openShift);
+router.patch("/shifts/:id", canAny("pos.sale.create", "user.update"), validate(validation.shiftUpdateSchema), controller.updateShift);
+router.patch("/shifts/:id/close", canAny("pos.sale.create", "user.update"), controller.closeShift);
+router.post(
+  "/shifts/:id/staffs",
+  canAny("workflow.approve", "user.read"),
+  validate(validation.shiftAssignStaffSchema),
+  controller.assignShiftStaff,
+);
 router.get(
   "/pos-orders",
   canAny("pos.sale.read", "pos.sale.create", "analytics.read", "user.read"),
@@ -82,6 +113,12 @@ router.patch(
   canAny("pos.sale.create", "pos.sale.read"),
   validate(validation.posOrderStatusUpdateSchema),
   controller.updatePosOrderStatus,
+);
+router.post(
+  "/pos-orders/:id/cancel",
+  canAny("pos.sale.create", "pos.sale.read"),
+  validate(validation.posOrderCancelSchema),
+  controller.cancelPosOrder,
 );
 router.get(
   "/warehouse-pick-requests",
@@ -105,7 +142,16 @@ router.patch(
   validate(validation.onlineOrderStatusUpdateSchema),
   controller.updateOnlineOrderStatus,
 );
+router.patch(
+  "/online-orders/:id/details",
+  canAny("customer.read", "workflow.approve"),
+  validate(validation.onlineOrderDetailUpdateSchema),
+  controller.updateOnlineOrderDetails,
+);
 router.get("/customers", canAll("customer.read"), validate(validation.customerQuerySchema, "query"), controller.listCustomers);
+router.post("/customers", canAll("customer.update"), validate(validation.customerCreateSchema), controller.createCustomer);
+router.patch("/customers/:id", canAll("customer.update"), validate(validation.customerUpdateSchema), controller.updateCustomer);
+router.get("/customers/:id/history", canAll("customer.read"), controller.getCustomerCareHistory);
 router.get(
   "/customer-tickets",
   canAny("customer.read", "repair.read", "workflow.approve"),
@@ -132,9 +178,61 @@ router.get(
 );
 router.post(
   "/procurement-requests",
-  canAny("inventory.inbound.create", "inventory.outbound.create"),
+  canAny("inventory.inbound.create", "inventory.outbound.create", "workflow.approve"),
   validate(validation.procurementCreateSchema),
   controller.createProcurementRequest,
+);
+router.get(
+  "/stocktaking-discrepancies",
+  canAny("stocktake.read", "analytics.read", "workflow.approve"),
+  controller.listStocktakingDiscrepancies,
+);
+router.post(
+  "/stocktakings/:id/discrepancy-report",
+  canAny("stocktake.create", "stocktake.update"),
+  validate(validation.stocktakingDiscrepancyReportSchema),
+  controller.reportStocktakingDiscrepancy,
+);
+router.patch(
+  "/stocktakings/:id/discrepancy-review",
+  canAny("workflow.approve", "analytics.read"),
+  validate(validation.stocktakingDiscrepancyReviewSchema),
+  controller.reviewStocktakingDiscrepancy,
+);
+router.get(
+  "/reports/staff-sales",
+  canAny("analytics.read", "user.read", "workflow.approve"),
+  validate(validation.staffSalesQuerySchema, "query"),
+  controller.getStaffSalesReport,
+);
+router.get(
+  "/reports/branch-performance",
+  canAny("analytics.read", "workflow.approve"),
+  validate(validation.branchPerformanceQuerySchema, "query"),
+  controller.getBranchPerformanceReport,
+);
+router.get(
+  "/reports/slow-moving-inventory",
+  canAny("inventory.read", "analytics.read", "workflow.approve"),
+  validate(validation.slowMovingInventoryQuerySchema, "query"),
+  controller.getSlowMovingInventoryReport,
+);
+router.get(
+  "/reports/faulty-products",
+  canAny("repair.read", "analytics.read", "workflow.approve"),
+  controller.getFaultyProductAnalytics,
+);
+router.get(
+  "/approval-history/procurement",
+  canAny("procurement.read", "workflow.approve", "analytics.read"),
+  validate(validation.approvalHistoryQuerySchema, "query"),
+  controller.listProcurementApprovalHistory,
+);
+router.get(
+  "/approval-history/faulty-products",
+  canAny("repair.read", "workflow.approve", "analytics.read"),
+  validate(validation.approvalHistoryQuerySchema, "query"),
+  controller.listFaultyProductDecisionHistory,
 );
 router.patch(
   "/procurement-requests/:id/status",
@@ -142,10 +240,23 @@ router.patch(
   validate(validation.procurementStatusUpdateSchema),
   controller.updateProcurementRequestStatus,
 );
+router.get("/pos-orders/:id/invoice", canAny("pos.sale.read", "pos.sale.create", "analytics.read"), controller.getPosOrderInvoice);
 router.get(
-  "/bdo-summary",
+  "/pos-orders/:id/invoice-export",
+  canAny("pos.sale.read", "pos.sale.create", "analytics.read"),
+  validate(validation.invoiceExportQuerySchema, "query"),
+  controller.exportPosOrderInvoice,
+);
+router.get(
+  "/bod-summary",
   canAny("partner.read", "marketing.campaign.read", "marketing.lead.read", "contract.read", "analytics.read"),
-  controller.getBdoSummary,
+  controller.getBodSummary,
+);
+router.post(
+  "/branch-reports/send",
+  canAny("workflow.approve", "analytics.read"),
+  validate(validation.branchReportSendSchema),
+  controller.sendBranchReport,
 );
 
 export default router;

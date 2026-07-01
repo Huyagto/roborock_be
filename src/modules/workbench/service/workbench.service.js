@@ -1,6 +1,8 @@
 import * as repo from "@/modules/workbench/repository/workbench.repository.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
 import { ROLES } from "@/shared/constants/roles.js";
+import bcrypt from "bcryptjs";
+import env from "@/config/env.js";
 
 function toNumber(value) {
   return value == null ? 0 : Number(value);
@@ -35,6 +37,158 @@ function assertStatusTransition(currentStatus, nextStatus, allowedTransitions, m
   if (!allowedNextStatuses.includes(nextStatus)) {
     throw { status: 400, message, code: "INVALID_WORKFLOW_TRANSITION" };
   }
+}
+
+function normalizeTicketTypeValue(type, subject) {
+  if (type === "ORDER_SUPPORT" && /^đổi trả/i.test(String(subject || "").trim().toLowerCase())) {
+    return "RETURN";
+  }
+  return type;
+}
+
+function normalizeTicket(ticket) {
+  if (!ticket) return ticket;
+  return {
+    ...ticket,
+    type: normalizeTicketTypeValue(ticket.type, ticket.subject),
+  };
+}
+
+function normalizePosOrderPayload(order) {
+  return {
+    ...order,
+    totalAmount: toNumber(order.totalAmount),
+    pricing: order.pricing
+      ? {
+          ...order.pricing,
+          subtotal: toNumber(order.pricing.subtotal),
+          discountValue: toNumber(order.pricing.discountValue),
+          discountAmount: toNumber(order.pricing.discountAmount),
+          totalAmount: toNumber(order.pricing.totalAmount),
+        }
+      : undefined,
+    items: order.items.map((row) => ({
+      ...row,
+      price: toNumber(row.price),
+    })),
+    payments: (order.payments || []).map((payment) => ({
+      ...payment,
+      amount: toNumber(payment.amount),
+    })),
+  };
+}
+
+function buildInvoiceText(invoice) {
+  const lines = [
+    "ROBOROCK POS INVOICE",
+    `Invoice: POS-${invoice.id}`,
+    `Date: ${new Date(invoice.createdAt).toLocaleString("vi-VN")}`,
+    `Branch: ${invoice.branch?.name || "-"}`,
+    `Cashier: ${invoice.staff?.fullName || "-"}`,
+    `Shift: ${invoice.shift?.name || "-"}`,
+    "",
+    "Items:",
+    ...invoice.items.map((item) => `- ${item.product?.name || "-"} x${item.quantity} @ ${item.price} = ${item.lineTotal}`),
+    "",
+    `Subtotal: ${invoice.pricing?.subtotal ?? invoice.totalAmount}`,
+    `Discount: ${invoice.pricing?.discountAmount || 0}${invoice.pricing?.discountCode ? ` (${invoice.pricing.discountCode})` : ""}`,
+    `Total: ${invoice.totalAmount}`,
+    `Status: ${invoice.status}`,
+    `Payment: ${(invoice.payments || []).map((payment) => `${payment.method}:${payment.amount}`).join(", ") || invoice.paymentMethod}`,
+    invoice.note ? `Note: ${invoice.note}` : "",
+  ].filter(Boolean);
+
+  return lines.join("\n");
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("\"", "&quot;");
+}
+
+function buildInvoiceHtml(invoice) {
+  const rows = invoice.items.map((item) => `
+    <tr>
+      <td>${escapeHtml(item.product?.name || "-")}</td>
+      <td>${escapeHtml(item.product?.sku || "-")}</td>
+      <td>${item.quantity}</td>
+      <td>${item.price}</td>
+      <td>${item.lineTotal}</td>
+    </tr>`).join("");
+
+  return `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>POS-${invoice.id}</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color: #111; }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+    td, th { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    .totals { margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <h1>Roborock POS Invoice</h1>
+  <p>Invoice: POS-${invoice.id}</p>
+  <p>Date: ${escapeHtml(new Date(invoice.createdAt).toLocaleString("vi-VN"))}</p>
+  <p>Branch: ${escapeHtml(invoice.branch?.name || "-")}</p>
+  <p>Cashier: ${escapeHtml(invoice.staff?.fullName || "-")}</p>
+  <table>
+    <thead>
+      <tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Total</th></tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <div class="totals">
+    <p>Subtotal: ${invoice.pricing?.subtotal ?? invoice.totalAmount}</p>
+    <p>Discount: ${invoice.pricing?.discountAmount || 0}${invoice.pricing?.discountCode ? ` (${escapeHtml(invoice.pricing.discountCode)})` : ""}</p>
+    <p>Total: ${invoice.totalAmount}</p>
+    <p>Status: ${escapeHtml(invoice.status)}</p>
+    ${invoice.note ? `<p>Note: ${escapeHtml(invoice.note)}</p>` : ""}
+  </div>
+</body>
+</html>`;
+}
+
+function escapePdfText(value) {
+  return String(value ?? "").replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");
+}
+
+function buildSimplePdf(lines) {
+  const streamLines = [
+    "BT",
+    "/F1 12 Tf",
+    "50 800 Td",
+    ...lines.flatMap((line, index) => index === 0 ? [`(${escapePdfText(line)}) Tj`] : ["0 -16 Td", `(${escapePdfText(line)}) Tj`]),
+    "ET",
+  ];
+  const content = streamLines.join("\n");
+  const objects = [
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >> endobj",
+    `4 0 obj << /Length ${Buffer.byteLength(content, "utf8")} >> stream\n${content}\nendstream endobj`,
+    "5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj",
+  ];
+
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const object of objects) {
+    offsets.push(Buffer.byteLength(pdf, "utf8"));
+    pdf += `${object}\n`;
+  }
+  const xrefOffset = Buffer.byteLength(pdf, "utf8");
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += "0000000000 65535 f \n";
+  for (let index = 1; index < offsets.length; index += 1) {
+    pdf += `${String(offsets[index]).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  return Buffer.from(pdf, "utf8");
 }
 
 async function getOverview(userId) {
@@ -72,6 +226,25 @@ async function listInventory(userId, query = {}) {
       priceOnline: toNumber(item.product.priceOnline),
     },
   }));
+}
+
+async function listInventoryHistory(userId, query = {}) {
+  const { branchIds } = await getScope(userId);
+  return repo.listInventoryTransactions({
+    branchIds,
+    warehouseId: query.warehouseId,
+    search: query.search,
+    type: query.type,
+  });
+}
+
+async function listLowStockAlerts(userId, query = {}) {
+  const { branchIds } = await getScope(userId);
+  return repo.listLowStockAlerts({
+    branchIds,
+    warehouseId: query.warehouseId,
+    threshold: query.threshold,
+  });
 }
 
 async function listTransfers(userId, query = {}) {
@@ -223,6 +396,42 @@ async function createStocktaking(userId, payload) {
   });
 }
 
+async function updateStocktakingStatus(userId, id, payload) {
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  const roleName = getRoleName(scope);
+  const stocktakings = await repo.listStocktakings({ branchIds, status: undefined });
+  const existed = stocktakings.find((item) => Number(item.id) === Number(id));
+
+  if (!existed) throw { status: 404, message: "Stocktaking not found", code: "RESOURCE_NOT_FOUND" };
+
+  if (payload.status === "SUBMITTED") {
+    assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only warehouse staff can submit stocktaking reports");
+    assertStatusTransition(existed.status, payload.status, { DRAFT: ["SUBMITTED"] });
+  } else if (payload.status === "CONFIRMED") {
+    assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only supervisor or ops can confirm stocktaking");
+    assertStatusTransition(existed.status, payload.status, { SUBMITTED: ["CONFIRMED"] });
+  }
+
+  const updated = await repo.updateStocktakingStatus(id, {
+    status: payload.status,
+    actorId: userId,
+    note: payload.note,
+    items: payload.items,
+  });
+
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "stocktaking.status.update",
+    description: `Updated stocktaking #${id} from ${existed.status} to ${payload.status}`,
+    oldValue: { status: existed.status },
+    newValue: { status: payload.status },
+  });
+
+  return updated;
+}
+
 async function listFaultyProducts(userId, query = {}) {
   const { branchIds } = await getScope(userId);
   return repo.listFaultyProducts({
@@ -243,11 +452,11 @@ async function updateFaultyProductStatus(userId, id, payload) {
   }
 
   if (["REPAIRING", "WARRANTY", "DISPOSAL", "DESTROYED", "RESOLVED"].includes(payload.status)) {
-    assertRole(roleName, [ROLES.TECHNICAL_STAFF, ROLES.STORE_SUPERVISOR], "Only tech or supervisor can update faulty product workflow");
+    assertRole(roleName, [ROLES.TECHNICAL_STAFF, ROLES.STORE_SUPERVISOR, ROLES.BOD], "Only tech, supervisor or BOD can update faulty product workflow");
   }
 
   if (payload.status === "WARRANTY") {
-    assertRole(roleName, [ROLES.TECHNICAL_STAFF], "Only technical staff can classify supplier warranty fault");
+    assertRole(roleName, [ROLES.TECHNICAL_STAFF, ROLES.BOD], "Only technical staff or BOD can classify supplier warranty fault");
   }
 
   const updated = await repo.updateFaultyProductStatus(id, {
@@ -323,6 +532,41 @@ async function openShift(userId, payload) {
   });
 }
 
+async function updateShift(userId, id, payload) {
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  const roleName = getRoleName(scope);
+  const shifts = await repo.listShifts({ branchIds, status: undefined });
+  const existed = shifts.find((item) => Number(item.id) === Number(id));
+
+  if (!existed) {
+    throw { status: 404, message: "Shift not found", code: "RESOURCE_NOT_FOUND" };
+  }
+
+  assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.HR_MANAGER], "Only supervisor or HR can update shifts");
+  if (payload.branchId && branchIds !== null && !branchIds.includes(Number(payload.branchId))) {
+    throw { status: 403, message: "Branch is outside your scope", code: "PERMISSION_DENIED" };
+  }
+
+  const updated = await repo.updateShift(id, {
+    branchId: payload.branchId,
+    name: payload.name,
+    status: payload.status,
+    actorId: userId,
+  });
+
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "shift.update",
+    description: `Updated shift #${id}`,
+    oldValue: existed,
+    newValue: updated,
+  });
+
+  return updated;
+}
+
 async function closeShift(userId, id) {
   const { branchIds } = await getScope(userId);
   const shifts = await repo.listShifts({ branchIds, status: undefined });
@@ -335,6 +579,42 @@ async function closeShift(userId, id) {
   return repo.closeShift(id, { closedBy: userId });
 }
 
+async function assignShiftStaff(userId, id, payload) {
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  assertRole(getRoleName(scope), [ROLES.STORE_SUPERVISOR, ROLES.HR_MANAGER], "Only store supervisor or HR can assign staff into shifts");
+
+  const shifts = await repo.listShifts({ branchIds, status: undefined });
+  const existed = shifts.find((item) => Number(item.id) === Number(id));
+  if (!existed) {
+    throw { status: 404, message: "Shift not found", code: "RESOURCE_NOT_FOUND" };
+  }
+
+  const staffScope = await repo.findUserScope(payload.staffId);
+  if (!staffScope) {
+    throw { status: 404, message: "Staff not found", code: "RESOURCE_NOT_FOUND" };
+  }
+
+  const allowedStaffBranchIds = repo.deriveBranchIds(staffScope) || [];
+  if (!allowedStaffBranchIds.includes(Number(existed.branch?.id || existed.branchId))) {
+    throw { status: 400, message: "Staff is not assigned to this branch", code: "VALIDATION_ERROR" };
+  }
+
+  const updated = await repo.assignShiftStaff(id, payload);
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "shift.staff.assign",
+    description: `Assigned staff #${payload.staffId} to shift #${id}`,
+    newValue: { shiftId: Number(id), staffId: Number(payload.staffId) },
+  });
+
+  return {
+    ...updated,
+    totalRevenue: toNumber(updated?.totalRevenue),
+  };
+}
+
 async function listPosOrders(userId, query = {}) {
   const { branchIds } = await getScope(userId);
   const items = await repo.listPosOrders({
@@ -342,14 +622,7 @@ async function listPosOrders(userId, query = {}) {
     status: query.status,
   });
 
-  return items.map((item) => ({
-    ...item,
-    totalAmount: toNumber(item.totalAmount),
-    items: item.items.map((row) => ({
-      ...row,
-      price: toNumber(row.price),
-    })),
-  }));
+  return items.map(normalizePosOrderPayload);
 }
 
 async function createPosSale(userId, payload) {
@@ -370,6 +643,10 @@ async function createPosSale(userId, payload) {
     staffId: userId,
     paymentMethod: payload.paymentMethod,
     note: payload.note,
+    markAsPaid: payload.markAsPaid !== false,
+    discountCode: payload.discountCode,
+    discountType: payload.discountType,
+    discountValue: payload.discountValue,
     items: payload.items,
   });
 
@@ -381,11 +658,7 @@ async function createPosSale(userId, payload) {
     newValue: { id: created.id, status: created.status, totalAmount: toNumber(created.totalAmount) },
   });
 
-  return {
-    ...created,
-    totalAmount: toNumber(created.totalAmount),
-    items: created.items.map((row) => ({ ...row, price: toNumber(row.price) })),
-  };
+  return normalizePosOrderPayload(created);
 }
 
 async function updatePosOrderStatus(userId, id, payload) {
@@ -401,6 +674,12 @@ async function updatePosOrderStatus(userId, id, payload) {
     throw { status: 400, message: "POS completion must be confirmed by warehouse pick flow", code: "INVALID_WORKFLOW_TRANSITION" };
   }
 
+  assertStatusTransition(existed.status, payload.status, {
+    DRAFT: ["PENDING_PAYMENT", "CANCELLED"],
+    PENDING_PAYMENT: ["PAID", "CANCELLED"],
+    PAID: ["CANCELLED"],
+  });
+
   const updated = await repo.updatePosOrderStatus(id, { status: payload.status });
   await recordAudit({
     userId,
@@ -411,11 +690,32 @@ async function updatePosOrderStatus(userId, id, payload) {
     newValue: { status: payload.status },
   });
 
-  return {
-    ...updated,
-    totalAmount: toNumber(updated.totalAmount),
-    items: updated.items.map((row) => ({ ...row, price: toNumber(row.price) })),
-  };
+  return normalizePosOrderPayload(updated);
+}
+
+async function cancelPosOrder(userId, id, payload = {}) {
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  assertRole(getRoleName(scope), [ROLES.POS_STAFF, ROLES.STORE_SUPERVISOR], "Only POS staff or supervisor can cancel unpaid POS orders");
+  const orders = await repo.listPosOrders({ branchIds, status: undefined });
+  const existed = orders.find((item) => Number(item.id) === Number(id));
+
+  if (!existed) throw { status: 404, message: "POS order not found", code: "RESOURCE_NOT_FOUND" };
+  if (!["DRAFT", "PENDING_PAYMENT"].includes(existed.status)) {
+    throw { status: 400, message: "Only unpaid POS orders can be cancelled in this workflow", code: "INVALID_WORKFLOW_TRANSITION" };
+  }
+
+  const updated = await repo.cancelPosOrder(id, { reason: payload.reason });
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "pos-order.cancel",
+    description: `Cancelled unpaid POS order #${id}`,
+    oldValue: { status: existed.status, note: existed.note || null },
+    newValue: { status: "CANCELLED", reason: payload.reason || null },
+  });
+
+  return normalizePosOrderPayload(updated);
 }
 
 async function listWarehousePickRequests(userId) {
@@ -472,6 +772,47 @@ async function listOnlineOrders(userId, query = {}) {
   }));
 }
 
+async function updateOnlineOrderDetails(userId, id, payload) {
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  assertRole(getRoleName(scope), [ROLES.CUSTOMER_SERVICE_STAFF, ROLES.STORE_SUPERVISOR], "Only service staff or supervisor can update online order details");
+  const orders = await repo.listOnlineOrders({ branchIds, status: undefined });
+  const existed = orders.find((item) => Number(item.id) === Number(id));
+
+  if (!existed) throw { status: 404, message: "Order not found", code: "RESOURCE_NOT_FOUND" };
+
+  if (payload.branchId && branchIds !== null && !branchIds.includes(Number(payload.branchId))) {
+    throw { status: 403, message: "Destination branch is outside your scope", code: "PERMISSION_DENIED" };
+  }
+
+  const updated = await repo.updateOnlineOrderDetails(id, payload);
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "online-order.detail.update",
+    description: `Updated online order #${id} details`,
+    oldValue: {
+      branchId: existed.branch?.id || null,
+      shippingAddress: existed.shippingAddress,
+      trackingNumber: existed.trackingNumber || null,
+      note: existed.note || null,
+    },
+    newValue: {
+      branchId: updated?.branch?.id || null,
+      shippingAddress: updated?.shippingAddress || null,
+      trackingNumber: updated?.trackingNumber || null,
+      note: updated?.note || null,
+    },
+  });
+
+  return {
+    ...updated,
+    totalAmount: toNumber(updated.totalAmount),
+    items: updated.items.map((row) => ({ ...row, price: toNumber(row.price) })),
+    payments: updated.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
+  };
+}
+
 async function updateOnlineOrderStatus(userId, id, payload) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
@@ -520,17 +861,85 @@ async function listCustomers(userId, query = {}) {
   const customers = await repo.listCustomers(query);
   return customers.map((customer) => ({
     ...customer,
+    phone: customer.profiles?.[0]?.phone || null,
+    address: customer.profiles?.[0]?.address || null,
     orders: customer.orders.map((order) => ({ ...order, totalAmount: toNumber(order.totalAmount) })),
   }));
 }
 
+async function createCustomer(userId, payload) {
+  await getScope(userId);
+  const password = await bcrypt.hash(`customer-${Date.now()}`, Number(env.BCRYPT_SALT_ROUNDS));
+  const created = await repo.createCustomer({
+    fullName: payload.fullName,
+    email: payload.email,
+    phone: payload.phone,
+    address: payload.address,
+    status: payload.status,
+    password,
+  });
+
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "customer.create",
+    description: `Created customer ${created.email}`,
+    newValue: { id: created.id, email: created.email, fullName: created.fullName },
+  });
+
+  return {
+    ...created,
+    phone: created.profiles?.[0]?.phone || null,
+    address: created.profiles?.[0]?.address || null,
+  };
+}
+
+async function updateCustomer(userId, id, payload) {
+  await getScope(userId);
+  const current = await repo.getCustomerById(id);
+  if (!current) {
+    throw { status: 404, message: "Customer not found", code: "RESOURCE_NOT_FOUND" };
+  }
+
+  const updated = await repo.updateCustomer(id, payload);
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "customer.update",
+    description: `Updated customer ${updated.email}`,
+    oldValue: current,
+    newValue: updated,
+  });
+
+  return {
+    ...updated,
+    phone: updated.profiles?.[0]?.phone || null,
+    address: updated.profiles?.[0]?.address || null,
+  };
+}
+
+async function getCustomerCareHistory(userId, customerId) {
+  await getScope(userId);
+  const history = await repo.getCustomerCareHistory(customerId);
+  if (!history) {
+    throw { status: 404, message: "Customer not found", code: "RESOURCE_NOT_FOUND" };
+  }
+  return {
+    ...history,
+    phone: history.profiles?.[0]?.phone || null,
+    address: history.profiles?.[0]?.address || null,
+    orders: history.orders.map((order) => ({ ...order, totalAmount: toNumber(order.totalAmount) })),
+  };
+}
+
 async function listCustomerTickets(userId, query = {}) {
   const { branchIds } = await getScope(userId);
-  return repo.listCustomerTickets({
+  const items = await repo.listCustomerTickets({
     branchIds,
     status: query.status,
-    type: query.type,
+    type: query.type === "RETURN" ? "ORDER_SUPPORT" : query.type,
   });
+  return items.map(normalizeTicket);
 }
 
 async function createCustomerTicket(userId, payload) {
@@ -546,15 +955,25 @@ async function createCustomerTicket(userId, payload) {
     throw { status: 403, message: "Branch is outside your scope", code: "PERMISSION_DENIED" };
   }
 
+  const requestedType = payload.type === "RETURN" ? "ORDER_SUPPORT" : payload.type;
+  const subject = payload.subject?.trim()
+    || (payload.type === "RETURN"
+      ? "Đổi trả đơn hàng"
+      : payload.type === "WARRANTY"
+        ? "Yêu cầu bảo hành"
+        : "Yêu cầu hỗ trợ khách hàng");
+  const message = payload.message?.trim()
+    || [payload.reason?.trim(), payload.note?.trim()].filter(Boolean).join("\n\n");
+
   const created = await repo.createCustomerTicket({
     customerId: payload.customerId,
     branchId: payload.branchId,
     orderId: payload.orderId,
     posOrderId: payload.posOrderId,
     productId: payload.productId,
-    type: payload.type,
-    subject: payload.subject,
-    message: payload.message,
+    type: requestedType,
+    subject,
+    message,
   });
 
   await recordAudit({
@@ -565,7 +984,7 @@ async function createCustomerTicket(userId, payload) {
     newValue: { id: created.id, type: created.type, status: created.status },
   });
 
-  return created;
+  return normalizeTicket(created);
 }
 
 async function updateCustomerTicketStatus(userId, id, payload) {
@@ -632,10 +1051,108 @@ async function listProcurementRequests(userId, query = {}) {
   return items.map(mapProcurementRequest);
 }
 
+async function listStocktakingDiscrepancies(userId) {
+  const { branchIds } = await getScope(userId);
+  return repo.listStocktakingDiscrepancies({ branchIds });
+}
+
+async function reportStocktakingDiscrepancy(userId, stocktakingId, payload) {
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  assertRole(getRoleName(scope), [ROLES.WAREHOUSE_STAFF], "Only warehouse staff can report stocktaking discrepancy workflow");
+  const stocktakings = await repo.listStocktakings({ branchIds, status: undefined });
+  const existed = stocktakings.find((item) => Number(item.id) === Number(stocktakingId));
+  if (!existed) throw { status: 404, message: "Stocktaking not found", code: "RESOURCE_NOT_FOUND" };
+  if (!existed.items.some((item) => Number(item.actualQuantity) !== Number(item.systemQuantity))) {
+    throw { status: 400, message: "Stocktaking has no discrepancy to report", code: "VALIDATION_ERROR" };
+  }
+
+  const reported = await repo.reportStocktakingDiscrepancy({
+    stocktakingId,
+    actorId: userId,
+    severity: payload.severity,
+    note: payload.note,
+  });
+
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "stocktaking.discrepancy.report",
+    description: `Reported discrepancy workflow for stocktaking #${stocktakingId}`,
+    newValue: reported,
+  });
+
+  return reported;
+}
+
+async function reviewStocktakingDiscrepancy(userId, stocktakingId, payload) {
+  const scope = await getScope(userId);
+  assertRole(getRoleName(scope), [ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER, ROLES.BOD], "Only approvers can review stocktaking discrepancies");
+  const reviewed = await repo.reviewStocktakingDiscrepancy({
+    stocktakingId,
+    actorId: userId,
+    decision: payload.decision,
+    note: payload.note,
+  });
+  if (!reviewed) throw { status: 404, message: "Stocktaking not found", code: "RESOURCE_NOT_FOUND" };
+
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "stocktaking.discrepancy.review",
+    description: `Reviewed discrepancy workflow for stocktaking #${stocktakingId}`,
+    newValue: reviewed,
+  });
+
+  return reviewed;
+}
+
+async function getStaffSalesReport(userId, query = {}) {
+  const { branchIds } = await getScope(userId);
+  return repo.getStaffSalesReport({
+    branchIds,
+    branchId: query.branchId,
+    limit: query.limit,
+  });
+}
+
+async function getBranchPerformanceReport(userId, query = {}) {
+  const { branchIds } = await getScope(userId);
+  return repo.getBranchPerformanceReport({
+    branchIds,
+    limit: query.limit,
+  });
+}
+
+async function getSlowMovingInventoryReport(userId, query = {}) {
+  const { branchIds } = await getScope(userId);
+  return repo.getSlowMovingInventoryReport({
+    branchIds,
+    daysWithoutMovement: query.daysWithoutMovement,
+    limit: query.limit,
+  });
+}
+
+async function getFaultyProductAnalytics(userId) {
+  const { branchIds } = await getScope(userId);
+  return repo.getFaultyProductAnalytics({ branchIds });
+}
+
+async function listProcurementApprovalHistory(userId, query = {}) {
+  const { branchIds } = await getScope(userId);
+  return repo.listProcurementApprovalHistory({ branchIds, limit: query.limit });
+}
+
+async function listFaultyProductDecisionHistory(userId, query = {}) {
+  const { branchIds } = await getScope(userId);
+  return repo.listFaultyProductDecisionHistory({ branchIds, limit: query.limit });
+}
+
 async function createProcurementRequest(userId, payload) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
-  assertRole(getRoleName(scope), [ROLES.WAREHOUSE_STAFF, ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only warehouse, supervisor or ops can create procurement requests");
+  const roleName = getRoleName(scope);
+  assertRole(roleName, [ROLES.WAREHOUSE_STAFF, ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER, ROLES.BOD], "Only warehouse, supervisor, ops or BOD can create procurement requests");
 
   const allowedWarehouses = await repo.listWarehousesByScope({ branchIds });
   const allowedWarehouseIds = new Set(allowedWarehouses.map((warehouse) => warehouse.id));
@@ -643,10 +1160,20 @@ async function createProcurementRequest(userId, payload) {
     throw { status: 403, message: "Warehouse is outside your branch scope", code: "PERMISSION_DENIED" };
   }
 
+  const initialStatus = roleName === ROLES.WAREHOUSE_STAFF
+    ? "PENDING_SUPERVISOR_APPROVAL"
+    : roleName === ROLES.STORE_SUPERVISOR
+      ? "SUPERVISOR_APPROVED"
+      : roleName === ROLES.OPERATIONS_MANAGER
+        ? "WAITING_BOD_APPROVAL"
+        : "BOD_APPROVED";
+
   const created = await repo.createProcurementRequest({
     warehouseId: payload.warehouseId,
     supplierId: payload.supplierId,
     requestedBy: userId,
+    actorId: userId,
+    status: initialStatus,
     note: payload.note,
     items: payload.items,
   });
@@ -660,6 +1187,35 @@ async function createProcurementRequest(userId, payload) {
   });
 
   return mapProcurementRequest(created);
+}
+
+async function escalateFaultyProductToBod(userId, payload) {
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  assertRole(getRoleName(scope), [ROLES.OPERATIONS_MANAGER], "Only operations manager can escalate faulty stock to BOD");
+
+  const items = await repo.listFaultyProducts({ branchIds, status: undefined });
+  const existed = items.find((item) => Number(item.id) === Number(payload.faultyProductId));
+  if (!existed) {
+    throw { status: 404, message: "Faulty product not found", code: "RESOURCE_NOT_FOUND" };
+  }
+
+  const escalated = await repo.escalateFaultyProductToBod({
+    faultyProductId: payload.faultyProductId,
+    actorId: userId,
+    note: payload.note,
+  });
+
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "faulty-product.escalate",
+    description: `Escalated faulty product #${payload.faultyProductId} to BOD`,
+    oldValue: { status: existed.status },
+    newValue: { escalated: true, note: payload.note || "" },
+  });
+
+  return escalated;
 }
 
 async function updateProcurementRequestStatus(userId, id, payload) {
@@ -693,6 +1249,7 @@ async function updateProcurementRequestStatus(userId, id, payload) {
   const updated = await repo.updateProcurementRequestStatus(id, {
     status: payload.status,
     actorId: userId,
+    items: payload.items,
   });
 
   await recordAudit({
@@ -727,13 +1284,116 @@ async function markNotificationRead(userId, id) {
   return notification;
 }
 
-async function getBdoSummary(userId) {
+async function sendBranchReport(userId, payload = {}) {
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  assertRole(getRoleName(scope), [ROLES.STORE_SUPERVISOR], "Only store supervisor can send branch reports");
+
+  const branches = await repo.listBranchesByScope({ branchIds });
+  const primaryBranch = branches[0];
+  if (!primaryBranch) {
+    throw { status: 400, message: "Supervisor is not assigned to any branch", code: "VALIDATION_ERROR" };
+  }
+
+  const [overview, posOrders, onlineOrders, faultyProducts, stocktakings] = await Promise.all([
+    repo.getOverview({ branchIds }),
+    repo.listPosOrders({ branchIds, status: undefined }),
+    repo.listOnlineOrders({ branchIds, status: undefined }),
+    repo.listFaultyProducts({ branchIds, status: undefined }),
+    repo.listStocktakings({ branchIds, status: undefined }),
+  ]);
+
+  const statusCounts = onlineOrders.reduce((accumulator, item) => {
+    const key = String(item.status || "UNKNOWN");
+    accumulator[key] = (accumulator[key] || 0) + 1;
+    return accumulator;
+  }, {});
+
+  const summary = {
+    branchName: primaryBranch.name,
+    posRevenue: toNumber(overview.posRevenue),
+    onlineRevenue: toNumber(overview.onlineRevenue),
+    posOrders: posOrders.length,
+    onlineOrders: onlineOrders.length,
+    faultyProducts: faultyProducts.length,
+    pendingTransfers: overview.pendingTransfers || 0,
+    stocktakingDrafts: overview.stocktakingDrafts || 0,
+    submittedStocktakings: stocktakings.filter((item) => item.status === "SUBMITTED").length,
+    orderStatusCounts: statusCounts,
+  };
+
+  const report = await repo.sendBranchReport({
+    branchId: primaryBranch.id,
+    actorId: userId,
+    summary,
+    note: payload.note,
+  });
+
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "branch-report.send",
+    description: `Sent branch report for ${primaryBranch.name}`,
+    newValue: { branchId: primaryBranch.id, ...summary, note: payload.note || null },
+  });
+
+  return report;
+}
+
+async function getBodSummary(userId) {
   const { branchIds } = await getScope(userId);
-  return repo.getBdoSummary({ branchIds });
+  return repo.getBodSummary({ branchIds });
+}
+
+async function getPosOrderInvoice(userId, id) {
+  const { branchIds } = await getScope(userId);
+  const invoice = await repo.getPosOrderInvoice({ branchIds, id });
+  if (!invoice) {
+    throw { status: 404, message: "POS order not found", code: "RESOURCE_NOT_FOUND" };
+  }
+
+  return {
+    ...normalizePosOrderPayload(invoice),
+    items: invoice.items.map((item) => ({
+      ...item,
+      price: toNumber(item.price),
+      lineTotal: toNumber(item.price) * Number(item.quantity || 0),
+    })),
+  };
+}
+
+async function exportPosOrderInvoice(userId, id, format = "pdf") {
+  const invoice = await getPosOrderInvoice(userId, id);
+  const fileName = `pos-invoice-${invoice.id}.${format}`;
+
+  if (format === "txt") {
+    return {
+      fileName,
+      mimeType: "text/plain; charset=utf-8",
+      body: buildInvoiceText(invoice),
+    };
+  }
+
+  if (format === "html") {
+    return {
+      fileName,
+      mimeType: "text/html; charset=utf-8",
+      body: buildInvoiceHtml(invoice),
+    };
+  }
+
+  return {
+    fileName,
+    mimeType: "application/pdf",
+    body: buildSimplePdf(buildInvoiceText(invoice).split("\n")),
+  };
 }
 
 export {
+  cancelPosOrder,
   closeShift,
+  assignShiftStaff,
+  createCustomer,
   createFaultyProduct,
   createImportReceipt,
   createPosSale,
@@ -742,29 +1402,49 @@ export {
   createStocktaking,
   createTransferRequest,
   completeWarehousePickRequest,
+  escalateFaultyProductToBod,
+  getBranchPerformanceReport,
   getOverview,
-  getBdoSummary,
+  getBodSummary,
+  getCustomerCareHistory,
+  getFaultyProductAnalytics,
+  listFaultyProductDecisionHistory,
+  getPosOrderInvoice,
+  exportPosOrderInvoice,
+  getSlowMovingInventoryReport,
+  getStaffSalesReport,
   listCustomers,
   listCustomerTickets,
   listBranches,
   listFaultyProducts,
   listImportReceipts,
   listInventory,
+  listLowStockAlerts,
+  listInventoryHistory,
   listNotifications,
   listOnlineOrders,
   listPosOrders,
+  listProcurementApprovalHistory,
   listProcurementRequests,
   listShifts,
+  listStocktakingDiscrepancies,
   listStocktakings,
   listTransfers,
   listWarehouses,
   listWarehousePickRequests,
   openShift,
+  reportStocktakingDiscrepancy,
+  reviewStocktakingDiscrepancy,
+  updateShift,
+  updateCustomer,
   markNotificationRead,
+  sendBranchReport,
+  updateOnlineOrderDetails,
   updateOnlineOrderStatus,
   updatePosOrderStatus,
   updateCustomerTicketStatus,
   updateFaultyProductStatus,
+  updateStocktakingStatus,
   updateProcurementRequestStatus,
   updateTransferStatus,
 };

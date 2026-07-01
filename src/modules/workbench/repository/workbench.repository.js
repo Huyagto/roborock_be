@@ -5,6 +5,59 @@ function decimalToNumber(value) {
   return value == null ? 0 : Number(value);
 }
 
+const POS_NOTE_META_PREFIX = "[RBK_META]";
+
+function encodePosOrderNote(note, meta = {}) {
+  const normalizedMeta = Object.fromEntries(
+    Object.entries(meta).filter(([, value]) => value !== undefined && value !== null && value !== ""),
+  );
+  const noteBody = String(note || "").trim();
+  if (!Object.keys(normalizedMeta).length) return noteBody || null;
+  return `${POS_NOTE_META_PREFIX}${JSON.stringify(normalizedMeta)}\n${noteBody}`.trim();
+}
+
+function decodePosOrderNote(rawNote) {
+  const content = String(rawNote || "");
+  if (!content.startsWith(POS_NOTE_META_PREFIX)) {
+    return {
+      note: rawNote || null,
+      meta: {},
+    };
+  }
+
+  const newlineIndex = content.indexOf("\n");
+  const metaJson = newlineIndex === -1
+    ? content.slice(POS_NOTE_META_PREFIX.length)
+    : content.slice(POS_NOTE_META_PREFIX.length, newlineIndex);
+
+  let meta = {};
+  try {
+    meta = JSON.parse(metaJson || "{}");
+  } catch {
+    meta = {};
+  }
+
+  const note = newlineIndex === -1 ? "" : content.slice(newlineIndex + 1).trim();
+  return { note: note || null, meta };
+}
+
+function normalizePosOrder(order) {
+  if (!order) return order;
+  const { note, meta } = decodePosOrderNote(order.note);
+  return {
+    ...order,
+    note,
+    pricing: {
+      subtotal: decimalToNumber(meta.subtotal ?? order.totalAmount),
+      discountCode: meta.discountCode || null,
+      discountType: meta.discountType || null,
+      discountValue: decimalToNumber(meta.discountValue || 0),
+      discountAmount: decimalToNumber(meta.discountAmount || 0),
+      totalAmount: decimalToNumber(order.totalAmount),
+    },
+  };
+}
+
 const BRANCH_SCOPED_NOTIFICATION_ROLES = new Set([
   ROLES.POS_STAFF,
   ROLES.CUSTOMER_SERVICE_STAFF,
@@ -314,14 +367,52 @@ async function createTransferRequest({ requestedBy, fromWarehouseId, toWarehouse
       },
     });
 
-    await notifyRole(tx, {
+    if (markAsPaid) {
+      await notifyRole(tx, {
       roleName: ROLES.STORE_SUPERVISOR,
       branchId: created.fromWarehouse.branch.id,
       title: `Yêu cầu bổ sung/chuyển hàng #${created.id}`,
       message: `${created.requester?.fullName || "Warehouse"} gửi yêu cầu từ ${created.fromWarehouse.branch.name}. Cần supervisor duyệt trước khi ops xử lý.`,
-    });
+      });
+    }
 
     return created;
+  });
+}
+
+async function listInventoryTransactions({ branchIds, warehouseId, search, type }) {
+  return prisma.inventoryTransaction.findMany({
+    where: {
+      ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}),
+      ...(warehouseId ? { warehouseId: Number(warehouseId) } : {}),
+      ...(type ? { type } : {}),
+      ...(search
+        ? {
+            OR: [
+              { product: { name: { contains: search, mode: "insensitive" } } },
+              { product: { sku: { contains: search, mode: "insensitive" } } },
+              { warehouse: { name: { contains: search, mode: "insensitive" } } },
+            ],
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      type: true,
+      quantity: true,
+      createdAt: true,
+      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+      product: { select: { id: true, name: true, sku: true } },
+      creator: { select: { id: true, fullName: true } },
+      importReceiptId: true,
+      transferRequestId: true,
+      posOrderId: true,
+      onlineOrderId: true,
+      faultyProductId: true,
+      stocktakingId: true,
+    },
+    orderBy: { createdAt: "desc" },
+    take: 150,
   });
 }
 
@@ -678,6 +769,108 @@ async function updateFaultyProductStatus(id, { status, resolvedBy }) {
   });
 }
 
+async function updateStocktakingStatus(id, { status, actorId, note, items = [] }) {
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.stocktaking.findUnique({
+      where: { id: Number(id) },
+      include: {
+        warehouse: { include: { branch: true } },
+        items: true,
+      },
+    });
+
+    if (!current) return null;
+
+    if (items.length) {
+      for (const item of items) {
+        await tx.stocktakingItem.updateMany({
+          where: {
+            stocktakingId: current.id,
+            productId: Number(item.productId),
+          },
+          data: {
+            actualQuantity: Number(item.actualQuantity),
+          },
+        });
+      }
+    }
+
+    const updated = await tx.stocktaking.update({
+      where: { id: current.id },
+      data: {
+        status,
+        note: note !== undefined ? note || null : undefined,
+        confirmedBy: status === "CONFIRMED" ? Number(actorId) : current.confirmedBy,
+        confirmedAt: status === "CONFIRMED" ? new Date() : current.confirmedAt,
+      },
+      select: {
+        id: true,
+        status: true,
+        note: true,
+        createdAt: true,
+        confirmedAt: true,
+        warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+        creator: { select: { id: true, fullName: true } },
+        confirmer: { select: { id: true, fullName: true } },
+        items: {
+          select: {
+            id: true,
+            systemQuantity: true,
+            actualQuantity: true,
+            product: { select: { id: true, name: true, sku: true } },
+          },
+        },
+      },
+    });
+
+    if (status === "SUBMITTED") {
+      await notifyRole(tx, {
+        roleName: ROLES.STORE_SUPERVISOR,
+        branchId: current.warehouse.branchId,
+        title: `Báo cáo kiểm kê #${current.id}`,
+        message: `Warehouse đã gửi báo cáo kiểm kê từ ${current.warehouse.name}. Supervisor vui lòng xem chênh lệch tồn kho.`,
+      });
+    }
+
+    if (status === "CONFIRMED") {
+      for (const item of updated.items) {
+        const delta = Number(item.actualQuantity) - Number(item.systemQuantity);
+        if (!delta) continue;
+
+        await tx.inventory.upsert({
+          where: {
+            uq_inventories_wh_prod: {
+              warehouseId: current.warehouseId,
+              productId: item.product.id,
+            },
+          },
+          update: {
+            availableQuantity: Number(item.actualQuantity),
+          },
+          create: {
+            warehouseId: current.warehouseId,
+            productId: item.product.id,
+            availableQuantity: Number(item.actualQuantity),
+          },
+        });
+
+        await tx.inventoryTransaction.create({
+          data: {
+            warehouseId: current.warehouseId,
+            productId: item.product.id,
+            type: "STOCKTAKE_ADJUSTMENT",
+            quantity: Math.abs(delta),
+            stocktakingId: current.id,
+            createdBy: Number(actorId),
+          },
+        });
+      }
+    }
+
+    return updated;
+  });
+}
+
 async function createFaultyProduct({ warehouseId, productId, reportedBy, quantity, reason }) {
   return prisma.$transaction(async (tx) => {
     const faulty = await tx.faultyProduct.create({
@@ -819,7 +1012,7 @@ async function closeShift(id, { closedBy }) {
 }
 
 async function listPosOrders({ branchIds, status }) {
-  return prisma.posOrder.findMany({
+  const orders = await prisma.posOrder.findMany({
     where: {
       ...(branchIds ? { branchId: { in: branchIds } } : {}),
       ...(status ? { status } : {}),
@@ -848,7 +1041,7 @@ async function listPosOrders({ branchIds, status }) {
   });
 }
 
-async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, items }) {
+async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, items, markAsPaid = true, discountCode, discountType, discountValue }) {
   return prisma.$transaction(async (tx) => {
     const products = await tx.product.findMany({
       where: { id: { in: items.map((item) => Number(item.productId)) } },
@@ -861,7 +1054,12 @@ async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, 
       price: Number(item.price ?? priceMap.get(Number(item.productId)) ?? 0),
     }));
     await assertBranchInventoryAvailable(tx, branchId, orderItems);
-    const totalAmount = orderItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
+    const subtotal = orderItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
+    const normalizedDiscountValue = Number(discountValue || 0);
+    const discountAmount = discountType === "PERCENT"
+      ? Math.min(subtotal, subtotal * normalizedDiscountValue / 100)
+      : Math.min(subtotal, normalizedDiscountValue);
+    const totalAmount = Math.max(0, subtotal - discountAmount);
 
     const order = await tx.posOrder.create({
       data: {
@@ -869,26 +1067,34 @@ async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, 
         staffId: Number(staffId),
         shiftId: Number(shiftId),
         paymentMethod,
-        status: "PAID",
+        status: markAsPaid ? "PAID" : "PENDING_PAYMENT",
         totalAmount,
-        note: note || null,
+        note: encodePosOrderNote(note, {
+          subtotal,
+          discountCode,
+          discountType,
+          discountValue: normalizedDiscountValue || undefined,
+          discountAmount,
+        }),
         items: { create: orderItems },
         payments: {
           create: {
             method: paymentMethod,
             amount: totalAmount,
-            status: "SUCCEEDED",
-            paidAt: new Date(),
+            status: markAsPaid ? "SUCCEEDED" : "PENDING",
+            paidAt: markAsPaid ? new Date() : null,
           },
         },
       },
       include: { items: true },
     });
 
-    await tx.shift.update({
-      where: { id: Number(shiftId) },
-      data: { totalRevenue: { increment: totalAmount } },
-    });
+    if (markAsPaid) {
+      await tx.shift.update({
+        where: { id: Number(shiftId) },
+        data: { totalRevenue: { increment: totalAmount } },
+      });
+    }
 
     await notifyRole(tx, {
       roleName: ROLES.WAREHOUSE_STAFF,
@@ -897,7 +1103,7 @@ async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, 
       message: `POS staff đã bán trực tiếp đơn #${order.id}. Warehouse cần xác nhận xuất hàng tại chi nhánh.`,
     });
 
-    return tx.posOrder.findUnique({
+    const created = await tx.posOrder.findUnique({
       where: { id: order.id },
       select: {
         id: true,
@@ -910,27 +1116,111 @@ async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, 
         staff: { select: { id: true, fullName: true } },
         shift: { select: { id: true, name: true, status: true } },
         items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
+        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
       },
     });
+
+    return normalizePosOrder(created);
   });
 }
 
 async function updatePosOrderStatus(id, { status }) {
-  return prisma.posOrder.update({
-    where: { id: Number(id) },
-    data: { status },
-    select: {
-      id: true,
-      totalAmount: true,
-      paymentMethod: true,
-      status: true,
-      note: true,
-      createdAt: true,
-      branch: { select: { id: true, name: true } },
-      staff: { select: { id: true, fullName: true } },
-      shift: { select: { id: true, name: true, status: true } },
-      items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-    },
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.posOrder.findUnique({
+      where: { id: Number(id) },
+      select: {
+        id: true,
+        branchId: true,
+        shiftId: true,
+        totalAmount: true,
+        status: true,
+      },
+    });
+
+    if (!current) return null;
+
+    if (status === "PAID" && current.status !== "PAID") {
+      await tx.payment.updateMany({
+        where: { posOrderId: Number(id) },
+        data: { status: "SUCCEEDED", paidAt: new Date() },
+      });
+      await tx.shift.update({
+        where: { id: current.shiftId },
+        data: { totalRevenue: { increment: current.totalAmount } },
+      });
+      await notifyRole(tx, {
+        roleName: ROLES.WAREHOUSE_STAFF,
+        branchId: current.branchId,
+        title: `POS can lay hang #${current.id}`,
+        message: `Don POS #${current.id} da duoc thanh toan. Warehouse co the xu ly xuat hang.`,
+      });
+    }
+
+    if (status === "CANCELLED") {
+      await tx.payment.updateMany({
+        where: { posOrderId: Number(id) },
+        data: { status: "CANCELLED" },
+      });
+    }
+
+    const updated = await tx.posOrder.update({
+      where: { id: Number(id) },
+      data: { status },
+      select: {
+        id: true,
+        totalAmount: true,
+        paymentMethod: true,
+        status: true,
+        note: true,
+        createdAt: true,
+        branch: { select: { id: true, name: true } },
+        staff: { select: { id: true, fullName: true } },
+        shift: { select: { id: true, name: true, status: true } },
+        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
+        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
+      },
+    });
+
+    return normalizePosOrder(updated);
+  });
+}
+
+async function cancelPosOrder(id, { reason }) {
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.posOrder.findUnique({
+      where: { id: Number(id) },
+      select: { id: true, note: true },
+    });
+    if (!current) return null;
+
+    const { note, meta } = decodePosOrderNote(current.note);
+    await tx.payment.updateMany({
+      where: { posOrderId: Number(id) },
+      data: { status: "CANCELLED" },
+    });
+
+    const updated = await tx.posOrder.update({
+      where: { id: Number(id) },
+      data: {
+        status: "CANCELLED",
+        note: encodePosOrderNote(`${note || ""}${note ? "\n" : ""}Cancel reason: ${reason || "Cancelled before payment"}`, meta),
+      },
+      select: {
+        id: true,
+        totalAmount: true,
+        paymentMethod: true,
+        status: true,
+        note: true,
+        createdAt: true,
+        branch: { select: { id: true, name: true } },
+        staff: { select: { id: true, fullName: true } },
+        shift: { select: { id: true, name: true, status: true } },
+        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
+        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
+      },
+    });
+
+    return normalizePosOrder(updated);
   });
 }
 
@@ -982,7 +1272,7 @@ async function listWarehousePickRequests({ branchIds }) {
   ]);
 
   return [
-    ...posOrders.map((order) => ({ type: "pos", ...order })),
+    ...posOrders.map((order) => ({ type: "pos", ...normalizePosOrder(order) })),
     ...onlineOrders.map((order) => ({ type: "online", ...order })),
   ];
 }
@@ -1037,6 +1327,97 @@ async function completePosPickRequest(id, { actorId }) {
 
     return updated;
   });
+
+  return orders.map(normalizePosOrder);
+}
+
+async function updateShift(id, { branchId, name, status, actorId }) {
+  const data = {};
+  if (branchId !== undefined) data.branchId = Number(branchId);
+  if (name !== undefined) data.name = name;
+  if (status !== undefined) data.status = status;
+  if (status === "CLOSED") {
+    data.endTime = new Date();
+    data.closedAt = new Date();
+    data.closedBy = Number(actorId);
+  }
+
+  return prisma.shift.update({
+    where: { id: Number(id) },
+    data,
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      startTime: true,
+      endTime: true,
+      closedAt: true,
+      totalRevenue: true,
+      branch: { select: { id: true, name: true } },
+      opener: { select: { id: true, fullName: true } },
+      closer: { select: { id: true, fullName: true } },
+      shiftStaffs: {
+        select: {
+          id: true,
+          staff: { select: { id: true, fullName: true } },
+        },
+      },
+    },
+  });
+}
+
+async function assignShiftStaff(id, { staffId }) {
+  return prisma.$transaction(async (tx) => {
+    const shift = await tx.shift.findUnique({
+      where: { id: Number(id) },
+      select: {
+        id: true,
+        branchId: true,
+      },
+    });
+
+    if (!shift) return null;
+
+    const existingAssignment = await tx.shiftStaff.findFirst({
+      where: {
+        shiftId: Number(id),
+        staffId: Number(staffId),
+        leftAt: null,
+      },
+      select: { id: true },
+    });
+
+    if (!existingAssignment) {
+      await tx.shiftStaff.create({
+        data: {
+          shiftId: Number(id),
+          staffId: Number(staffId),
+        },
+      });
+    }
+
+    return tx.shift.findUnique({
+      where: { id: Number(id) },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        startTime: true,
+        endTime: true,
+        closedAt: true,
+        totalRevenue: true,
+        branch: { select: { id: true, name: true } },
+        opener: { select: { id: true, fullName: true } },
+        closer: { select: { id: true, fullName: true } },
+        shiftStaffs: {
+          select: {
+            id: true,
+            staff: { select: { id: true, fullName: true, email: true } },
+          },
+        },
+      },
+    });
+  });
 }
 
 async function completeOnlinePickRequest(id, { actorId }) {
@@ -1080,10 +1461,21 @@ async function completeOnlinePickRequest(id, { actorId }) {
         note: true,
         createdAt: true,
         branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true } },
+        customer: { select: { id: true, fullName: true, email: true, phone: true } },
         assignedStaff: { select: { id: true, fullName: true } },
         items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
         payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
+        statusHistory: {
+          select: {
+            id: true,
+            oldStatus: true,
+            newStatus: true,
+            changedAt: true,
+            changer: { select: { id: true, fullName: true } },
+          },
+          orderBy: { changedAt: "desc" },
+          take: 12,
+        },
       },
     });
 
@@ -1123,9 +1515,107 @@ async function listOnlineOrders({ branchIds, status }) {
       assignedStaff: { select: { id: true, fullName: true } },
       items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
       payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
+      statusHistory: {
+        select: {
+          id: true,
+          oldStatus: true,
+          newStatus: true,
+          changedAt: true,
+          changer: { select: { id: true, fullName: true } },
+        },
+        orderBy: { changedAt: "desc" },
+        take: 12,
+      },
     },
     orderBy: { createdAt: "desc" },
     take: 80,
+  });
+}
+
+function splitShippingAddress(value) {
+  const [name = "", phone = "", email = "", ...rest] = String(value || "")
+    .split("|")
+    .map((part) => part.trim());
+
+  return {
+    name,
+    phone,
+    email,
+    address: rest.join(" | "),
+  };
+}
+
+async function updateOnlineOrderDetails(id, payload = {}) {
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.order.findUnique({
+      where: { id: Number(id) },
+      select: {
+        id: true,
+        customerId: true,
+        shippingAddress: true,
+        customer: { select: { id: true, fullName: true, email: true, phone: true } },
+      },
+    });
+
+    if (!current) return null;
+
+    const currentShipping = splitShippingAddress(current.shippingAddress);
+    const nextName = payload.customerName ?? current.customer?.fullName ?? currentShipping.name;
+    const nextPhone = payload.customerPhone ?? current.customer?.phone ?? currentShipping.phone;
+    const nextEmail = payload.customerEmail ?? current.customer?.email ?? currentShipping.email;
+    const nextAddress = payload.shippingAddressLine ?? currentShipping.address;
+    const nextShippingAddress = [nextName, nextPhone, nextEmail, nextAddress].filter(Boolean).join(" | ");
+
+    if (current.customerId) {
+      await tx.user.update({
+        where: { id: current.customerId },
+        data: {
+          ...(payload.customerName !== undefined ? { fullName: payload.customerName || null } : {}),
+          ...(payload.customerPhone !== undefined ? { phone: payload.customerPhone || null } : {}),
+          ...(payload.customerEmail !== undefined ? { email: payload.customerEmail || null } : {}),
+        },
+      });
+    }
+
+    await tx.order.update({
+      where: { id: Number(id) },
+      data: {
+        ...(nextShippingAddress ? { shippingAddress: nextShippingAddress } : {}),
+        ...(payload.note !== undefined ? { note: payload.note || null } : {}),
+        ...(payload.branchId !== undefined ? { branchId: Number(payload.branchId) } : {}),
+        ...(payload.trackingNumber !== undefined ? { trackingNumber: payload.trackingNumber || null } : {}),
+      },
+    });
+
+    return tx.order.findUnique({
+      where: { id: Number(id) },
+      select: {
+        id: true,
+        status: true,
+        paymentMethod: true,
+        totalAmount: true,
+        shippingAddress: true,
+        trackingNumber: true,
+        note: true,
+        createdAt: true,
+        branch: { select: { id: true, name: true } },
+        customer: { select: { id: true, fullName: true, email: true, phone: true } },
+        assignedStaff: { select: { id: true, fullName: true } },
+        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
+        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
+        statusHistory: {
+          select: {
+            id: true,
+            oldStatus: true,
+            newStatus: true,
+            changedAt: true,
+            changer: { select: { id: true, fullName: true } },
+          },
+          orderBy: { changedAt: "desc" },
+          take: 12,
+        },
+      },
+    });
   });
 }
 
@@ -1231,6 +1721,7 @@ async function listCustomers({ search }) {
             OR: [
               { fullName: { contains: search, mode: "insensitive" } },
               { email: { contains: search, mode: "insensitive" } },
+              { profiles: { some: { phone: { contains: search, mode: "insensitive" } } } },
             ],
           }
         : {}),
@@ -1241,10 +1732,224 @@ async function listCustomers({ search }) {
       email: true,
       status: true,
       createdAt: true,
+      profiles: {
+        select: {
+          phone: true,
+          address: true,
+          isDefault: true,
+        },
+        orderBy: { isDefault: "desc" },
+        take: 1,
+      },
       orders: { select: { id: true, totalAmount: true, status: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 3 },
     },
     orderBy: { createdAt: "desc" },
     take: 80,
+  });
+}
+
+async function getCustomerById(id) {
+  return prisma.user.findFirst({
+    where: {
+      id: Number(id),
+      role: { name: "CUSTOMER" },
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      status: true,
+      createdAt: true,
+      profiles: {
+        select: {
+          id: true,
+          phone: true,
+          address: true,
+          isDefault: true,
+        },
+        orderBy: { isDefault: "desc" },
+      },
+    },
+  });
+}
+
+async function createCustomer({ fullName, email, phone, address, status, password }) {
+  const customerRole = await prisma.role.findUnique({
+    where: { name: ROLES.CUSTOMER },
+    select: { id: true },
+  });
+
+  if (!customerRole) {
+    throw { status: 500, message: "Customer role is missing", code: "ROLE_NOT_FOUND" };
+  }
+
+  return prisma.user.create({
+    data: {
+      fullName: String(fullName).trim(),
+      email: String(email).trim().toLowerCase(),
+      password,
+      status,
+      roleId: customerRole.id,
+      profiles: {
+        create: [{
+          phone: phone ? String(phone).trim() : null,
+          address: address ? String(address).trim() : null,
+          isDefault: true,
+        }],
+      },
+    },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      status: true,
+      createdAt: true,
+      profiles: {
+        select: {
+          phone: true,
+          address: true,
+          isDefault: true,
+        },
+        orderBy: { isDefault: "desc" },
+        take: 1,
+      },
+    },
+  });
+}
+
+async function updateCustomer(id, payload = {}) {
+  const current = await getCustomerById(id);
+  if (!current) return null;
+
+  return prisma.$transaction(async (tx) => {
+    const data = {};
+    if (payload.fullName !== undefined) data.fullName = String(payload.fullName).trim();
+    if (payload.email !== undefined) data.email = String(payload.email).trim().toLowerCase();
+    if (payload.status !== undefined) data.status = payload.status;
+
+    if (Object.keys(data).length) {
+      await tx.user.update({
+        where: { id: Number(id) },
+        data,
+      });
+    }
+
+    const currentProfile = current.profiles?.[0];
+    const profileData = {};
+    if (payload.phone !== undefined) profileData.phone = payload.phone ? String(payload.phone).trim() : null;
+    if (payload.address !== undefined) profileData.address = payload.address ? String(payload.address).trim() : null;
+
+    if (Object.keys(profileData).length) {
+      if (currentProfile?.id) {
+        await tx.profile.update({
+          where: { id: currentProfile.id },
+          data: profileData,
+        });
+      } else {
+        await tx.profile.create({
+          data: {
+            userId: Number(id),
+            ...profileData,
+            isDefault: true,
+          },
+        });
+      }
+    }
+
+    return tx.user.findUnique({
+      where: { id: Number(id) },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        status: true,
+        createdAt: true,
+        profiles: {
+          select: {
+            phone: true,
+            address: true,
+            isDefault: true,
+          },
+          orderBy: { isDefault: "desc" },
+          take: 1,
+        },
+      },
+    });
+  });
+}
+
+async function getCustomerCareHistory(customerId) {
+  return prisma.user.findFirst({
+    where: {
+      id: Number(customerId),
+      role: { name: ROLES.CUSTOMER },
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      status: true,
+      createdAt: true,
+      profiles: {
+        select: {
+          phone: true,
+          address: true,
+          isDefault: true,
+        },
+        orderBy: { isDefault: "desc" },
+      },
+      orders: {
+        select: {
+          id: true,
+          status: true,
+          totalAmount: true,
+          shippingAddress: true,
+          trackingNumber: true,
+          note: true,
+          createdAt: true,
+          branch: { select: { id: true, name: true } },
+          items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
+          payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
+          statusHistories: {
+            select: {
+              id: true,
+              oldStatus: true,
+              newStatus: true,
+              changedAt: true,
+              changer: { select: { id: true, fullName: true } },
+            },
+            orderBy: { changedAt: "desc" },
+            take: 20,
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      },
+      ticketsCreated: {
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          subject: true,
+          message: true,
+          resolution: true,
+          createdAt: true,
+          updatedAt: true,
+          resolvedAt: true,
+          branch: { select: { id: true, name: true } },
+          assignedService: { select: { id: true, fullName: true } },
+          assignedTech: { select: { id: true, fullName: true } },
+          resolver: { select: { id: true, fullName: true } },
+          order: { select: { id: true, status: true } },
+          posOrder: { select: { id: true, status: true } },
+          product: { select: { id: true, name: true, sku: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      },
+    },
   });
 }
 
@@ -1266,7 +1971,7 @@ async function listCustomerTickets({ branchIds, status, type }) {
       updatedAt: true,
       resolvedAt: true,
       branch: { select: { id: true, name: true } },
-      customer: { select: { id: true, fullName: true, email: true } },
+      customer: { select: { id: true, fullName: true, email: true, phone: true } },
       assignedService: { select: { id: true, fullName: true } },
       assignedTech: { select: { id: true, fullName: true } },
       resolver: { select: { id: true, fullName: true } },
@@ -1424,14 +2129,19 @@ async function listProcurementRequests({ branchIds, status }) {
   });
 }
 
-async function createProcurementRequest({ warehouseId, supplierId, requestedBy, note, items }) {
+async function createProcurementRequest({ warehouseId, supplierId, requestedBy, note, items, status = "PENDING_SUPERVISOR_APPROVAL", actorId }) {
   return prisma.$transaction(async (tx) => {
     const request = await tx.procurementRequest.create({
       data: {
         warehouseId: Number(warehouseId),
         supplierId: supplierId ? Number(supplierId) : null,
         requestedBy: Number(requestedBy),
+        status,
         note: note || null,
+        supervisorApprovedBy: status === "SUPERVISOR_APPROVED" ? Number(actorId || requestedBy) : null,
+        supervisorApprovedAt: status === "SUPERVISOR_APPROVED" ? new Date() : null,
+        opsReviewedBy: status === "WAITING_BOD_APPROVAL" ? Number(actorId || requestedBy) : null,
+        opsReviewedAt: status === "WAITING_BOD_APPROVAL" ? new Date() : null,
         items: {
           create: items.map((item) => ({
             productId: Number(item.productId),
@@ -1452,18 +2162,83 @@ async function createProcurementRequest({ warehouseId, supplierId, requestedBy, 
       },
     });
 
-    await notifyRole(tx, {
-      roleName: ROLES.STORE_SUPERVISOR,
-      branchId: request.warehouse.branch.id,
-      title: `Procurement request #${request.id}`,
-      message: `${request.requester?.fullName || "Warehouse"} requested stock for ${request.warehouse.branch.name}. Supervisor approval is required.`,
-    });
+    if (status === "PENDING_SUPERVISOR_APPROVAL") {
+      await notifyRole(tx, {
+        roleName: ROLES.STORE_SUPERVISOR,
+        branchId: request.warehouse.branch.id,
+        title: `Procurement request #${request.id}`,
+        message: `${request.requester?.fullName || "Warehouse"} requested stock for ${request.warehouse.branch.name}. Supervisor approval is required.`,
+      });
+    }
+
+    if (status === "SUPERVISOR_APPROVED") {
+      await notifyRole(tx, {
+        roleName: ROLES.OPERATIONS_MANAGER,
+        title: `Procurement approved by supervisor #${request.id}`,
+        message: `${request.warehouse.branch.name} needs Ops review for stock replenishment.`,
+      });
+    }
+
+    if (status === "WAITING_BOD_APPROVAL") {
+      await notifyRole(tx, {
+        roleName: ROLES.BOD,
+        title: `Procurement needs BOD approval #${request.id}`,
+        message: `Ops sent procurement request from ${request.warehouse.branch.name} to BOD.`,
+      });
+    }
 
     return request;
   });
 }
 
-async function updateProcurementRequestStatus(id, { status, actorId }) {
+async function escalateFaultyProductToBod({ faultyProductId, actorId, note }) {
+  return prisma.$transaction(async (tx) => {
+    const faultyProduct = await tx.faultyProduct.findUnique({
+      where: { id: Number(faultyProductId) },
+      select: {
+        id: true,
+        quantity: true,
+        reason: true,
+        status: true,
+        createdAt: true,
+        warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+        product: { select: { id: true, name: true, sku: true } },
+        reporter: { select: { id: true, fullName: true } },
+      },
+    });
+
+    if (!faultyProduct) return null;
+
+    await notifyRole(tx, {
+      roleName: ROLES.BOD,
+      title: `Faulty stock escalation #${faultyProduct.id}`,
+      message: [
+        `${faultyProduct.product?.name || "Sản phẩm"} (${faultyProduct.product?.sku || "-"}) cần quyết định xử lý từ BOD.`,
+        `Chi nhánh: ${faultyProduct.warehouse?.branch?.name || "-"}`,
+        `Kho: ${faultyProduct.warehouse?.name || "-"}`,
+        `Số lượng: ${faultyProduct.quantity || 0}`,
+        `Trạng thái: ${faultyProduct.status || "-"}`,
+        `Lý do: ${faultyProduct.reason || "-"}`,
+        note || "",
+      ].filter(Boolean).join("\n"),
+    });
+
+    if (actorId) {
+      await notifyUsers(tx, [{ id: Number(actorId) }], {
+        title: `Đã gửi escalation hàng lỗi #${faultyProduct.id}`,
+        message: `Yêu cầu xử lý case hàng lỗi đã được gửi lên BOD.`,
+      });
+    }
+
+    return {
+      ...faultyProduct,
+      escalatedAt: new Date().toISOString(),
+      escalationNote: note || "",
+    };
+  });
+}
+
+async function updateProcurementRequestStatus(id, { status, actorId, items }) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.procurementRequest.findUnique({
       where: { id: Number(id) },
@@ -1497,6 +2272,18 @@ async function updateProcurementRequestStatus(id, { status, actorId }) {
         throw { status: 400, message: "Supplier is required to complete procurement", code: "VALIDATION_ERROR" };
       }
 
+      const receiptItems = Array.isArray(items) && items.length
+        ? items.map((item) => ({
+            productId: Number(item.productId),
+            quantity: Number(item.quantity),
+            importPrice: Number(item.estimatedImportPrice || 0),
+          }))
+        : current.items.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+            importPrice: item.estimatedImportPrice,
+          }));
+
       const receipt = await tx.importReceipt.create({
         data: {
           warehouseId: current.warehouseId,
@@ -1504,11 +2291,7 @@ async function updateProcurementRequestStatus(id, { status, actorId }) {
           createdBy: Number(actorId),
           note: current.note || `Procurement request #${current.id}`,
           items: {
-            create: current.items.map((item) => ({
-              productId: item.productId,
-              quantity: item.quantity,
-              importPrice: item.estimatedImportPrice,
-            })),
+            create: receiptItems,
           },
         },
         include: { items: true },
@@ -1645,7 +2428,550 @@ async function markNotificationRead({ userId, id }) {
   });
 }
 
-async function getBdoSummary({ branchIds }) {
+async function sendBranchReport({ branchId, actorId, summary, note }) {
+  return prisma.$transaction(async (tx) => {
+    const branch = await tx.branch.findUnique({
+      where: { id: Number(branchId) },
+      select: { id: true, name: true },
+    });
+
+    if (!branch) return null;
+
+    await notifyRole(tx, {
+      roleName: ROLES.OPERATIONS_MANAGER,
+      title: `Báo cáo chi nhánh ${branch.name}`,
+      message: [
+        `Supervisor đã gửi báo cáo từ ${branch.name}.`,
+        `Doanh thu POS: ${summary.posRevenue}`,
+        `Doanh thu online: ${summary.onlineRevenue}`,
+        `Đơn tại quầy: ${summary.posOrders}`,
+        `Đơn online: ${summary.onlineOrders}`,
+        `Hàng lỗi: ${summary.faultyProducts}`,
+        note || "",
+      ].filter(Boolean).join("\n"),
+    });
+
+    await notifyRole(tx, {
+      roleName: ROLES.BOD,
+      title: `BOD branch report ${branch.name}`,
+      message: [
+        `Branch report from ${branch.name} is ready for executive review.`,
+        `POS revenue: ${summary.posRevenue}`,
+        `Online revenue: ${summary.onlineRevenue}`,
+        `POS orders: ${summary.posOrders}`,
+        `Online orders: ${summary.onlineOrders}`,
+        `Faulty products: ${summary.faultyProducts}`,
+        note || "",
+      ].filter(Boolean).join("\n"),
+    });
+
+    return {
+      branch,
+      sentAt: new Date().toISOString(),
+      note: note || "",
+      summary,
+    };
+  });
+}
+
+async function listLowStockAlerts({ branchIds, warehouseId, threshold = 5 }) {
+  return prisma.inventory.findMany({
+    where: {
+      ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}),
+      ...(warehouseId ? { warehouseId: Number(warehouseId) } : {}),
+      availableQuantity: { lte: Number(threshold) },
+    },
+    select: {
+      id: true,
+      availableQuantity: true,
+      faultyQuantity: true,
+      updatedAt: true,
+      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+      product: { select: { id: true, name: true, sku: true, thumbnail: true } },
+    },
+    orderBy: [{ availableQuantity: "asc" }, { updatedAt: "asc" }],
+    take: 120,
+  });
+}
+
+async function listStocktakingDiscrepancies({ branchIds }) {
+  const items = await prisma.stocktaking.findMany({
+    where: {
+      ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}),
+      status: { in: ["SUBMITTED", "CONFIRMED"] },
+    },
+    select: {
+      id: true,
+      status: true,
+      note: true,
+      createdAt: true,
+      confirmedAt: true,
+      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+      creator: { select: { id: true, fullName: true } },
+      confirmer: { select: { id: true, fullName: true } },
+      items: {
+        select: {
+          id: true,
+          systemQuantity: true,
+          actualQuantity: true,
+          product: { select: { id: true, name: true, sku: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 80,
+  });
+
+  return items
+    .map((stocktaking) => ({
+      ...stocktaking,
+      items: stocktaking.items.filter((item) => Number(item.actualQuantity) !== Number(item.systemQuantity)),
+    }))
+    .filter((stocktaking) => stocktaking.items.length > 0)
+    .map((stocktaking) => ({
+      ...stocktaking,
+      discrepancyUnits: stocktaking.items.reduce(
+        (sum, item) => sum + Math.abs(Number(item.actualQuantity) - Number(item.systemQuantity)),
+        0,
+      ),
+    }));
+}
+
+async function reportStocktakingDiscrepancy({ stocktakingId, actorId, severity, note }) {
+  return prisma.$transaction(async (tx) => {
+    const stocktaking = await tx.stocktaking.findUnique({
+      where: { id: Number(stocktakingId) },
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        warehouse: {
+          select: {
+            id: true,
+            name: true,
+            branch: { select: { id: true, name: true } },
+          },
+        },
+        creator: { select: { id: true, fullName: true } },
+        items: {
+          select: {
+            id: true,
+            systemQuantity: true,
+            actualQuantity: true,
+            product: { select: { id: true, name: true, sku: true } },
+          },
+        },
+      },
+    });
+
+    if (!stocktaking) return null;
+
+    const discrepancies = stocktaking.items
+      .filter((item) => Number(item.actualQuantity) !== Number(item.systemQuantity))
+      .map((item) => ({
+        product: item.product,
+        systemQuantity: Number(item.systemQuantity),
+        actualQuantity: Number(item.actualQuantity),
+        discrepancyUnits: Number(item.actualQuantity) - Number(item.systemQuantity),
+      }));
+
+    const summary = discrepancies
+      .slice(0, 5)
+      .map((item) => `${item.product?.sku || item.product?.name}: ${item.discrepancyUnits > 0 ? "+" : ""}${item.discrepancyUnits}`)
+      .join(", ");
+
+    await notifyRole(tx, {
+      roleName: ROLES.STORE_SUPERVISOR,
+      branchId: stocktaking.warehouse?.branch?.id,
+      title: `Stocktaking discrepancy #${stocktaking.id}`,
+      message: `Warehouse reported discrepancy at ${stocktaking.warehouse?.branch?.name || "-"}. Severity: ${severity}. ${summary}${note ? `\n${note}` : ""}`,
+    });
+
+    await notifyRole(tx, {
+      roleName: ROLES.OPERATIONS_MANAGER,
+      title: `Discrepancy review needed #${stocktaking.id}`,
+      message: `Stocktaking discrepancy from ${stocktaking.warehouse?.branch?.name || "-"} requires review. Severity: ${severity}. ${summary}${note ? `\n${note}` : ""}`,
+    });
+
+    return {
+      stocktakingId: stocktaking.id,
+      severity,
+      note,
+      discrepancies,
+      reportedAt: new Date().toISOString(),
+      reportedBy: Number(actorId),
+    };
+  });
+}
+
+async function reviewStocktakingDiscrepancy({ stocktakingId, actorId, decision, note }) {
+  return prisma.$transaction(async (tx) => {
+    const stocktaking = await tx.stocktaking.findUnique({
+      where: { id: Number(stocktakingId) },
+      select: {
+        id: true,
+        warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+        creator: { select: { id: true, fullName: true } },
+      },
+    });
+
+    if (!stocktaking) return null;
+
+    await notifyUsers(tx, [{ id: stocktaking.creator.id }], {
+      title: `Stocktaking discrepancy reviewed #${stocktaking.id}`,
+      message: `Decision: ${decision}. ${note || ""}`.trim(),
+    });
+
+    if (decision === "ESCALATED_TO_OPS") {
+      await notifyRole(tx, {
+        roleName: ROLES.OPERATIONS_MANAGER,
+        title: `Stock discrepancy escalated #${stocktaking.id}`,
+        message: `${stocktaking.warehouse?.branch?.name || "-"} discrepancy needs Ops action. ${note || ""}`.trim(),
+      });
+    }
+
+    if (decision === "ESCALATED_TO_BOD") {
+      await notifyRole(tx, {
+        roleName: ROLES.BOD,
+        title: `Critical stock discrepancy #${stocktaking.id}`,
+        message: `${stocktaking.warehouse?.branch?.name || "-"} escalated discrepancy to BOD. ${note || ""}`.trim(),
+      });
+    }
+
+    return {
+      stocktakingId: stocktaking.id,
+      decision,
+      note,
+      reviewedAt: new Date().toISOString(),
+      reviewedBy: Number(actorId),
+    };
+  });
+}
+
+async function getStaffSalesReport({ branchIds, branchId, limit = 20 }) {
+  const effectiveBranchIds = branchId ? [Number(branchId)] : branchIds;
+  const orders = await prisma.posOrder.findMany({
+    where: {
+      ...(effectiveBranchIds ? { branchId: { in: effectiveBranchIds } } : {}),
+      status: { in: ["PAID", "COMPLETED"] },
+    },
+    select: {
+      id: true,
+      totalAmount: true,
+      status: true,
+      createdAt: true,
+      branch: { select: { id: true, name: true } },
+      staff: { select: { id: true, fullName: true, email: true } },
+      shift: { select: { id: true, name: true } },
+      items: { select: { quantity: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+
+  const map = new Map();
+  orders.forEach((order) => {
+    const staffId = Number(order.staff?.id);
+    if (!staffId) return;
+    if (!map.has(staffId)) {
+      map.set(staffId, {
+        staffId,
+        staffName: order.staff.fullName,
+        email: order.staff.email,
+        branch: order.branch,
+        totalOrders: 0,
+        totalUnits: 0,
+        totalRevenue: 0,
+        lastOrderAt: order.createdAt,
+      });
+    }
+
+    const current = map.get(staffId);
+    current.totalOrders += 1;
+    current.totalUnits += order.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+    current.totalRevenue += decimalToNumber(order.totalAmount);
+    if (!current.lastOrderAt || new Date(order.createdAt) > new Date(current.lastOrderAt)) {
+      current.lastOrderAt = order.createdAt;
+    }
+  });
+
+  return [...map.values()]
+    .sort((a, b) => b.totalRevenue - a.totalRevenue || b.totalOrders - a.totalOrders)
+    .slice(0, Number(limit));
+}
+
+async function getBranchPerformanceReport({ branchIds, limit = 20 }) {
+  const branches = await prisma.branch.findMany({
+    where: branchIds ? { id: { in: branchIds } } : {},
+    select: {
+      id: true,
+      name: true,
+      city: true,
+      district: true,
+      posOrders: {
+        where: { status: { in: ["PAID", "COMPLETED"] } },
+        select: { id: true, totalAmount: true },
+      },
+      orders: {
+        where: { status: { not: "CANCELLED" } },
+        select: { id: true, totalAmount: true, status: true },
+      },
+      warehouses: {
+        select: {
+          inventories: {
+            select: {
+              availableQuantity: true,
+              faultyQuantity: true,
+            },
+          },
+          faultyProducts: {
+            select: {
+              id: true,
+              status: true,
+            },
+          },
+        },
+      },
+    },
+    take: Number(limit),
+  });
+
+  return branches.map((branch) => ({
+    id: branch.id,
+    name: branch.name,
+    city: branch.city,
+    district: branch.district,
+    posRevenue: branch.posOrders.reduce((sum, order) => sum + decimalToNumber(order.totalAmount), 0),
+    onlineRevenue: branch.orders.reduce((sum, order) => sum + decimalToNumber(order.totalAmount), 0),
+    posOrders: branch.posOrders.length,
+    onlineOrders: branch.orders.length,
+    pendingOnlineOrders: branch.orders.filter((order) => ["PENDING_CONFIRMATION", "CONFIRMED", "PREPARING", "READY_TO_SHIP", "SHIPPING"].includes(order.status)).length,
+    faultyCases: branch.warehouses.flatMap((warehouse) => warehouse.faultyProducts).length,
+    openFaultyCases: branch.warehouses.flatMap((warehouse) => warehouse.faultyProducts).filter((item) => ["PENDING", "REPAIRING", "WARRANTY"].includes(item.status)).length,
+    availableUnits: branch.warehouses.flatMap((warehouse) => warehouse.inventories).reduce((sum, inventory) => sum + Number(inventory.availableQuantity || 0), 0),
+    faultyUnits: branch.warehouses.flatMap((warehouse) => warehouse.inventories).reduce((sum, inventory) => sum + Number(inventory.faultyQuantity || 0), 0),
+  })).sort((a, b) => (b.posRevenue + b.onlineRevenue) - (a.posRevenue + a.onlineRevenue));
+}
+
+async function getSlowMovingInventoryReport({ branchIds, daysWithoutMovement = 30, limit = 50 }) {
+  const inventories = await prisma.inventory.findMany({
+    where: {
+      ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}),
+      availableQuantity: { gt: 0 },
+    },
+    select: {
+      id: true,
+      availableQuantity: true,
+      updatedAt: true,
+      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+      product: { select: { id: true, name: true, sku: true, thumbnail: true } },
+      inventoryTransactions: {
+        select: { id: true, createdAt: true, type: true, quantity: true },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      },
+    },
+    orderBy: { updatedAt: "asc" },
+    take: Number(limit) * 4,
+  });
+
+  const now = Date.now();
+  return inventories
+    .map((inventory) => {
+      const lastMovementAt = inventory.inventoryTransactions[0]?.createdAt || inventory.updatedAt;
+      const staleDays = Math.floor((now - new Date(lastMovementAt).getTime()) / (1000 * 60 * 60 * 24));
+      return {
+        id: inventory.id,
+        availableQuantity: inventory.availableQuantity,
+        warehouse: inventory.warehouse,
+        product: inventory.product,
+        lastMovementAt,
+        staleDays,
+      };
+    })
+    .filter((item) => item.staleDays >= Number(daysWithoutMovement))
+    .sort((a, b) => b.staleDays - a.staleDays || b.availableQuantity - a.availableQuantity)
+    .slice(0, Number(limit));
+}
+
+async function getFaultyProductAnalytics({ branchIds }) {
+  const items = await prisma.faultyProduct.findMany({
+    where: branchIds ? { warehouse: { branchId: { in: branchIds } } } : {},
+    select: {
+      id: true,
+      quantity: true,
+      status: true,
+      createdAt: true,
+      product: { select: { id: true, name: true, sku: true } },
+      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+
+  const byStatus = {};
+  const byProduct = new Map();
+  items.forEach((item) => {
+    byStatus[item.status] = (byStatus[item.status] || 0) + Number(item.quantity || 0);
+    const key = Number(item.product.id);
+    if (!byProduct.has(key)) {
+      byProduct.set(key, {
+        product: item.product,
+        totalQuantity: 0,
+        cases: 0,
+        latestCaseAt: item.createdAt,
+      });
+    }
+    const current = byProduct.get(key);
+    current.totalQuantity += Number(item.quantity || 0);
+    current.cases += 1;
+    if (new Date(item.createdAt) > new Date(current.latestCaseAt)) {
+      current.latestCaseAt = item.createdAt;
+    }
+  });
+
+  return {
+    totalCases: items.length,
+    totalUnits: items.reduce((sum, item) => sum + Number(item.quantity || 0), 0),
+    byStatus,
+    topProducts: [...byProduct.values()]
+      .sort((a, b) => b.totalQuantity - a.totalQuantity || b.cases - a.cases)
+      .slice(0, 20),
+  };
+}
+
+async function getPosOrderInvoice({ branchIds, id }) {
+  const invoice = await prisma.posOrder.findFirst({
+    where: {
+      id: Number(id),
+      ...(branchIds ? { branchId: { in: branchIds } } : {}),
+    },
+    select: {
+      id: true,
+      totalAmount: true,
+      paymentMethod: true,
+      status: true,
+      note: true,
+      createdAt: true,
+      branch: {
+        select: {
+          id: true,
+          name: true,
+          address: true,
+          city: true,
+          district: true,
+          phone: true,
+          email: true,
+        },
+      },
+      staff: { select: { id: true, fullName: true, email: true } },
+      shift: { select: { id: true, name: true, startTime: true, endTime: true, status: true } },
+      items: {
+        select: {
+          id: true,
+          quantity: true,
+          price: true,
+          product: { select: { id: true, name: true, sku: true } },
+        },
+      },
+      payments: {
+        select: {
+          id: true,
+          method: true,
+          amount: true,
+          status: true,
+          transactionCode: true,
+          paidAt: true,
+        },
+      },
+    },
+  });
+
+  return normalizePosOrder(invoice);
+}
+
+async function listProcurementApprovalHistory({ branchIds, limit = 50 }) {
+  const items = await prisma.procurementRequest.findMany({
+    where: branchIds ? { warehouse: { branchId: { in: branchIds } } } : {},
+    select: {
+      id: true,
+      status: true,
+      note: true,
+      createdAt: true,
+      supervisorApprovedAt: true,
+      opsReviewedAt: true,
+      bodApprovedAt: true,
+      completedAt: true,
+      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+      supplier: { select: { id: true, name: true } },
+      requester: { select: { id: true, fullName: true } },
+      supervisorApprover: { select: { id: true, fullName: true } },
+      opsReviewer: { select: { id: true, fullName: true } },
+      bodApprover: { select: { id: true, fullName: true } },
+      importReceipt: { select: { id: true, createdAt: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: Number(limit),
+  });
+
+  return items.map((item) => ({
+    ...item,
+    approvalHistory: [
+      { step: "REQUESTED", at: item.createdAt, by: item.requester },
+      item.supervisorApprovedAt ? { step: "SUPERVISOR_APPROVED", at: item.supervisorApprovedAt, by: item.supervisorApprover } : null,
+      item.opsReviewedAt ? { step: "OPS_REVIEWED", at: item.opsReviewedAt, by: item.opsReviewer } : null,
+      item.bodApprovedAt ? { step: "BOD_APPROVED", at: item.bodApprovedAt, by: item.bodApprover } : null,
+      item.completedAt ? { step: "COMPLETED", at: item.completedAt, by: item.requester, importReceipt: item.importReceipt } : null,
+    ].filter(Boolean),
+  }));
+}
+
+async function listFaultyProductDecisionHistory({ branchIds, limit = 50 }) {
+  const items = await prisma.faultyProduct.findMany({
+    where: branchIds ? { warehouse: { branchId: { in: branchIds } } } : {},
+    select: {
+      id: true,
+      quantity: true,
+      reason: true,
+      status: true,
+      createdAt: true,
+      resolvedAt: true,
+      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+      product: { select: { id: true, name: true, sku: true } },
+      reporter: { select: { id: true, fullName: true } },
+      resolver: { select: { id: true, fullName: true } },
+      diagnostics: {
+        select: {
+          id: true,
+          issue: true,
+          status: true,
+          createdAt: true,
+          technician: { select: { id: true, fullName: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: Number(limit),
+  });
+
+  return items.map((item) => ({
+    ...item,
+    decisionHistory: [
+      { step: "REPORTED", at: item.createdAt, by: item.reporter, status: item.status, reason: item.reason },
+      ...item.diagnostics.map((diagnostic) => ({
+        step: "DIAGNOSED",
+        at: diagnostic.createdAt,
+        by: diagnostic.technician,
+        status: diagnostic.status,
+        issue: diagnostic.issue,
+      })),
+      item.resolvedAt ? { step: "RESOLVED", at: item.resolvedAt, by: item.resolver, status: item.status } : null,
+    ].filter(Boolean),
+  }));
+}
+
+async function getBodSummary({ branchIds }) {
   const orderWhere = branchIds ? { branchId: { in: branchIds } } : {};
   const [customers, leads, revenue, cancelled, latestOrders] = await Promise.all([
     prisma.user.count({ where: { role: { name: "CUSTOMER" }, deletedAt: null } }),
@@ -1702,7 +3028,9 @@ function deriveBranchIds(userScope) {
 }
 
 export {
+  cancelPosOrder,
   closeShift,
+  createCustomer,
   createFaultyProduct,
   createImportReceipt,
   createPosSale,
@@ -1710,20 +3038,36 @@ export {
   createProcurementRequest,
   createStocktaking,
   createTransferRequest,
+  escalateFaultyProductToBod,
+  assignShiftStaff,
   deriveBranchIds,
   findUserScope,
-  getBdoSummary,
+  getBranchPerformanceReport,
+  getBodSummary,
+  getCustomerById,
+  getCustomerCareHistory,
+  getFaultyProductAnalytics,
+  listFaultyProductDecisionHistory,
   getOverview,
+  getPosOrderInvoice,
+  getSlowMovingInventoryReport,
+  getStaffSalesReport,
   listCustomers,
   listCustomerTickets,
   listBranchesByScope,
   listFaultyProducts,
   listImportReceipts,
   listInventory,
+  listLowStockAlerts,
+  listInventoryTransactions,
   listNotifications,
   listOnlineOrders,
   listPosOrders,
+  listProcurementApprovalHistory,
   listProcurementRequests,
+  listStocktakingDiscrepancies,
+  reportStocktakingDiscrepancy,
+  reviewStocktakingDiscrepancy,
   listWarehousePickRequests,
   listShifts,
   listSuppliers,
@@ -1731,13 +3075,18 @@ export {
   listTransfers,
   listWarehousesByScope,
   openShift,
+  updateShift,
   markNotificationRead,
+  sendBranchReport,
+  updateOnlineOrderDetails,
   updateOnlineOrderStatus,
   updatePosOrderStatus,
+  updateCustomer,
   completeOnlinePickRequest,
   completePosPickRequest,
   updateCustomerTicketStatus,
   updateFaultyProductStatus,
+  updateStocktakingStatus,
   updateProcurementRequestStatus,
   updateTransferRequestStatus,
 };

@@ -5,6 +5,12 @@ const inventoryQuerySchema = z.object({
   search: z.string().trim().optional(),
 });
 
+const inventoryHistoryQuerySchema = z.object({
+  warehouseId: z.coerce.number().int().positive().optional(),
+  search: z.string().trim().optional(),
+  type: z.string().trim().optional(),
+});
+
 const transferItemSchema = z.object({
   productId: z.coerce.number().int().positive(),
   quantity: z.coerce.number().int().positive(),
@@ -58,6 +64,17 @@ const posSaleCreateSchema = z.object({
   shiftId: z.coerce.number().int().positive(),
   paymentMethod: z.enum(["CASH", "CARD", "BANK_TRANSFER", "MOMO", "VNPAY"]),
   note: z.string().trim().max(500).optional(),
+  discountCode: z.string().trim().max(50).optional(),
+  discountType: z.enum(["PERCENT", "FIXED"]).optional(),
+  discountValue: z.coerce.number().nonnegative().optional(),
+  markAsPaid: z.preprocess(
+    (value) => {
+      if (value === undefined || value === null || value === "") return true;
+      if (typeof value === "boolean") return value;
+      return value === "true" || value === "1";
+    },
+    z.boolean(),
+  ),
   items: z.array(
     z.object({
       productId: z.coerce.number().int().positive(),
@@ -71,6 +88,14 @@ const posOrderStatusUpdateSchema = z.object({
   status: z.enum(["PENDING_PAYMENT", "PAID", "COMPLETED", "CANCELLED"]),
 });
 
+const posOrderCancelSchema = z.object({
+  reason: z.string().trim().min(3).max(500).optional(),
+});
+
+const invoiceExportQuerySchema = z.object({
+  format: z.enum(["html", "pdf", "txt"]).default("pdf"),
+});
+
 const statusFilterSchema = z.object({
   status: z.string().trim().optional(),
   type: z.string().trim().optional(),
@@ -80,12 +105,49 @@ const customerQuerySchema = z.object({
   search: z.string().trim().optional(),
 });
 
+const customerCreateSchema = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(100),
+  phone: z.string().trim().min(8).max(20).optional(),
+  address: z.string().trim().min(5).max(255).optional(),
+  status: z.enum(["ACTIVE", "INACTIVE", "BANNED"]).default("ACTIVE"),
+});
+
+const customerUpdateSchema = z.object({
+  fullName: z.string().trim().min(2).max(100).optional(),
+  email: z.string().trim().email().max(100).optional(),
+  phone: z.string().trim().min(8).max(20).optional(),
+  address: z.string().trim().min(5).max(255).optional(),
+  status: z.enum(["ACTIVE", "INACTIVE", "BANNED"]).optional(),
+}).refine(
+  (payload) => Object.values(payload).some((value) => value !== undefined),
+  { message: "At least one customer field must be provided" },
+);
+
 const onlineOrderStatusUpdateSchema = z.object({
   status: z.enum(["CONFIRMED", "PREPARING", "READY_TO_SHIP", "SHIPPING", "DELIVERED", "CANCELLED"]),
 });
 
+const onlineOrderDetailUpdateSchema = z.object({
+  customerName: z.string().trim().min(2).max(120).optional(),
+  customerPhone: z.string().trim().min(8).max(20).optional(),
+  customerEmail: z.string().trim().email().max(120).optional(),
+  shippingAddressLine: z.string().trim().min(5).max(255).optional(),
+  note: z.string().trim().max(500).optional(),
+  branchId: z.coerce.number().int().positive().optional(),
+  trackingNumber: z.string().trim().max(100).optional(),
+}).refine(
+  (payload) => Object.values(payload).some((value) => value !== undefined),
+  { message: "At least one online order field must be provided" },
+);
+
 const faultyStatusUpdateSchema = z.object({
   status: z.enum(["PENDING", "REPAIRING", "WARRANTY", "DISPOSAL", "DESTROYED", "RESOLVED"]),
+});
+
+const faultyEscalationSchema = z.object({
+  faultyProductId: z.coerce.number().int().positive(),
+  note: z.string().trim().max(1000).optional(),
 });
 
 const customerTicketCreateSchema = z.object({
@@ -94,9 +156,15 @@ const customerTicketCreateSchema = z.object({
   orderId: z.coerce.number().int().positive().optional(),
   posOrderId: z.coerce.number().int().positive().optional(),
   productId: z.coerce.number().int().positive().optional(),
-  type: z.enum(["GENERAL", "ORDER_SUPPORT", "PRODUCT_FAULT", "WARRANTY", "FEEDBACK"]).default("GENERAL"),
-  subject: z.string().trim().min(3).max(200),
-  message: z.string().trim().min(3).max(2000),
+  type: z.enum(["GENERAL", "ORDER_SUPPORT", "PRODUCT_FAULT", "WARRANTY", "FEEDBACK", "RETURN"]).default("GENERAL"),
+  subject: z.string().trim().min(3).max(200).optional(),
+  message: z.string().trim().min(3).max(2000).optional(),
+  reason: z.string().trim().min(3).max(2000).optional(),
+  note: z.string().trim().max(2000).optional(),
+}).refine((payload) => Boolean(payload.subject || payload.reason), {
+  message: "Subject or reason is required",
+}).refine((payload) => Boolean(payload.message || payload.reason || payload.note), {
+  message: "Message, reason or note is required",
 });
 
 const customerTicketStatusUpdateSchema = z.object({
@@ -127,6 +195,11 @@ const procurementStatusUpdateSchema = z.object({
     "COMPLETED",
     "CANCELLED",
   ]),
+  items: z.array(z.object({
+    productId: z.coerce.number().int().positive(),
+    quantity: z.coerce.number().int().positive(),
+    estimatedImportPrice: z.coerce.number().nonnegative().optional(),
+  })).optional(),
 });
 
 const shiftOpenSchema = z.object({
@@ -134,20 +207,96 @@ const shiftOpenSchema = z.object({
   name: z.string().trim().min(2).max(100),
 });
 
+const shiftUpdateSchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  name: z.string().trim().min(2).max(100).optional(),
+  status: z.enum(["OPEN", "CLOSED"]).optional(),
+});
+
+const shiftAssignStaffSchema = z.object({
+  staffId: z.coerce.number().int().positive(),
+});
+
+const stocktakingStatusUpdateSchema = z.object({
+  status: z.enum(["SUBMITTED", "CONFIRMED"]),
+  note: z.string().trim().max(500).optional(),
+  items: z.array(
+    z.object({
+      productId: z.coerce.number().int().positive(),
+      actualQuantity: z.coerce.number().int().nonnegative(),
+    }),
+  ).optional(),
+});
+
+const stocktakingDiscrepancyReportSchema = z.object({
+  severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).default("MEDIUM"),
+  note: z.string().trim().min(3).max(2000),
+});
+
+const stocktakingDiscrepancyReviewSchema = z.object({
+  decision: z.enum(["APPROVED", "ADJUSTMENT_REQUIRED", "ESCALATED_TO_OPS", "ESCALATED_TO_BOD"]),
+  note: z.string().trim().min(3).max(2000),
+});
+
+const branchReportSendSchema = z.object({
+  note: z.string().trim().max(1000).optional(),
+});
+
+const lowStockQuerySchema = z.object({
+  threshold: z.coerce.number().int().min(0).default(5),
+  warehouseId: z.coerce.number().int().positive().optional(),
+});
+
+const staffSalesQuerySchema = z.object({
+  branchId: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+});
+
+const branchPerformanceQuerySchema = z.object({
+  limit: z.coerce.number().int().positive().max(100).default(20),
+});
+
+const slowMovingInventoryQuerySchema = z.object({
+  daysWithoutMovement: z.coerce.number().int().positive().default(30),
+  limit: z.coerce.number().int().positive().max(200).default(50),
+});
+
+const approvalHistoryQuerySchema = z.object({
+  limit: z.coerce.number().int().positive().max(200).default(50),
+});
+
 export {
+  branchPerformanceQuerySchema,
   customerQuerySchema,
+  customerCreateSchema,
   customerTicketCreateSchema,
   customerTicketStatusUpdateSchema,
+  customerUpdateSchema,
+  faultyEscalationSchema,
   faultyStatusUpdateSchema,
   faultyCreateSchema,
   importReceiptCreateSchema,
+  inventoryHistoryQuerySchema,
   inventoryQuerySchema,
+  lowStockQuerySchema,
+  onlineOrderDetailUpdateSchema,
   onlineOrderStatusUpdateSchema,
+  invoiceExportQuerySchema,
+  approvalHistoryQuerySchema,
+  posOrderCancelSchema,
   posOrderStatusUpdateSchema,
   posSaleCreateSchema,
   procurementCreateSchema,
   procurementStatusUpdateSchema,
+  branchReportSendSchema,
+  shiftAssignStaffSchema,
   shiftOpenSchema,
+  shiftUpdateSchema,
+  slowMovingInventoryQuerySchema,
+  staffSalesQuerySchema,
+  stocktakingStatusUpdateSchema,
+  stocktakingDiscrepancyReportSchema,
+  stocktakingDiscrepancyReviewSchema,
   statusFilterSchema,
   stocktakingCreateSchema,
   transferCreateSchema,

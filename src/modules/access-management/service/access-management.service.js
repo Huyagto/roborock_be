@@ -1,6 +1,11 @@
 import * as repo from "@/modules/access-management/repository/access-management.repository.js";
+import bcrypt from "bcryptjs";
+import env from "@/config/env.js";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { publishToRole, publishToUser } from "@/shared/realtime/event-bus.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
+import { readErrorLogs } from "@/shared/system/error-log.service.js";
 import {
   LEVEL_1_ROLE_VALUES,
   ROLE_VALUES,
@@ -21,6 +26,8 @@ const ROLE_META = {
   [ROLES.WAREHOUSE_STAFF]: { category: "staff", label: "Staff", level: 1 },
   [ROLES.CUSTOMER]: { category: "customer", label: "Customer", level: 0 },
 };
+
+const BACKUP_DIR = path.resolve(process.cwd(), "storage", "system-backups");
 
 const ROLE_ORDER_MAP = STANDARD_ROLE_ORDER.reduce((map, roleName, index) => {
   map[roleName] = index;
@@ -97,6 +104,123 @@ function auditLogDto(log) {
         }
       : null,
   };
+}
+
+function branchDto(branch) {
+  return {
+    id: branch.id,
+    name: branch.name,
+    address: branch.address,
+    city: branch.city,
+    district: branch.district,
+    phone: branch.phone,
+    email: branch.email,
+    openingHours: branch.openingHours,
+    zaloUrl: branch.zaloUrl,
+    mapEmbedUrl: branch.mapEmbedUrl,
+    storeType: branch.storeType,
+    sortOrder: branch.sortOrder,
+    status: branch.status,
+    latitude: branch.latitude == null ? null : Number(branch.latitude),
+    longitude: branch.longitude == null ? null : Number(branch.longitude),
+    manager: branch.manager
+      ? {
+          id: branch.manager.id,
+          fullName: branch.manager.fullName,
+          email: branch.manager.email,
+        }
+      : null,
+    warehouses: (branch.warehouses || []).map((warehouse) => ({
+      id: warehouse.id,
+      name: warehouse.name,
+      type: warehouse.type,
+    })),
+    createdAt: branch.createdAt,
+    updatedAt: branch.updatedAt,
+  };
+}
+
+function loginLogDto(item) {
+  const now = Date.now();
+  let status = "ACTIVE";
+  if (item.revokedAt) status = "REVOKED";
+  else if (new Date(item.expiresAt).getTime() <= now) status = "EXPIRED";
+
+  return {
+    id: String(item.id),
+    status,
+    userAgent: item.userAgent,
+    ipAddress: item.ipAddress,
+    createdAt: item.createdAt,
+    revokedAt: item.revokedAt,
+    expiresAt: item.expiresAt,
+    user: item.user
+      ? {
+          id: item.user.id,
+          fullName: item.user.fullName,
+          email: item.user.email,
+          role: item.user.role,
+        }
+      : null,
+  };
+}
+
+function normalizeOptionalString(value) {
+  const trimmed = String(value ?? "").trim();
+  return trimmed || null;
+}
+
+function branchPayloadDto(payload = {}) {
+  return {
+    name: payload.name?.trim(),
+    address: payload.address?.trim(),
+    city: normalizeOptionalString(payload.city),
+    district: normalizeOptionalString(payload.district),
+    phone: normalizeOptionalString(payload.phone),
+    email: normalizeOptionalString(payload.email),
+    openingHours: normalizeOptionalString(payload.openingHours),
+    zaloUrl: normalizeOptionalString(payload.zaloUrl),
+    mapEmbedUrl: normalizeOptionalString(payload.mapEmbedUrl),
+    storeType: payload.storeType,
+    sortOrder: payload.sortOrder,
+    managerId: payload.managerId ? Number(payload.managerId) : null,
+    status: payload.status,
+    latitude: payload.latitude == null ? null : Number(payload.latitude),
+    longitude: payload.longitude == null ? null : Number(payload.longitude),
+  };
+}
+
+function topologicalSortTables(tableNames, dependencies) {
+  const names = [...new Set(tableNames)];
+  const incoming = new Map(names.map((name) => [name, 0]));
+  const outgoing = new Map(names.map((name) => [name, new Set()]));
+
+  dependencies.forEach((item) => {
+    const tableName = item.table_name || item.tableName;
+    const dependsOn = item.depends_on || item.dependsOn;
+    if (!incoming.has(tableName) || !incoming.has(dependsOn)) return;
+    if (outgoing.get(dependsOn).has(tableName)) return;
+    outgoing.get(dependsOn).add(tableName);
+    incoming.set(tableName, incoming.get(tableName) + 1);
+  });
+
+  const queue = names.filter((name) => incoming.get(name) === 0);
+  const result = [];
+
+  while (queue.length) {
+    const current = queue.shift();
+    result.push(current);
+    outgoing.get(current).forEach((next) => {
+      incoming.set(next, incoming.get(next) - 1);
+      if (incoming.get(next) === 0) queue.push(next);
+    });
+  }
+
+  return result.length === names.length ? result : names;
+}
+
+async function ensureBackupDir() {
+  await mkdir(BACKUP_DIR, { recursive: true });
 }
 
 async function listRoles() {
@@ -261,6 +385,194 @@ async function listAuditLogs(query = {}) {
   };
 }
 
+async function listStaffChangeHistory(query = {}) {
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 20);
+  const trackedActions = [
+    "user.create",
+    "user.profile.update",
+    "user.role.update",
+    "user.branches.replace",
+  ];
+
+  const { items, total } = await repo.listAuditLogs({
+    ...query,
+    actions: trackedActions,
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+
+  return {
+    items: items.map(auditLogDto),
+    pagination: pagination(page, limit, total),
+  };
+}
+
+async function listBranches() {
+  const branches = await repo.listBranchesDetailed();
+  return branches.map(branchDto);
+}
+
+async function createBranch(payload, actor) {
+  const branchData = branchPayloadDto(payload);
+
+  const createdBranch = await repo.createBranch(branchData);
+  await recordAudit({
+    userId: actor?.userId,
+    module: "access-management",
+    action: "branch.create",
+    description: `Created branch ${createdBranch.name}`,
+    newValue: branchDto(createdBranch),
+    ipAddress: actor?.ipAddress,
+  });
+
+  return branchDto(createdBranch);
+}
+
+async function updateBranch(id, payload, actor) {
+  const currentBranch = await repo.listBranchesDetailed().then((items) => items.find((item) => Number(item.id) === Number(id)));
+  if (!currentBranch) throw { status: 404, message: "Branch not found", code: "RESOURCE_NOT_FOUND" };
+
+  const updatedBranch = await repo.updateBranch(id, branchPayloadDto(payload));
+  await recordAudit({
+    userId: actor?.userId,
+    module: "access-management",
+    action: "branch.update",
+    description: `Updated branch ${updatedBranch.name}`,
+    oldValue: branchDto(currentBranch),
+    newValue: branchDto(updatedBranch),
+    ipAddress: actor?.ipAddress,
+  });
+
+  return branchDto(updatedBranch);
+}
+
+async function listLoginLogs(query = {}) {
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 20);
+  const { items, total } = await repo.listLoginLogs({
+    ...query,
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+
+  return {
+    items: items.map(loginLogDto),
+    pagination: pagination(page, limit, total),
+  };
+}
+
+async function listErrorLogs(query = {}) {
+  const items = await readErrorLogs(query.limit || 50);
+  return {
+    items,
+    pagination: {
+      total: items.length,
+      page: 1,
+      limit: Number(query.limit || 50),
+      totalPages: 1,
+    },
+  };
+}
+
+async function listSystemBackups() {
+  await ensureBackupDir();
+  const files = await readdir(BACKUP_DIR);
+  const backups = await Promise.all(
+    files
+      .filter((fileName) => fileName.endsWith(".json"))
+      .map(async (fileName) => {
+        const filePath = path.join(BACKUP_DIR, fileName);
+        const fileStat = await stat(filePath);
+        return {
+          fileName,
+          sizeBytes: fileStat.size,
+          createdAt: fileStat.birthtime,
+          updatedAt: fileStat.mtime,
+        };
+      }),
+  );
+
+  return backups.sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
+}
+
+async function createSystemBackup(actor) {
+  await ensureBackupDir();
+
+  const tableNames = (await repo.listPublicTables()).map((item) => item.table_name || item.tableName);
+  const dependencies = await repo.listTableDependencies();
+  const orderedTables = topologicalSortTables(tableNames, dependencies);
+  const tables = {};
+
+  for (const tableName of orderedTables) {
+    tables[tableName] = await repo.listTableRows(tableName);
+  }
+
+  const snapshot = {
+    meta: {
+      version: 1,
+      createdAt: new Date().toISOString(),
+      createdBy: actor?.userId || null,
+      tableCount: orderedTables.length,
+    },
+    tables,
+  };
+
+  const fileName = `system-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+  const filePath = path.join(BACKUP_DIR, fileName);
+  await writeFile(filePath, JSON.stringify(snapshot, null, 2), "utf8");
+
+  await recordAudit({
+    userId: actor?.userId,
+    module: "access-management",
+    action: "system.backup.create",
+    description: `Created system backup ${fileName}`,
+    newValue: { fileName, tableCount: orderedTables.length },
+    ipAddress: actor?.ipAddress,
+  });
+
+  return {
+    fileName,
+    filePath,
+    tableCount: orderedTables.length,
+    createdAt: snapshot.meta.createdAt,
+  };
+}
+
+async function restoreSystemBackup({ fileName }, actor) {
+  await ensureBackupDir();
+  const filePath = path.join(BACKUP_DIR, fileName);
+  const snapshot = JSON.parse(await readFile(filePath, "utf8"));
+  const tableNames = Object.keys(snapshot.tables || {});
+  const dependencies = await repo.listTableDependencies();
+  const orderedTables = topologicalSortTables(tableNames, dependencies);
+
+  await repo.truncateTables([...orderedTables].reverse());
+
+  for (const tableName of orderedTables) {
+    const rows = snapshot.tables?.[tableName] || [];
+    for (const row of rows) {
+      await repo.insertTableRow(tableName, row);
+    }
+    await repo.syncTableSequence(tableName);
+  }
+
+  await recordAudit({
+    userId: actor?.userId,
+    module: "access-management",
+    action: "system.backup.restore",
+    description: `Restored system backup ${fileName}`,
+    newValue: { fileName, tableCount: orderedTables.length },
+    ipAddress: actor?.ipAddress,
+  });
+
+  return {
+    fileName,
+    restoredAt: new Date().toISOString(),
+    tableCount: orderedTables.length,
+  };
+}
+
 async function updateUserRole(userId, { roleId }, actor) {
   const role = await repo.getRole(roleId, { includeCustomer: true });
   if (!role) throw { status: 404, message: "Role not found", code: "RESOURCE_NOT_FOUND" };
@@ -288,16 +600,114 @@ async function updateUserRole(userId, { roleId }, actor) {
   return userDto(user);
 }
 
+async function createUser(payload, actor) {
+  const role = await repo.getRole(payload.roleId, { includeCustomer: true });
+  if (!role) throw { status: 404, message: "Role not found", code: "RESOURCE_NOT_FOUND" };
+
+  const existedUsers = await repo.listUsers({ scope: "all" });
+  if (existedUsers.some((item) => String(item.email).toLowerCase() === String(payload.email).trim().toLowerCase())) {
+    throw { status: 409, message: "Email already exists", code: "CONFLICT" };
+  }
+
+  const hashedPassword = await bcrypt.hash(payload.password, Number(env.BCRYPT_SALT_ROUNDS));
+  let createdUser = await repo.createUser({
+    fullName: payload.fullName.trim(),
+    email: payload.email.trim().toLowerCase(),
+    password: hashedPassword,
+    roleId: payload.roleId,
+    status: payload.status,
+  });
+
+  if (payload.branchIds?.length) {
+    const allowedRoles = [...LEVEL_1_ROLE_VALUES, ROLES.STORE_SUPERVISOR];
+    if (!allowedRoles.includes(createdUser.role?.name)) {
+      throw {
+        status: 400,
+        message: "Only staff or supervisor roles can be assigned to branches",
+        code: "VALIDATION_ERROR",
+        details: { allowedRoles },
+      };
+    }
+
+    const uniqueBranchIds = [...new Set((payload.branchIds || []).map(Number))];
+    const foundBranches = await repo.findBranchesByIds(uniqueBranchIds);
+    const foundBranchIds = new Set(foundBranches.map((branch) => branch.id));
+    const missing = uniqueBranchIds.filter((branchId) => !foundBranchIds.has(branchId));
+    if (missing.length) {
+      throw {
+        status: 400,
+        message: "Some branches do not exist or are inactive",
+        code: "VALIDATION_ERROR",
+        details: { missing },
+      };
+    }
+
+    createdUser = await repo.replaceUserBranches(createdUser.id, uniqueBranchIds);
+  }
+
+  await recordAudit({
+    userId: actor?.userId,
+    module: "access-management",
+    action: "user.create",
+    description: `Created user ${createdUser.email}`,
+    newValue: userDto(createdUser),
+    ipAddress: actor?.ipAddress,
+  });
+
+  return userDto(createdUser);
+}
+
+async function updateUserProfile(userId, payload, actor) {
+  const currentUser = await repo.getUserWithRole(userId);
+  if (!currentUser) throw { status: 404, message: "User not found", code: "RESOURCE_NOT_FOUND" };
+
+  const data = {};
+  if (payload.fullName !== undefined) data.fullName = payload.fullName.trim();
+  if (payload.email !== undefined) {
+    const nextEmail = payload.email.trim().toLowerCase();
+    const existedUsers = await repo.listUsers({ scope: "all" });
+    const conflict = existedUsers.find((item) => Number(item.id) !== Number(userId) && String(item.email).toLowerCase() === nextEmail);
+    if (conflict) throw { status: 409, message: "Email already exists", code: "CONFLICT" };
+    data.email = nextEmail;
+  }
+  if (payload.status !== undefined) data.status = payload.status;
+  if (payload.password !== undefined) {
+    data.password = await bcrypt.hash(payload.password, Number(env.BCRYPT_SALT_ROUNDS));
+  }
+
+  const updatedUser = await repo.updateUserProfile(userId, data);
+
+  publishToUser(
+    updatedUser.id,
+    "profile.changed",
+    { userId: updatedUser.id, status: updatedUser.status, email: updatedUser.email },
+    actor,
+  );
+
+  await recordAudit({
+    userId: actor?.userId,
+    module: "access-management",
+    action: "user.profile.update",
+    description: `Updated profile for user ${updatedUser.email}`,
+    oldValue: userDto(currentUser),
+    newValue: userDto(updatedUser),
+    ipAddress: actor?.ipAddress,
+  });
+
+  return userDto(updatedUser);
+}
+
 async function replaceUserBranches(userId, { branchIds }, actor) {
   const user = await repo.getUserWithRole(userId);
   if (!user) throw { status: 404, message: "User not found", code: "RESOURCE_NOT_FOUND" };
 
-  if (!LEVEL_1_ROLE_VALUES.includes(user.role?.name)) {
+  const allowedRoles = [...LEVEL_1_ROLE_VALUES, ROLES.STORE_SUPERVISOR];
+  if (!allowedRoles.includes(user.role?.name)) {
     throw {
       status: 400,
-      message: "Only level-1 staff roles can be assigned to branches",
+      message: "Only staff or supervisor roles can be assigned to branches",
       code: "VALIDATION_ERROR",
-      details: { allowedRoles: LEVEL_1_ROLE_VALUES },
+      details: { allowedRoles },
     };
   }
 
@@ -337,15 +747,26 @@ async function replaceUserBranches(userId, { branchIds }, actor) {
 }
 
 export {
+  createBranch,
+  createUser,
   createRole,
+  createSystemBackup,
   getRole,
+  listBranches,
+  listErrorLogs,
+  listLoginLogs,
   listAuditLogs,
+  listStaffChangeHistory,
   listPermissions,
   listPermissionTree,
   listRoles,
+  listSystemBackups,
   listUsersByQuery,
   replaceRolePermissions,
   replaceUserBranches,
+  restoreSystemBackup,
+  updateBranch,
   updateRole,
+  updateUserProfile,
   updateUserRole,
 };

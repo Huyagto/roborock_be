@@ -8,11 +8,18 @@ const PRODUCT_FIELDS = [
   "name",
   "slug",
   "sku",
+  "brand",
+  "badge",
   "shortDescription",
   "description",
+  "features",
+  "specifications",
   "priceOnline",
   "pricePos",
   "categoryId",
+  "warrantyMonths",
+  "metaTitle",
+  "metaDescription",
   "displayStatus",
   "isFeatured",
   "sortOrder",
@@ -137,6 +144,14 @@ async function assertUniqueProduct({ slug, sku }, currentId = null) {
   }
 }
 
+async function assertUniqueVariantSku(sku, currentId = null) {
+  if (!sku) return;
+  const owner = await repo.findProductVariantSkuOwner(sku);
+  if (owner && owner.id !== Number(currentId)) {
+    throw { status: 409, code: "PRODUCT_VARIANT_SKU_EXISTS", message: "Product variant SKU already exists" };
+  }
+}
+
 async function listProducts(query) {
   const page = Number(query.page || 1);
   const limit = Number(query.limit || 12);
@@ -252,6 +267,15 @@ async function deleteProduct(id, actor) {
   return product;
 }
 
+async function restoreProduct(id, actor) {
+  const currentProduct = await repo.findProductById(id, true);
+  if (!currentProduct) throw { status: 404, code: "PRODUCT_NOT_FOUND", message: "Product not found" };
+  const product = await repo.restoreProduct(id);
+  await recordContentAudit(actor, "product.restore", `Restored product ${currentProduct.name}`, currentProduct, product);
+  publishContentEvent("product.updated", { productId: product.id, productSlug: product.slug, action: "restore" }, actor);
+  return product;
+}
+
 async function listProductImages(productId) {
   await getProduct(productId);
   return repo.listProductImages(productId);
@@ -308,6 +332,43 @@ async function setPrimaryProductImage(imageId, actor) {
   await recordContentAudit(actor, "product-image.primary", `Set primary image ${image.id}`, currentImage, image);
   publishContentEvent("product.updated", { productId: image.productId, imageId: image.id, action: "image.primary" }, actor);
   return image;
+}
+
+async function listProductVariants(productId) {
+  await getProduct(productId);
+  return repo.listProductVariants(productId);
+}
+
+async function createProductVariant(productId, input, actor) {
+  await getProduct(productId);
+  await assertUniqueVariantSku(input.sku);
+  const variant = await repo.createProductVariant(productId, input);
+  await recordContentAudit(actor, "product-variant.create", `Created variant for product ${productId}`, null, variant);
+  publishContentEvent("product.updated", { productId: Number(productId), variantId: variant.id, action: "variant.create" }, actor);
+  return variant;
+}
+
+async function updateProductVariant(variantId, input, actor) {
+  const currentVariant = await repo.findProductVariantById(variantId);
+  if (!currentVariant) {
+    throw { status: 404, code: "PRODUCT_VARIANT_NOT_FOUND", message: "Product variant not found" };
+  }
+  await assertUniqueVariantSku(input.sku, variantId);
+  const variant = await repo.updateProductVariant(variantId, input);
+  await recordContentAudit(actor, "product-variant.update", `Updated variant ${variant.id}`, currentVariant, variant);
+  publishContentEvent("product.updated", { productId: variant.productId, variantId: variant.id, action: "variant.update" }, actor);
+  return variant;
+}
+
+async function deleteProductVariant(variantId, actor) {
+  const currentVariant = await repo.findProductVariantById(variantId);
+  if (!currentVariant) {
+    throw { status: 404, code: "PRODUCT_VARIANT_NOT_FOUND", message: "Product variant not found" };
+  }
+  const variant = await repo.deleteProductVariant(variantId);
+  await recordContentAudit(actor, "product-variant.delete", `Deleted variant ${variant.id}`, currentVariant, variant);
+  publishContentEvent("product.updated", { productId: variant.productId, variantId: variant.id, action: "variant.delete" }, actor);
+  return variant;
 }
 
 async function listBanners(query) {
@@ -490,11 +551,16 @@ export {
   createProduct,
   updateProduct,
   deleteProduct,
+  restoreProduct,
   listProductImages,
   createProductImage,
   updateProductImage,
   deleteProductImage,
   setPrimaryProductImage,
+  listProductVariants,
+  createProductVariant,
+  updateProductVariant,
+  deleteProductVariant,
   listBanners,
   getBanner,
   createBanner,

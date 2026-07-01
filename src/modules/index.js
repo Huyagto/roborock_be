@@ -9,6 +9,6 @@ export { default as cartRouter } from "@/modules/cart/index.js"
 
 export { default as workbenchRouter } from "@/modules/workbench/index.js";
 export { default as hrRouter } from "@/modules/hr/index.js";
-export { default as bdoRouter } from "@/modules/bdo/index.js";
+export { default as bodRouter } from "@/modules/bod/index.js";
 export { default as techRouter } from "@/modules/tech/index.js";
 

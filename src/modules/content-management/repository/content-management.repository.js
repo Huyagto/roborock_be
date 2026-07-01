@@ -6,6 +6,9 @@ const productInclude = {
     where: { deletedAt: null },
     orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
   },
+  variants: {
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+  },
 };
 
 function categoryWhere({ search, status, parentId, activeOnly = false } = {}) {
@@ -102,8 +105,8 @@ async function archiveCategory(id) {
   });
 }
 
-function productWhere({ search, categoryId, status, isFeatured, includeInactive = true } = {}) {
-  const where = { deletedAt: null };
+function productWhere({ search, categoryId, status, isFeatured, includeInactive = true, includeDeleted = false } = {}) {
+  const where = includeDeleted ? {} : { deletedAt: null };
 
   if (!includeInactive) {
     where.displayStatus = { in: ["ACTIVE", "OUT_OF_STOCK"] };
@@ -117,6 +120,8 @@ function productWhere({ search, categoryId, status, isFeatured, includeInactive 
   if (search) {
     where.OR = [
       { name: { contains: search, mode: "insensitive" } },
+      { sku: { contains: search, mode: "insensitive" } },
+      { brand: { contains: search, mode: "insensitive" } },
       { slug: { contains: search, mode: "insensitive" } },
       { shortDescription: { contains: search, mode: "insensitive" } },
     ];
@@ -198,6 +203,18 @@ async function softDeleteProduct(id) {
       deletedAt: new Date(),
       displayStatus: "INACTIVE",
       status: "INACTIVE",
+    },
+    include: productInclude,
+  });
+}
+
+async function restoreProduct(id) {
+  return prisma.product.update({
+    where: { id: Number(id) },
+    data: {
+      deletedAt: null,
+      displayStatus: "ACTIVE",
+      status: "ACTIVE",
     },
     include: productInclude,
   });
@@ -286,6 +303,47 @@ async function setPrimaryProductImage(imageId) {
       where: { id: Number(imageId) },
       data: { isPrimary: true, role: "THUMBNAIL" },
     });
+  });
+}
+
+async function listProductVariants(productId) {
+  return prisma.productVariant.findMany({
+    where: { productId: Number(productId) },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+  });
+}
+
+async function findProductVariantById(variantId) {
+  return prisma.productVariant.findUnique({
+    where: { id: Number(variantId) },
+  });
+}
+
+async function findProductVariantSkuOwner(sku) {
+  return prisma.productVariant.findFirst({
+    where: { sku },
+  });
+}
+
+async function createProductVariant(productId, data) {
+  return prisma.productVariant.create({
+    data: {
+      ...data,
+      productId: Number(productId),
+    },
+  });
+}
+
+async function updateProductVariant(variantId, data) {
+  return prisma.productVariant.update({
+    where: { id: Number(variantId) },
+    data,
+  });
+}
+
+async function deleteProductVariant(variantId) {
+  return prisma.productVariant.delete({
+    where: { id: Number(variantId) },
   });
 }
 
@@ -587,12 +645,19 @@ export {
   createProduct,
   updateProduct,
   softDeleteProduct,
+  restoreProduct,
   listProductImages,
   createProductImage,
   findProductImageById,
   updateProductImage,
   softDeleteProductImage,
   setPrimaryProductImage,
+  listProductVariants,
+  findProductVariantById,
+  findProductVariantSkuOwner,
+  createProductVariant,
+  updateProductVariant,
+  deleteProductVariant,
   findBanners,
   findActiveBanners,
   findBannerById,

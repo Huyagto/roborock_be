@@ -48,6 +48,14 @@ async function deleteProduct(req, res, next) {
   }
 }
 
+async function restoreProduct(req, res, next) {
+  try {
+    return ok(res, "Product restored successfully", await service.restoreProduct(req.params.id, actorFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function listCategories(req, res, next) {
   try {
     return ok(res, "Categories retrieved successfully", await service.listCategories(req.validated));
@@ -135,6 +143,42 @@ async function deleteProductImage(req, res, next) {
 async function setPrimaryProductImage(req, res, next) {
   try {
     return ok(res, "Primary product image updated successfully", await service.setPrimaryProductImage(req.params.imageId, actorFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listProductVariants(req, res, next) {
+  try {
+    return ok(res, "Product variants retrieved successfully", await service.listProductVariants(req.params.productId));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function createProductVariant(req, res, next) {
+  try {
+    return created(
+      res,
+      "Product variant created successfully",
+      await service.createProductVariant(req.params.productId, req.validated, actorFrom(req)),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateProductVariant(req, res, next) {
+  try {
+    return ok(res, "Product variant updated successfully", await service.updateProductVariant(req.params.variantId, req.validated, actorFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function deleteProductVariant(req, res, next) {
+  try {
+    return ok(res, "Product variant deleted successfully", await service.deleteProductVariant(req.params.variantId, actorFrom(req)));
   } catch (err) {
     next(err);
   }
@@ -256,11 +300,16 @@ export {
   createProduct,
   updateProduct,
   deleteProduct,
+  restoreProduct,
   listProductImages,
   createProductImage,
   updateProductImage,
   deleteProductImage,
   setPrimaryProductImage,
+  listProductVariants,
+  createProductVariant,
+  updateProductVariant,
+  deleteProductVariant,
   listBanners,
   getBanner,
   createBanner,

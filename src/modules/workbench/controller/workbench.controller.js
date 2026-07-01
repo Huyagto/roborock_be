@@ -36,6 +36,22 @@ async function listInventory(req, res, next) {
   }
 }
 
+async function listInventoryHistory(req, res, next) {
+  try {
+    return ok(res, "Inventory history retrieved successfully", await service.listInventoryHistory(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function listLowStockAlerts(req, res, next) {
+  try {
+    return ok(res, "Low stock alerts retrieved successfully", await service.listLowStockAlerts(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listTransfers(req, res, next) {
   try {
     return ok(res, "Transfers retrieved successfully", await service.listTransfers(req.user.id, req.validated));
@@ -96,6 +112,18 @@ async function createStocktaking(req, res, next) {
   }
 }
 
+async function updateStocktakingStatus(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Stocktaking status updated successfully",
+      await service.updateStocktakingStatus(req.user.id, req.params.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listFaultyProducts(req, res, next) {
   try {
     return ok(res, "Faulty products retrieved successfully", await service.listFaultyProducts(req.user.id, req.validated));
@@ -124,6 +152,18 @@ async function updateFaultyStatus(req, res, next) {
   }
 }
 
+async function escalateFaultyProductToBod(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Faulty product escalated to BOD successfully",
+      await service.escalateFaultyProductToBod(req.user.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listShifts(req, res, next) {
   try {
     return ok(res, "Shifts retrieved successfully", await service.listShifts(req.user.id, req.validated));
@@ -140,9 +180,29 @@ async function openShift(req, res, next) {
   }
 }
 
+async function updateShift(req, res, next) {
+  try {
+    return ok(res, "Shift updated successfully", await service.updateShift(req.user.id, req.params.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function closeShift(req, res, next) {
   try {
     return ok(res, "Shift closed successfully", await service.closeShift(req.user.id, req.params.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function assignShiftStaff(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Shift staff assigned successfully",
+      await service.assignShiftStaff(req.user.id, req.params.id, req.validated),
+    );
   } catch (error) {
     next(error);
   }
@@ -170,6 +230,18 @@ async function updatePosOrderStatus(req, res, next) {
       res,
       "POS order status updated successfully",
       await service.updatePosOrderStatus(req.user.id, req.params.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function cancelPosOrder(req, res, next) {
+  try {
+    return ok(
+      res,
+      "POS order cancelled successfully",
+      await service.cancelPosOrder(req.user.id, req.params.id, req.validated),
     );
   } catch (error) {
     next(error);
@@ -216,9 +288,45 @@ async function updateOnlineOrderStatus(req, res, next) {
   }
 }
 
+async function updateOnlineOrderDetails(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Online order details updated successfully",
+      await service.updateOnlineOrderDetails(req.user.id, req.params.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listCustomers(req, res, next) {
   try {
     return ok(res, "Customers retrieved successfully", await service.listCustomers(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function createCustomer(req, res, next) {
+  try {
+    return created(res, "Customer created successfully", await service.createCustomer(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function updateCustomer(req, res, next) {
+  try {
+    return ok(res, "Customer updated successfully", await service.updateCustomer(req.user.id, req.params.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getCustomerCareHistory(req, res, next) {
+  try {
+    return ok(res, "Customer care history retrieved successfully", await service.getCustomerCareHistory(req.user.id, req.params.id));
   } catch (error) {
     next(error);
   }
@@ -268,6 +376,94 @@ async function createProcurementRequest(req, res, next) {
   }
 }
 
+async function listStocktakingDiscrepancies(req, res, next) {
+  try {
+    return ok(res, "Stocktaking discrepancies retrieved successfully", await service.listStocktakingDiscrepancies(req.user.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function reportStocktakingDiscrepancy(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Stocktaking discrepancy reported successfully",
+      await service.reportStocktakingDiscrepancy(req.user.id, req.params.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function reviewStocktakingDiscrepancy(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Stocktaking discrepancy reviewed successfully",
+      await service.reviewStocktakingDiscrepancy(req.user.id, req.params.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getStaffSalesReport(req, res, next) {
+  try {
+    return ok(res, "Staff sales report retrieved successfully", await service.getStaffSalesReport(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getBranchPerformanceReport(req, res, next) {
+  try {
+    return ok(res, "Branch performance report retrieved successfully", await service.getBranchPerformanceReport(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getSlowMovingInventoryReport(req, res, next) {
+  try {
+    return ok(res, "Slow moving inventory report retrieved successfully", await service.getSlowMovingInventoryReport(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getFaultyProductAnalytics(req, res, next) {
+  try {
+    return ok(res, "Faulty product analytics retrieved successfully", await service.getFaultyProductAnalytics(req.user.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function listProcurementApprovalHistory(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Procurement approval history retrieved successfully",
+      await service.listProcurementApprovalHistory(req.user.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function listFaultyProductDecisionHistory(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Faulty product decision history retrieved successfully",
+      await service.listFaultyProductDecisionHistory(req.user.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function updateProcurementRequestStatus(req, res, next) {
   try {
     return ok(
@@ -275,6 +471,25 @@ async function updateProcurementRequestStatus(req, res, next) {
       "Procurement request status updated successfully",
       await service.updateProcurementRequestStatus(req.user.id, req.params.id, req.validated),
     );
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getPosOrderInvoice(req, res, next) {
+  try {
+    return ok(res, "POS order invoice retrieved successfully", await service.getPosOrderInvoice(req.user.id, req.params.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function exportPosOrderInvoice(req, res, next) {
+  try {
+    const exported = await service.exportPosOrderInvoice(req.user.id, req.params.id, req.validated.format);
+    res.setHeader("Content-Type", exported.mimeType);
+    res.setHeader("Content-Disposition", `attachment; filename="${exported.fileName}"`);
+    return res.send(exported.body);
   } catch (error) {
     next(error);
   }
@@ -296,16 +511,27 @@ async function markNotificationRead(req, res, next) {
   }
 }
 
-async function getBdoSummary(req, res, next) {
+async function sendBranchReport(req, res, next) {
   try {
-    return ok(res, "Business development summary retrieved successfully", await service.getBdoSummary(req.user.id));
+    return ok(res, "Branch report sent successfully", await service.sendBranchReport(req.user.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getBodSummary(req, res, next) {
+  try {
+    return ok(res, "BOD summary retrieved successfully", await service.getBodSummary(req.user.id));
   } catch (error) {
     next(error);
   }
 }
 
 export {
+  cancelPosOrder,
   closeShift,
+  assignShiftStaff,
+  createCustomer,
   createCustomerTicket,
   createFaultyProduct,
   createImportReceipt,
@@ -314,28 +540,48 @@ export {
   createStocktaking,
   createTransfer,
   completeWarehousePickRequest,
-  getBdoSummary,
+  escalateFaultyProductToBod,
+  getBranchPerformanceReport,
+  getBodSummary,
+  getCustomerCareHistory,
   getOverview,
+  getFaultyProductAnalytics,
+  listFaultyProductDecisionHistory,
+  getPosOrderInvoice,
+  exportPosOrderInvoice,
+  getSlowMovingInventoryReport,
+  getStaffSalesReport,
   listCustomers,
   listCustomerTickets,
   listBranches,
   listFaultyProducts,
   listImportReceipts,
   listInventory,
+  listLowStockAlerts,
+  listInventoryHistory,
   listNotifications,
   listOnlineOrders,
   listPosOrders,
+  listProcurementApprovalHistory,
   listProcurementRequests,
   listShifts,
+  listStocktakingDiscrepancies,
   listStocktakings,
   listTransfers,
   listWarehouses,
   listWarehousePickRequests,
   openShift,
+  reportStocktakingDiscrepancy,
+  reviewStocktakingDiscrepancy,
+  updateShift,
+  updateCustomer,
   markNotificationRead,
+  sendBranchReport,
+  updateOnlineOrderDetails,
   updateCustomerTicketStatus,
   updateOnlineOrderStatus,
   updateFaultyStatus,
+  updateStocktakingStatus,
   updatePosOrderStatus,
   updateProcurementRequestStatus,
   updateTransferStatus,

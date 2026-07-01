@@ -76,6 +76,14 @@ async function listUsers(req, res, next) {
   }
 }
 
+async function createUser(req, res, next) {
+  try {
+    return created(res, "User created successfully", await service.createUser(req.validated, actorFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function listAuditLogs(req, res, next) {
   try {
     return ok(res, "Audit logs retrieved successfully", await service.listAuditLogs(req.validated));
@@ -108,16 +116,120 @@ async function replaceUserBranches(req, res, next) {
   }
 }
 
+async function updateUserProfile(req, res, next) {
+  try {
+    return ok(
+      res,
+      "User profile updated successfully",
+      await service.updateUserProfile(req.params.id, req.validated, actorFrom(req)),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listBranches(req, res, next) {
+  try {
+    return ok(res, "Branches retrieved successfully", await service.listBranches());
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function createBranch(req, res, next) {
+  try {
+    return created(res, "Branch created successfully", await service.createBranch(req.validated, actorFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateBranch(req, res, next) {
+  try {
+    return ok(res, "Branch updated successfully", await service.updateBranch(req.params.id, req.validated, actorFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listLoginLogs(req, res, next) {
+  try {
+    return ok(res, "Login logs retrieved successfully", await service.listLoginLogs(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listActivityLogs(req, res, next) {
+  try {
+    return ok(res, "Activity logs retrieved successfully", await service.listAuditLogs(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listStaffChangeHistory(req, res, next) {
+  try {
+    return ok(res, "Staff change history retrieved successfully", await service.listStaffChangeHistory(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listErrorLogs(req, res, next) {
+  try {
+    return ok(res, "Error logs retrieved successfully", await service.listErrorLogs(req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listSystemBackups(req, res, next) {
+  try {
+    return ok(res, "System backups retrieved successfully", await service.listSystemBackups());
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function createSystemBackup(req, res, next) {
+  try {
+    return created(res, "System backup created successfully", await service.createSystemBackup(actorFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function restoreSystemBackup(req, res, next) {
+  try {
+    return ok(res, "System backup restored successfully", await service.restoreSystemBackup(req.validated, actorFrom(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export {
+  createBranch,
   createRole,
+  createSystemBackup,
   getRole,
+  listActivityLogs,
   listAuditLogs,
+  listBranches,
+  listErrorLogs,
+  listLoginLogs,
   listPermissionTree,
   listPermissions,
   listRoles,
+  listStaffChangeHistory,
+  listSystemBackups,
   listUsers,
+  createUser,
   replaceUserBranches,
   replaceRolePermissions,
+  restoreSystemBackup,
+  updateBranch,
   updateRole,
+  updateUserProfile,
   updateUserRole,
 };

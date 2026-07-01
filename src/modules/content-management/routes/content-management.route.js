@@ -35,6 +35,7 @@ router.get("/products/:id", can("product.read"), controller.getProduct);
 router.post("/products", can("product.create"), validate(validation.productCreateSchema), controller.createProduct);
 router.patch("/products/:id", can("product.update"), validate(validation.productUpdateSchema), controller.updateProduct);
 router.delete("/products/:id", can("product.delete"), controller.deleteProduct);
+router.patch("/products/:id/restore", can("product.update"), controller.restoreProduct);
 
 router.get("/products/:productId/images", can("product_image.read"), controller.listProductImages);
 router.post(
@@ -52,6 +53,20 @@ router.patch(
 );
 router.delete("/product-images/:imageId", can("product_image.delete"), controller.deleteProductImage);
 router.patch("/product-images/:imageId/set-primary", can("product_image.update"), controller.setPrimaryProductImage);
+router.get("/products/:productId/variants", can("product.read"), controller.listProductVariants);
+router.post(
+  "/products/:productId/variants",
+  can("product.update"),
+  validate(validation.productVariantCreateSchema),
+  controller.createProductVariant,
+);
+router.patch(
+  "/product-variants/:variantId",
+  can("product.update"),
+  validate(validation.productVariantUpdateSchema),
+  controller.updateProductVariant,
+);
+router.delete("/product-variants/:variantId", can("product.update"), controller.deleteProductVariant);
 
 router.get("/banners", can("banner.read"), validate(validation.bannerQuerySchema, "query"), controller.listBanners);
 router.get("/banners/:id", can("banner.read"), controller.getBanner);

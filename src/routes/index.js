@@ -9,7 +9,7 @@ import {
   cartRouter,
   workbenchRouter,
   hrRouter,
-  bdoRouter,
+  bodRouter,
   techRouter,
 } from "@/modules/index.js";
 
@@ -30,7 +30,7 @@ router.use("/cart", cartRouter);
 
 router.use("/workbench", workbenchRouter);
 router.use("/hr", hrRouter);
-router.use("/bdo", bdoRouter);
+router.use("/bod", bodRouter);
 router.use("/tech", techRouter);
 
 

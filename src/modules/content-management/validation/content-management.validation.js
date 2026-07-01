@@ -45,19 +45,39 @@ const paginationQuerySchema = z.object({
 const productQuerySchema = paginationQuerySchema.extend({
   categoryId: numberLike(z.number().int().positive().optional()),
   isFeatured: booleanLike(z.boolean().optional()),
+  includeDeleted: booleanLike(z.boolean().optional()),
   sortBy: z.enum(["createdAt", "updatedAt", "name", "priceOnline", "sortOrder"]).default("createdAt"),
   sortOrder: z.enum(["asc", "desc"]).default("desc"),
 });
+
+function jsonLike(schema) {
+  return z.preprocess((value) => {
+    if (value === "" || value === undefined || value === null) return undefined;
+    if (typeof value !== "string") return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }, schema);
+}
 
 const productCreateSchema = z.object({
   name: z.string().min(1).max(200),
   slug: z.string().min(1).max(220),
   sku: z.string().min(1).max(50).optional(),
+  brand: z.string().max(100).optional().nullable(),
+  badge: z.string().max(80).optional().nullable(),
   shortDescription: z.string().max(500).optional().nullable(),
   description: z.string().optional().nullable(),
+  features: jsonLike(z.union([z.array(z.any()), z.record(z.string(), z.any())]).optional()),
+  specifications: jsonLike(z.union([z.array(z.any()), z.record(z.string(), z.any())]).optional()),
   priceOnline: numberLike(z.number().nonnegative()),
   pricePos: numberLike(z.number().nonnegative().optional()),
   categoryId: numberLike(z.number().int().positive()),
+  warrantyMonths: numberLike(z.number().int().nonnegative().optional()),
+  metaTitle: z.string().max(200).optional().nullable(),
+  metaDescription: z.string().max(300).optional().nullable(),
   displayStatus: displayStatusSchema.default("ACTIVE"),
   isFeatured: booleanLike(z.boolean().default(false)),
   sortOrder: numberLike(z.number().int().nonnegative().default(0)),
@@ -97,6 +117,20 @@ const imageUpdateSchema = z.object({
   sortOrder: numberLike(z.number().int().nonnegative().optional()),
   isPrimary: booleanLike(z.boolean().optional()),
 }).strict();
+
+const productVariantCreateSchema = z.object({
+  name: z.string().max(120).optional().nullable(),
+  sku: z.string().max(80).optional().nullable(),
+  colorName: z.string().max(80).optional().nullable(),
+  colorHex: z.string().max(20).optional().nullable(),
+  thumbnail: z.string().max(500).optional().nullable(),
+  priceOnline: numberLike(z.number().nonnegative().optional()),
+  pricePos: numberLike(z.number().nonnegative().optional()),
+  sortOrder: numberLike(z.number().int().nonnegative().default(0)),
+  status: z.enum(["ACTIVE", "INACTIVE"]).default("ACTIVE"),
+});
+
+const productVariantUpdateSchema = productVariantCreateSchema.partial().strict();
 
 const bannerQuerySchema = paginationQuerySchema.extend({
   pageKey: z.string().optional(),
@@ -168,6 +202,8 @@ export {
   categoryUpdateSchema,
   imageCreateSchema,
   imageUpdateSchema,
+  productVariantCreateSchema,
+  productVariantUpdateSchema,
   bannerQuerySchema,
   bannerCreateSchema,
   bannerUpdateSchema,
