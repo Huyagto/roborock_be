@@ -105,7 +105,7 @@ async function archiveCategory(id) {
   });
 }
 
-function productWhere({ search, categoryId, status, isFeatured, includeInactive = true, includeDeleted = false } = {}) {
+function productWhere({ search, categoryId, categorySlug, status, isFeatured, includeInactive = true, includeDeleted = false } = {}) {
   const where = includeDeleted ? {} : { deletedAt: null };
 
   if (!includeInactive) {
@@ -116,6 +116,7 @@ function productWhere({ search, categoryId, status, isFeatured, includeInactive 
   }
 
   if (categoryId) where.categoryId = Number(categoryId);
+  if (categorySlug) where.category = { slug: categorySlug };
   if (isFeatured !== undefined) where.isFeatured = Boolean(isFeatured);
   if (search) {
     where.OR = [

@@ -20,6 +20,7 @@ const productQuerySchema = z.object({
   limit: numberLike(z.number().int().positive().max(100).default(12)),
   search: z.string().optional(),
   categoryId: numberLike(z.number().int().positive().optional()),
+  categorySlug: z.string().optional(),
   isFeatured: booleanLike(z.boolean().optional()),
   sortBy: z.enum(["createdAt", "updatedAt", "name", "priceOnline", "sortOrder"]).default("sortOrder"),
   sortOrder: z.enum(["asc", "desc"]).default("asc"),
@@ -47,13 +48,14 @@ const pageSectionQuerySchema = z.object({
 });
 
 const onlineOrderCreateSchema = z.object({
-  branchId: z.coerce.number().int().positive(),
   paymentMethod: z.literal("COD"),
   shipping: z.object({
     name: z.string().trim().min(2).max(100),
     phone: z.string().trim().min(8).max(20),
     email: z.string().trim().email().max(100).optional().or(z.literal("")),
     address: z.string().trim().min(5).max(500),
+    latitude: numberLike(z.number().min(-90).max(90).optional()),
+    longitude: numberLike(z.number().min(-180).max(180).optional()),
   }),
   note: z.string().trim().max(500).optional(),
   items: z.array(

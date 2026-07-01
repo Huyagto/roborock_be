@@ -33,10 +33,187 @@ function parseCartItems(value) {
   }
 }
 
-async function getBranchStockSummary(branchId, items) {
+function normalizeText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+}
+
+function toCoordinate(value) {
+  if (value === "" || value === undefined || value === null) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function toRadians(value) {
+  return (value * Math.PI) / 180;
+}
+
+function haversineDistanceKm(from, to) {
+  const earthRadiusKm = 6371;
+  const latDelta = toRadians(to.latitude - from.latitude);
+  const lngDelta = toRadians(to.longitude - from.longitude);
+  const lat1 = toRadians(from.latitude);
+  const lat2 = toRadians(to.latitude);
+
+  const haversine =
+    Math.sin(latDelta / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(lngDelta / 2) ** 2;
+
+  return 2 * earthRadiusKm * Math.asin(Math.sqrt(haversine));
+}
+
+function formatDistance(distanceKm) {
+  if (!Number.isFinite(distanceKm)) return null;
+  if (distanceKm < 1) return `${Math.max(100, Math.round(distanceKm * 1000 / 100) * 100)} m`;
+  return `${distanceKm.toFixed(distanceKm >= 10 ? 0 : 1)} km`;
+}
+
+function getLocationMatchScore(branch, normalizedAddress) {
+  if (!normalizedAddress) return 3;
+
+  const branchDistrict = normalizeText(branch.district);
+  const branchCity = normalizeText(branch.city);
+  const address = normalizeText(normalizedAddress);
+
+  const districtMatched = branchDistrict ? address.includes(branchDistrict) : false;
+  const cityMatched = branchCity ? address.includes(branchCity) : false;
+
+  if (districtMatched && cityMatched) return 0;
+  if (districtMatched) return 1;
+  if (cityMatched) return 2;
+  return 3;
+}
+
+function sortBranchesForCustomer(branches, { address = "", latitude = null, longitude = null, requireInStock = false } = {}) {
+  const normalizedAddress = normalizeText(address);
+  const customerCoordinates =
+    Number.isFinite(latitude) && Number.isFinite(longitude)
+      ? { latitude: Number(latitude), longitude: Number(longitude) }
+      : null;
+
+  const scoredBranches = branches
+    .filter((branch) => !requireInStock || branch.stockStatus === "IN_STOCK")
+    .map((branch) => {
+      const hasCoordinates = customerCoordinates && branch.latitude != null && branch.longitude != null;
+      const distanceKm = hasCoordinates
+        ? haversineDistanceKm(customerCoordinates, {
+          latitude: Number(branch.latitude),
+          longitude: Number(branch.longitude),
+        })
+        : null;
+      const locationMatchScore = getLocationMatchScore(branch, normalizedAddress);
+      const stockRank = branch.stockStatus === "IN_STOCK" ? 0 : branch.stockStatus === "LOW_STOCK" ? 1 : 2;
+
+      return {
+        ...branch,
+        distanceKm,
+        distance: formatDistance(distanceKm),
+        locationMatchScore,
+        stockRank,
+      };
+    });
+
+  return scoredBranches.sort((left, right) => {
+    if (left.stockRank !== right.stockRank) return left.stockRank - right.stockRank;
+
+    const leftHasDistance = Number.isFinite(left.distanceKm);
+    const rightHasDistance = Number.isFinite(right.distanceKm);
+    if (leftHasDistance && rightHasDistance && left.distanceKm !== right.distanceKm) {
+      return left.distanceKm - right.distanceKm;
+    }
+    if (leftHasDistance !== rightHasDistance) {
+      return leftHasDistance ? -1 : 1;
+    }
+
+    if (left.locationMatchScore !== right.locationMatchScore) {
+      return left.locationMatchScore - right.locationMatchScore;
+    }
+
+    if (Number(left.sortOrder || 0) !== Number(right.sortOrder || 0)) {
+      return Number(left.sortOrder || 0) - Number(right.sortOrder || 0);
+    }
+
+    return String(left.name || "").localeCompare(String(right.name || ""));
+  });
+}
+
+async function loadActiveBranchesWithStock(items, db = prisma) {
+  const branches = await db.branch.findMany({
+    where: { status: "ACTIVE" },
+    select: {
+      id: true,
+      name: true,
+      address: true,
+      city: true,
+      district: true,
+      phone: true,
+      email: true,
+      openingHours: true,
+      mapEmbedUrl: true,
+      latitude: true,
+      longitude: true,
+      storeType: true,
+      status: true,
+      sortOrder: true,
+      images: {
+        select: {
+          imageUrl: true,
+          alt: true,
+          sortOrder: true,
+        },
+        orderBy: { sortOrder: "asc" },
+      },
+    },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+  });
+
+  return Promise.all(
+    branches.map(async (branch) => {
+      const primaryImage = branch.images[0] || null;
+
+      return {
+        ...branch,
+        imageUrl: primaryImage?.imageUrl || null,
+        heroImageUrl: primaryImage?.imageUrl || null,
+        thumbnailUrl: primaryImage?.imageUrl || null,
+        imageAlt: primaryImage?.alt || branch.name,
+        latitude: branch.latitude == null ? null : Number(branch.latitude),
+        longitude: branch.longitude == null ? null : Number(branch.longitude),
+        ...(await getBranchStockSummary(branch.id, items, db)),
+      };
+    }),
+  );
+}
+
+async function resolveNearestBranchForOrder({ items, shipping, db = prisma }) {
+  const branches = await loadActiveBranchesWithStock(items, db);
+  const sortedInStockBranches = sortBranchesForCustomer(branches, {
+    address: shipping?.address,
+    latitude: toCoordinate(shipping?.latitude),
+    longitude: toCoordinate(shipping?.longitude),
+    requireInStock: true,
+  });
+
+  if (!sortedInStockBranches.length) {
+    throw {
+      status: 400,
+      code: "INSUFFICIENT_INVENTORY",
+      message: "Hiện chưa có chi nhánh nào đủ hàng để xử lý đơn này",
+    };
+  }
+
+  return sortedInStockBranches[0];
+}
+
+async function getBranchStockSummary(branchId, items, db = prisma) {
   if (!items.length) return null;
 
-  const stockRows = await prisma.inventory.groupBy({
+  const stockRows = await db.inventory.groupBy({
     by: ["productId"],
     where: {
       warehouse: { branchId: Number(branchId) },
@@ -91,50 +268,16 @@ async function listCategories(query) {
 
 async function listBranches(query = {}) {
   const cartItems = parseCartItems(query.items);
-  const branches = await prisma.branch.findMany({
-    where: { status: "ACTIVE" },
-    select: {
-      id: true,
-      name: true,
-      address: true,
-      city: true,
-      district: true,
-      phone: true,
-      email: true,
-      openingHours: true,
-      mapEmbedUrl: true,
-      latitude: true,
-      longitude: true,
-      storeType: true,
-      status: true,
-      images: {
-        select: {
-          imageUrl: true,
-          alt: true,
-          sortOrder: true,
-        },
-        orderBy: { sortOrder: "asc" },
-      },
-    },
-    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-  });
+  const branches = await loadActiveBranchesWithStock(cartItems);
 
-  return Promise.all(
-    branches.map(async (branch) => {
-      const primaryImage = branch.images[0] || null;
-
-      return {
-        ...branch,
-        imageUrl: primaryImage?.imageUrl || null,
-        heroImageUrl: primaryImage?.imageUrl || null,
-        thumbnailUrl: primaryImage?.imageUrl || null,
-        imageAlt: primaryImage?.alt || branch.name,
-        latitude: branch.latitude == null ? null : Number(branch.latitude),
-        longitude: branch.longitude == null ? null : Number(branch.longitude),
-        ...(await getBranchStockSummary(branch.id, cartItems)),
-      };
-    }),
-  );
+  return sortBranchesForCustomer(branches, {
+    address: query.address,
+    latitude: toCoordinate(query.latitude),
+    longitude: toCoordinate(query.longitude),
+  }).map((branch, index) => ({
+    ...branch,
+    isRecommended: index === 0,
+  }));
 }
 
 async function assertBranchCanFulfillOrder(tx, branchId, items) {
@@ -196,15 +339,6 @@ async function notifyServiceStaffForOnlineOrder(tx, order) {
 }
 
 async function createOnlineOrder(customerId, payload) {
-  const branch = await prisma.branch.findFirst({
-    where: { id: Number(payload.branchId), status: "ACTIVE" },
-    select: { id: true },
-  });
-
-  if (!branch) {
-    throw { status: 404, code: "BRANCH_NOT_FOUND", message: "Branch not found" };
-  }
-
   return prisma.$transaction(async (tx) => {
     const products = await tx.product.findMany({
       where: {
@@ -230,7 +364,13 @@ async function createOnlineOrder(customerId, payload) {
       };
     });
 
-    await assertBranchCanFulfillOrder(tx, payload.branchId, orderItems);
+    const selectedBranch = await resolveNearestBranchForOrder({
+      items: orderItems,
+      shipping: payload.shipping,
+      db: tx,
+    });
+
+    await assertBranchCanFulfillOrder(tx, selectedBranch.id, orderItems);
 
     const totalAmount = orderItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
     const shippingAddress = [
@@ -243,7 +383,7 @@ async function createOnlineOrder(customerId, payload) {
     const order = await tx.order.create({
       data: {
         customerId: Number(customerId),
-        branchId: Number(payload.branchId),
+        branchId: Number(selectedBranch.id),
         shippingAddress,
         paymentMethod: "COD",
         status: "PENDING_CONFIRMATION",

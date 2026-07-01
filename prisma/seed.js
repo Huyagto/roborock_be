@@ -658,6 +658,7 @@ async function main() {
     skipDuplicates: true,
     data: [
       { name: "Robot Hút Bụi", slug: "robot-hut-bui" },
+      { name: "Máy Hút Bụi", slug: "may-hut-bui" },
       { name: "Phụ Kiện", slug: "phu-kien" },
       { name: "Dung Dịch", slug: "dung-dich" },
     ],
@@ -666,6 +667,28 @@ async function main() {
   const categories = await prisma.category.findMany();
   const categoryMap = {};
   categories.forEach((c) => (categoryMap[c.slug] = c.id));
+
+  await prisma.category.updateMany({
+    where: { slug: "robot-hut-bui" },
+    data: {
+      imageUrl:
+        "https://cdn.shopify.com/s/files/1/0668/1703/2388/files/robot-hut-bui-roborock-sach-sau-tien-loi-1_2048x2048.jpg?v=1759494913",
+      heroImageUrl:
+        "https://cdn.shopify.com/s/files/1/0668/1703/2388/files/robot-hut-bui-roborock-sach-sau-tien-loi-1_2048x2048.jpg?v=1759494913",
+      heroAlt: "Robot hút bụi Roborock trong không gian gia đình",
+    },
+  });
+
+  await prisma.category.updateMany({
+    where: { slug: "may-hut-bui" },
+    data: {
+      imageUrl:
+        "https://cdn.shopify.com/s/files/1/0668/1703/2388/files/top-may-hut-bui-da-nang-sach-bong-moi-ngoc-ngach-1_2048x2048.jpg?v=1759497113",
+      heroImageUrl:
+        "https://cdn.shopify.com/s/files/1/0668/1703/2388/files/top-may-hut-bui-da-nang-sach-bong-moi-ngoc-ngach-1_2048x2048.jpg?v=1759497113",
+      heroAlt: "Máy hút bụi lau nhà Roborock trong không gian sống hiện đại",
+    },
+  });
 
   // ── Products ───────────────────────────────────────────
   const slugSkuMap = {};
@@ -684,16 +707,20 @@ async function main() {
       continue;
     }
 
+    const categorySlug = getCategorySlug(product.tags);
+    const categoryId =
+      categoryMap[categorySlug] || categoryMap["robot-hut-bui"];
     const existingProduct = await prisma.product.findUnique({
       where: { slug: product.slug },
     });
     if (existingProduct) {
+      await prisma.product.update({
+        where: { id: existingProduct.id },
+        data: { categoryId },
+      });
       continue;
     }
 
-    const categorySlug = getCategorySlug(product.tags);
-    const categoryId =
-      categoryMap[categorySlug] || categoryMap["robot-hut-bui"];
     const sku = slugSkuMap[product.slug];
 
     const images = Array.isArray(product.images)
