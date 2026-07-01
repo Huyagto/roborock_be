@@ -11,6 +11,7 @@ import {
   hrRouter,
   bodRouter,
   techRouter,
+  profilesRouter
 } from "@/modules/index.js";
 
 const router = Router();
@@ -32,6 +33,6 @@ router.use("/workbench", workbenchRouter);
 router.use("/hr", hrRouter);
 router.use("/bod", bodRouter);
 router.use("/tech", techRouter);
-
+router.use("/profiles", profilesRouter);
 
 export default router;
