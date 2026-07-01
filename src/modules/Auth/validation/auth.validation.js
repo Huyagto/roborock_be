@@ -29,6 +29,16 @@ const changePasswordSchema = z.object({
 const googleLoginSchema = z.object({
   token: z.string().min(1),
 });
+
+const forgotPasswordSchema = z.object({
+  email: z.string().email(),
+});
+
+const resetPasswordSchema = z.object({
+  email: z.string().email(),
+  code: z.string().regex(/^\d{6}$/, "Mã xác nhận phải gồm đúng 6 chữ số"),
+  newPassword: z.string().min(6),
+});
 export {
   registerSchema,
   loginSchema,
@@ -36,4 +46,6 @@ export {
   logoutSchema,
   changePasswordSchema,
   googleLoginSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
 };

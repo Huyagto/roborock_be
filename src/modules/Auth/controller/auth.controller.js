@@ -210,6 +210,24 @@ async function googleLogin(req, res, next) {
   }
 }
 
+async function forgotPassword(req, res, next) {
+  try {
+    await service.forgotPassword(req.validated);
+    return success(res, 200, "Nếu email tồn tại, mã xác nhận đã được gửi.");
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function resetPassword(req, res, next) {
+  try {
+    await service.resetPassword(req.validated);
+    return success(res, 200, "Đặt lại mật khẩu thành công.");
+  } catch (err) {
+    next(err);
+  }
+}
+
 export {
   register,
   login,
@@ -224,4 +242,6 @@ export {
   events,
   changePassword,
   googleLogin,
+  forgotPassword,
+  resetPassword,
 };

@@ -105,6 +105,7 @@ model User {
   notifications         Notification[]
   oauthAccounts         OAuthAccount[]
   refreshTokens         RefreshToken[]
+  passwordResetCodes    PasswordResetCode[]
   orderStatusChanges    OrderStatusHistory[]
   assignedOrders        Order[]                @relation("OrderAssignedStaff")
   orders                Order[]                @relation("OrderCustomer")
@@ -1319,4 +1320,17 @@ model Part {
   createdAt   DateTime @default(now()) @map("created_at")
 
   @@map("parts")
+}
+
+model PasswordResetCode {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  codeHash  String    @map("code_hash") @db.VarChar(255)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt], map: "idx_password_reset_codes_user_expires")
+  @@map("password_reset_codes")
 }

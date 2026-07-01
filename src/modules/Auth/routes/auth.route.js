@@ -31,4 +31,6 @@ router.patch(
   controller.changePassword
 );
 router.post("/google", validate(validation.googleLoginSchema), controller.googleLogin);
+router.post('/forgot-password', validate(validation.forgotPasswordSchema), controller.forgotPassword);
+router.post('/reset-password', validate(validation.resetPasswordSchema), controller.resetPassword);
 export default router;

@@ -10,6 +10,7 @@ import {
   
 } from "@/config/jwt.js";
 import env from "@/config/env.js";
+import { sendPasswordResetCode } from "@/shared/services/mail.service.js";
 import {
   ADMIN_PORTAL_ROLE_VALUES,
   ROLES,
@@ -21,6 +22,8 @@ const ROLE_GROUPS = {
   staff: STAFF_PORTAL_ROLE_VALUES,
   admin: ADMIN_PORTAL_ROLE_VALUES,
 };
+const RESET_CODE_TTL_MS = 10 * 60 * 1000;
+const INVALID_RESET_CODE_MESSAGE = "Mã xác nhận không hợp lệ hoặc đã hết hạn.";
 
 function userDto(user) {
   const rolePermissions = user.role?.permissions?.map((item) => item.permission.key) || [];
@@ -241,6 +244,57 @@ async function changePassword(userId, { oldPassword, newPassword }) {
 
   return true;
 }
+
+async function forgotPassword({ email }) {
+  const user = await repo.findUserByEmail(email);
+  if (!user || user.deletedAt) return true;
+  if (!user.password) {
+    throw { status: 400, message: "Tài khoản này đang sử dụng đăng nhập Google." };
+  }
+
+  const code = crypto.randomInt(0, 1000000).toString().padStart(6, "0");
+  const codeHash = await bcrypt.hash(code, Number(env.BCRYPT_SALT_ROUNDS));
+  const now = new Date();
+
+  await repo.runTransaction(async (transaction) => {
+    await repo.invalidatePasswordResetCodes(user.id, now, transaction);
+    await repo.createPasswordResetCode({
+      userId: user.id,
+      codeHash,
+      expiresAt: new Date(now.getTime() + RESET_CODE_TTL_MS),
+    }, transaction);
+  });
+
+  try {
+    await sendPasswordResetCode(user.email, code);
+  } catch (error) {
+    console.error("Failed to send password reset email", error);
+  }
+  return true;
+}
+
+async function resetPassword({ email, code, newPassword }) {
+  const user = await repo.findUserByEmail(email);
+  if (!user || user.deletedAt || !user.password) {
+    throw { status: 400, message: INVALID_RESET_CODE_MESSAGE };
+  }
+
+  const resetCode = await repo.findLatestValidPasswordResetCode(user.id);
+  if (!resetCode || !(await bcrypt.compare(code, resetCode.codeHash))) {
+    throw { status: 400, message: INVALID_RESET_CODE_MESSAGE };
+  }
+
+  const password = await bcrypt.hash(newPassword, Number(env.BCRYPT_SALT_ROUNDS));
+  const usedAt = new Date();
+  await repo.runTransaction(async (transaction) => {
+    const consumed = await repo.consumePasswordResetCode(resetCode.id, usedAt, transaction);
+    if (consumed.count !== 1) throw { status: 400, message: INVALID_RESET_CODE_MESSAGE };
+    await repo.updateUser(user.id, { password }, transaction);
+    await repo.revokeAllRefreshTokens(user.id, transaction);
+  });
+
+  return true;
+}
 async function loginWithGoogle({ token }, meta = {}) {
   console.log(process.env.GOOGLE_CLIENT_ID);
   const ticket = await googleClient.verifyIdToken({
@@ -306,4 +360,6 @@ export {
   logoutAll,
   getCurrentUser,
   changePassword,
+  forgotPassword,
+  resetPassword,
 };

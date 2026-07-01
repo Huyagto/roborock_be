@@ -37,8 +37,8 @@ async function createProfile(data, client = prisma) {
   return client.profile.create({ data });
 }
 
-async function updateUser(id, data) {
-  return prisma.user.update({ where: { id }, data });
+async function updateUser(id, data, client = prisma) {
+  return client.user.update({ where: { id }, data });
 }
 
 async function createRefreshToken(data) {
@@ -68,13 +68,42 @@ async function revokeRefreshToken(tokenHash) {
   });
 }
 
-async function revokeAllRefreshTokens(userId) {
-  return prisma.refreshToken.updateMany({
+async function revokeAllRefreshTokens(userId, client = prisma) {
+  return client.refreshToken.updateMany({
     where: {
       userId: Number(userId),
       revokedAt: null,
     },
     data: { revokedAt: new Date() },
+  });
+}
+
+async function invalidatePasswordResetCodes(userId, usedAt, client = prisma) {
+  return client.passwordResetCode.updateMany({
+    where: { userId: Number(userId), usedAt: null },
+    data: { usedAt },
+  });
+}
+
+async function createPasswordResetCode(data, client = prisma) {
+  return client.passwordResetCode.create({ data });
+}
+
+async function findLatestValidPasswordResetCode(userId, now = new Date()) {
+  return prisma.passwordResetCode.findFirst({
+    where: {
+      userId: Number(userId),
+      usedAt: null,
+      expiresAt: { gt: now },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+async function consumePasswordResetCode(id, usedAt, client = prisma) {
+  return client.passwordResetCode.updateMany({
+    where: { id: Number(id), usedAt: null, expiresAt: { gt: usedAt } },
+    data: { usedAt },
   });
 }
 
@@ -90,4 +119,8 @@ export {
   findActiveRefreshToken,
   revokeRefreshToken,
   revokeAllRefreshTokens,
+  invalidatePasswordResetCodes,
+  createPasswordResetCode,
+  findLatestValidPasswordResetCode,
+  consumePasswordResetCode,
 };
