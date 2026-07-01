@@ -2,7 +2,8 @@ import { z } from "zod";
 
 const registerSchema = z.object({
   fullName: z.string().min(1),
-  email:    z.string().email(),
+  email: z.string().email(),
+  phone: z.string().regex(/^0\d{9}$/, "Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0"),
   password: z.string().min(6),
 });
 
@@ -25,11 +26,14 @@ const changePasswordSchema = z.object({
   oldPassword: z.string().min(1),
   newPassword: z.string().min(6),
 });
-
+const googleLoginSchema = z.object({
+  token: z.string().min(1),
+});
 export {
   registerSchema,
   loginSchema,
   refreshSchema,
   logoutSchema,
   changePasswordSchema,
+  googleLoginSchema,
 };

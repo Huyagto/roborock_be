@@ -1,10 +1,13 @@
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import * as repo from "@/modules/Auth/repository/auth.repository.js";
+import { OAuth2Client } from "google-auth-library";
+const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
 import {
   signAccessToken,
   signRefreshToken,
   verifyRefreshToken,
+  
 } from "@/config/jwt.js";
 import env from "@/config/env.js";
 import {
@@ -68,7 +71,7 @@ async function issueTokens(user, meta = {}) {
   return tokens;
 }
 
-async function register({ fullName, email, password }) {
+async function register({ fullName, email, password, phone }) {
   const existingUser = await repo.findUserByEmail(email);
   if (existingUser) {
     throw { status: 409, message: "Email already registered" };
@@ -80,11 +83,22 @@ async function register({ fullName, email, password }) {
   }
 
   const hashed = await bcrypt.hash(password, Number(env.BCRYPT_SALT_ROUNDS));
-  const user = await repo.createUser({
-    fullName,
-    email,
-    password: hashed,
-    roleId: customerRole.id,
+  const user = await repo.runTransaction(async (transaction) => {
+    const createdUser = await repo.createUser({
+      fullName,
+      email,
+      password: hashed,
+      roleId: customerRole.id,
+    }, transaction);
+
+    await repo.createProfile({
+      userId: createdUser.id,
+      phone,
+      address: "",
+      isDefault: true,
+    }, transaction);
+
+    return createdUser;
   });
 
   return {
@@ -227,11 +241,66 @@ async function changePassword(userId, { oldPassword, newPassword }) {
 
   return true;
 }
+async function loginWithGoogle({ token }, meta = {}) {
+  console.log(process.env.GOOGLE_CLIENT_ID);
+  const ticket = await googleClient.verifyIdToken({
+    idToken: token,
+    audience: env.GOOGLE_CLIENT_ID,
+  });
+
+  const payload = ticket.getPayload();
+
+  if (!payload?.email || !payload.email_verified) {
+    throw { status: 401, message: "Google account is not verified" };
+  }
+
+  const customerRole = await repo.findRoleByName("CUSTOMER");
+  if (!customerRole) {
+    throw { status: 500, message: "Default role CUSTOMER not found" };
+  }
+
+  let user = await repo.findUserByEmail(payload.email);
+
+  if (!user) {
+    user = await repo.runTransaction(async (transaction) => {
+      const createdUser = await repo.createUser(
+        {
+          fullName: payload.name || payload.email,
+          email: payload.email,
+          password: null,
+          roleId: customerRole.id,
+        },
+        transaction
+      );
+
+      await repo.createProfile(
+        {
+          userId: createdUser.id,
+          phone: "",
+          address: "",
+          isDefault: true,
+        },
+        transaction
+      );
+
+      return repo.findUserById(createdUser.id);
+    });
+  }
+
+  const { accessToken, refreshToken } = await issueTokens(user, meta);
+
+  return {
+    accessToken,
+    refreshToken,
+    user: userDto(user),
+  };
+}
 
 export {
   register,
   login,
   loginAs,
+  loginWithGoogle,
   refreshAuthTokens,
   logout,
   logoutAll,

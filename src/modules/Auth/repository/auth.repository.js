@@ -25,8 +25,16 @@ async function findRoleByName(name) {
   return prisma.role.findUnique({ where: { name } });
 }
 
-async function createUser(data) {
-  return prisma.user.create({ data });
+async function runTransaction(callback) {
+  return prisma.$transaction(callback);
+}
+
+async function createUser(data, client = prisma) {
+  return client.user.create({ data });
+}
+
+async function createProfile(data, client = prisma) {
+  return client.profile.create({ data });
 }
 
 async function updateUser(id, data) {
@@ -74,7 +82,9 @@ export {
   findUserByEmail,
   findUserById,
   findRoleByName,
+  runTransaction,
   createUser,
+  createProfile,
   updateUser,
   createRefreshToken,
   findActiveRefreshToken,

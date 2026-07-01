@@ -199,6 +199,16 @@ async function changePassword(req, res, next) {
     next(err);
   }
 }
+async function googleLogin(req, res, next) {
+  try {
+   
+    const result = await service.loginWithGoogle(req.validated, requestMeta(req));
+    setRefreshCookie(res, result.refreshToken);
+    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
+  } catch (err) {
+    next(err);
+  }
+}
 
 export {
   register,
@@ -213,4 +223,5 @@ export {
   permissions,
   events,
   changePassword,
+  googleLogin,
 };

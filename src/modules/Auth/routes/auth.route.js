@@ -30,5 +30,5 @@ router.patch(
   validate(validation.changePasswordSchema),
   controller.changePassword
 );
-
+router.post("/google", validate(validation.googleLoginSchema), controller.googleLogin);
 export default router;
