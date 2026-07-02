@@ -27,6 +27,13 @@ const env = {
   SMTP_USER: process.env.SMTP_USER,
   SMTP_PASS: process.env.SMTP_PASS,
   MAIL_FROM: process.env.MAIL_FROM,
+
+  ZALOPAY_APP_ID: process.env.ZALOPAY_APP_ID,
+  ZALOPAY_KEY1: process.env.ZALOPAY_KEY1,
+  ZALOPAY_KEY2: process.env.ZALOPAY_KEY2,
+  ZALOPAY_ENDPOINT: process.env.ZALOPAY_ENDPOINT,
+  ZALOPAY_CALLBACK_URL: process.env.ZALOPAY_CALLBACK_URL,
+  ZALOPAY_REDIRECT_URL: process.env.ZALOPAY_REDIRECT_URL,
 };
 
 export default env;
