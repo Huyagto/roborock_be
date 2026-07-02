@@ -34,6 +34,12 @@ const env = {
   ZALOPAY_ENDPOINT: process.env.ZALOPAY_ENDPOINT,
   ZALOPAY_CALLBACK_URL: process.env.ZALOPAY_CALLBACK_URL,
   ZALOPAY_REDIRECT_URL: process.env.ZALOPAY_REDIRECT_URL,
+
+  VNPAY_TMN_CODE: process.env.VNPAY_TMN_CODE,
+  VNPAY_HASH_SECRET: process.env.VNPAY_HASH_SECRET,
+  VNPAY_URL: process.env.VNPAY_URL,
+  VNPAY_RETURN_URL: process.env.VNPAY_RETURN_URL,
+  VNPAY_IPN_URL: process.env.VNPAY_IPN_URL,
 };
 
 export default env;

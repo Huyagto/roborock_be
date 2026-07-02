@@ -7,5 +7,8 @@ const router = express.Router();
 
 router.post("/zalopay/create", validate(validation.zalopayCreateSchema), controller.createZaloPayOrder);
 router.post("/zalopay/callback", controller.handleZaloPayCallback);
+router.post("/vnpay/create", validate(validation.vnpayCreateSchema), controller.createVnpayPayment);
+router.get("/vnpay/ipn", controller.handleVnpayIpn);
+router.get("/vnpay/return", controller.handleVnpayReturn);
 
 export default router;

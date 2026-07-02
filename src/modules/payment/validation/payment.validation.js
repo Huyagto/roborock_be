@@ -6,4 +6,6 @@ const zalopayCreateSchema = z.object({
   description: z.string().trim().min(1).max(255).optional(),
 });
 
-export { zalopayCreateSchema };
+const vnpayCreateSchema = zalopayCreateSchema;
+
+export { vnpayCreateSchema, zalopayCreateSchema };
