@@ -592,6 +592,10 @@ async function main() {
       {
         name: "Chi Nhánh Quận 1",
         address: "123 Nguyễn Huệ, Q1, HCM",
+        city: "Hồ Chí Minh",
+        district: "Quận 1",
+        latitude: 10.773615,
+        longitude: 106.703051,
         phone: "0901234567",
         email: "q1@roborock.com",
         managerId: userMap["supervisor.q1@roborock.com"],
@@ -600,6 +604,10 @@ async function main() {
       {
         name: "Chi Nhánh Quận 7",
         address: "456 Nguyễn Thị Thập, Q7, HCM",
+        city: "Hồ Chí Minh",
+        district: "Quận 7",
+        latitude: 10.738021,
+        longitude: 106.713173,
         phone: "0907654321",
         email: "q7@roborock.com",
         managerId: userMap["supervisor.q7@roborock.com"],
@@ -607,6 +615,18 @@ async function main() {
       },
     ],
   });
+
+  // createMany(skipDuplicates) does not refresh existing demo rows.
+  await Promise.all([
+    prisma.branch.updateMany({
+      where: { email: "q1@roborock.com" },
+      data: { city: "Hồ Chí Minh", district: "Quận 1", latitude: 10.773615, longitude: 106.703051 },
+    }),
+    prisma.branch.updateMany({
+      where: { email: "q7@roborock.com" },
+      data: { city: "Hồ Chí Minh", district: "Quận 7", latitude: 10.738021, longitude: 106.713173 },
+    }),
+  ]);
 
   const branches = await prisma.branch.findMany();
   const branchMap = {};

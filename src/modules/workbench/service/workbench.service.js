@@ -3,6 +3,7 @@ import { recordAudit } from "@/shared/audit/audit.service.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import bcrypt from "bcryptjs";
 import env from "@/config/env.js";
+import { createShippingOrder } from "@/shared/services/shipping.service.js";
 
 function toNumber(value) {
   return value == null ? 0 : Number(value);
@@ -752,6 +753,7 @@ async function completeWarehousePickRequest(userId, type, id) {
       type: "online",
       ...updated,
       totalAmount: toNumber(updated.totalAmount),
+      shippingFee: toNumber(updated.shippingFee),
       items: updated.items.map((row) => ({ ...row, price: toNumber(row.price) })),
       payments: updated.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
     };
@@ -767,6 +769,7 @@ async function listOnlineOrders(userId, query = {}) {
   return items.map((item) => ({
     ...item,
     totalAmount: toNumber(item.totalAmount),
+    shippingFee: toNumber(item.shippingFee),
     items: item.items.map((row) => ({ ...row, price: toNumber(row.price) })),
     payments: item.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
   }));
@@ -808,6 +811,7 @@ async function updateOnlineOrderDetails(userId, id, payload) {
   return {
     ...updated,
     totalAmount: toNumber(updated.totalAmount),
+    shippingFee: toNumber(updated.shippingFee),
     items: updated.items.map((row) => ({ ...row, price: toNumber(row.price) })),
     payments: updated.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
   };
@@ -838,7 +842,10 @@ async function updateOnlineOrderStatus(userId, id, payload) {
     SHIPPING: ["DELIVERED", "CANCELLED"],
   });
 
-  const updated = await repo.updateOnlineOrderStatus(id, { status: payload.status, actorId: userId });
+  const shipping = payload.status === "SHIPPING"
+    ? await createShippingOrder({ order: existed })
+    : undefined;
+  const updated = await repo.updateOnlineOrderStatus(id, { status: payload.status, actorId: userId, shipping });
   await recordAudit({
     userId,
     module: "workbench",
@@ -851,6 +858,7 @@ async function updateOnlineOrderStatus(userId, id, payload) {
   return {
     ...updated,
     totalAmount: toNumber(updated.totalAmount),
+    shippingFee: toNumber(updated.shippingFee),
     items: updated.items.map((row) => ({ ...row, price: toNumber(row.price) })),
     payments: updated.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
   };

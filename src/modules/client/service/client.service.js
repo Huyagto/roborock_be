@@ -1,6 +1,7 @@
 import * as repo from "@/modules/content-management/repository/content-management.repository.js";
 import prisma from "@/config/prisma.js";
 import { ROLES } from "@/shared/constants/roles.js";
+import { estimateShippingFee } from "@/shared/services/shipping.service.js";
 
 function pagination(page, limit, total) {
   return {
@@ -41,6 +42,49 @@ function normalizeText(value) {
     .replace(/Đ/g, "D")
     .toLowerCase()
     .trim();
+}
+
+function getDistrictNumber(value) {
+  const match = normalizeText(value).match(/(?:quan|q|district)\s*\.?\s*(\d{1,2})(?:\D|$)/);
+  return match ? Number(match[1]) : null;
+}
+
+const HCMC_DISTRICT_CENTERS = new Map([
+  [1, { latitude: 10.7756, longitude: 106.7009 }],
+  [2, { latitude: 10.7873, longitude: 106.7498 }],
+  [3, { latitude: 10.7844, longitude: 106.6844 }],
+  [4, { latitude: 10.7578, longitude: 106.7013 }],
+  [5, { latitude: 10.7540, longitude: 106.6634 }],
+  [6, { latitude: 10.7469, longitude: 106.6353 }],
+  [7, { latitude: 10.7340, longitude: 106.7216 }],
+  [8, { latitude: 10.7241, longitude: 106.6286 }],
+  [9, { latitude: 10.8428, longitude: 106.8287 }],
+  [10, { latitude: 10.7746, longitude: 106.6674 }],
+  [11, { latitude: 10.7659, longitude: 106.6506 }],
+  [12, { latitude: 10.8672, longitude: 106.6413 }],
+]);
+
+function inferCoordinatesFromAddress(branches, address) {
+  const normalizedAddress = normalizeText(address);
+  if (!normalizedAddress) return null;
+
+  const addressDistrictNumber = getDistrictNumber(normalizedAddress);
+  const districtCenter = HCMC_DISTRICT_CENTERS.get(addressDistrictNumber);
+  if (districtCenter) return districtCenter;
+
+  const matchedBranch = branches.find((branch) => {
+    if (branch.latitude == null || branch.longitude == null) return false;
+
+    const branchDistrict = normalizeText(branch.district);
+    const branchDistrictNumber = getDistrictNumber(branchDistrict);
+    if (addressDistrictNumber != null && branchDistrictNumber === addressDistrictNumber) return true;
+
+    return branchDistrict.length >= 3 && normalizedAddress.includes(branchDistrict);
+  });
+
+  return matchedBranch
+    ? { latitude: Number(matchedBranch.latitude), longitude: Number(matchedBranch.longitude) }
+    : null;
 }
 
 function toCoordinate(value) {
@@ -91,10 +135,11 @@ function getLocationMatchScore(branch, normalizedAddress) {
 
 function sortBranchesForCustomer(branches, { address = "", latitude = null, longitude = null, requireInStock = false } = {}) {
   const normalizedAddress = normalizeText(address);
-  const customerCoordinates =
+  const explicitCoordinates =
     Number.isFinite(latitude) && Number.isFinite(longitude)
       ? { latitude: Number(latitude), longitude: Number(longitude) }
       : null;
+  const customerCoordinates = explicitCoordinates || inferCoordinatesFromAddress(branches, normalizedAddress);
 
   const scoredBranches = branches
     .filter((branch) => !requireInStock || branch.stockStatus === "IN_STOCK")
@@ -277,6 +322,7 @@ async function listBranches(query = {}) {
   }).map((branch, index) => ({
     ...branch,
     isRecommended: index === 0,
+    estimatedShippingFee: estimateShippingFee({ branch, destination: { address: query.address } }),
   }));
 }
 
@@ -372,7 +418,9 @@ async function createOnlineOrder(customerId, payload) {
 
     await assertBranchCanFulfillOrder(tx, selectedBranch.id, orderItems);
 
-    const totalAmount = orderItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
+    const subtotal = orderItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
+    const shippingFee = estimateShippingFee({ branch: selectedBranch, destination: payload.shipping });
+    const totalAmount = subtotal + shippingFee;
     const shippingAddress = [
       payload.shipping.name,
       payload.shipping.phone,
@@ -388,6 +436,7 @@ async function createOnlineOrder(customerId, payload) {
         paymentMethod: "COD",
         status: "PENDING_CONFIRMATION",
         totalAmount,
+        shippingFee,
         note: payload.note || null,
         items: { create: orderItems },
         payments: {
@@ -404,6 +453,10 @@ async function createOnlineOrder(customerId, payload) {
         status: true,
         paymentMethod: true,
         totalAmount: true,
+        shippingFee: true,
+        shippingProvider: true,
+        shippingOrderCode: true,
+        trackingUrl: true,
         shippingAddress: true,
         note: true,
         createdAt: true,
@@ -428,6 +481,7 @@ async function createOnlineOrder(customerId, payload) {
     return {
       ...order,
       totalAmount: toNumber(order.totalAmount),
+      shippingFee: toNumber(order.shippingFee),
       items: order.items.map((item) => ({ ...item, price: toNumber(item.price) })),
       payments: order.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
     };
@@ -445,6 +499,10 @@ async function getOnlineOrder(customerId, orderId) {
       status: true,
       paymentMethod: true,
       totalAmount: true,
+      shippingFee: true,
+      shippingProvider: true,
+      shippingOrderCode: true,
+      trackingUrl: true,
       shippingAddress: true,
       createdAt: true,
       branch: { select: { id: true, name: true } },
@@ -467,6 +525,7 @@ async function getOnlineOrder(customerId, orderId) {
   return {
     ...order,
     totalAmount: toNumber(order.totalAmount),
+    shippingFee: toNumber(order.shippingFee),
     items: order.items.map((item) => ({ ...item, price: toNumber(item.price) })),
     payments: order.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
   };

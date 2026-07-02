@@ -135,7 +135,6 @@ const onlineOrderDetailUpdateSchema = z.object({
   shippingAddressLine: z.string().trim().min(5).max(255).optional(),
   note: z.string().trim().max(500).optional(),
   branchId: z.coerce.number().int().positive().optional(),
-  trackingNumber: z.string().trim().max(100).optional(),
 }).refine(
   (payload) => Object.values(payload).some((value) => value !== undefined),
   { message: "At least one online order field must be provided" },

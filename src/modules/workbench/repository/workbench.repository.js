@@ -1232,7 +1232,7 @@ async function listWarehousePickRequests({ branchIds }) {
     ...(branchIds ? { branchId: { in: branchIds } } : {}),
   };
   const onlineWhere = {
-    status: { in: ["CONFIRMED", "PREPARING"] },
+    status: "PREPARING",
     ...(branchIds ? { branchId: { in: branchIds } } : {}),
   };
 
@@ -1260,6 +1260,7 @@ async function listWarehousePickRequests({ branchIds }) {
         status: true,
         paymentMethod: true,
         totalAmount: true,
+        shippingFee: true,
         shippingAddress: true,
         note: true,
         createdAt: true,
@@ -1430,6 +1431,9 @@ async function completeOnlinePickRequest(id, { actorId }) {
     });
     if (!order) return null;
     if (order.status === "READY_TO_SHIP") return updateOnlineOrderStatus(id, { status: "READY_TO_SHIP", actorId });
+    if (order.status !== "PREPARING") {
+      throw { status: 400, message: "Warehouse chỉ được xử lý đơn PREPARING", code: "INVALID_WORKFLOW_TRANSITION" };
+    }
 
     for (const item of order.items) {
       await consumeBranchInventory(tx, {
@@ -1458,6 +1462,10 @@ async function completeOnlinePickRequest(id, { actorId }) {
         status: true,
         paymentMethod: true,
         totalAmount: true,
+        shippingFee: true,
+        shippingProvider: true,
+        shippingOrderCode: true,
+        trackingUrl: true,
         shippingAddress: true,
         trackingNumber: true,
         note: true,
@@ -1508,6 +1516,10 @@ async function listOnlineOrders({ branchIds, status }) {
       status: true,
       paymentMethod: true,
       totalAmount: true,
+      shippingFee: true,
+      shippingProvider: true,
+      shippingOrderCode: true,
+      trackingUrl: true,
       shippingAddress: true,
       trackingNumber: true,
       note: true,
@@ -1585,7 +1597,6 @@ async function updateOnlineOrderDetails(id, payload = {}) {
         ...(nextShippingAddress ? { shippingAddress: nextShippingAddress } : {}),
         ...(payload.note !== undefined ? { note: payload.note || null } : {}),
         ...(payload.branchId !== undefined ? { branchId: Number(payload.branchId) } : {}),
-        ...(payload.trackingNumber !== undefined ? { trackingNumber: payload.trackingNumber || null } : {}),
       },
     });
 
@@ -1596,6 +1607,10 @@ async function updateOnlineOrderDetails(id, payload = {}) {
         status: true,
         paymentMethod: true,
         totalAmount: true,
+        shippingFee: true,
+        shippingProvider: true,
+        shippingOrderCode: true,
+        trackingUrl: true,
         shippingAddress: true,
         trackingNumber: true,
         note: true,
@@ -1621,10 +1636,9 @@ async function updateOnlineOrderDetails(id, payload = {}) {
   });
 }
 
-async function updateOnlineOrderStatus(id, { status, actorId }) {
+async function updateOnlineOrderStatus(id, { status, actorId, shipping }) {
   const dateFields = {
     CONFIRMED: "confirmedAt",
-    PREPARING: "packedAt",
     READY_TO_SHIP: "packedAt",
     SHIPPING: "shippedAt",
     DELIVERED: "deliveredAt",
@@ -1648,6 +1662,12 @@ async function updateOnlineOrderStatus(id, { status, actorId }) {
       status,
       assignedStaffId: Number(actorId),
       ...(dateFields[status] ? { [dateFields[status]]: new Date() } : {}),
+      ...(shipping ? {
+        shippingProvider: shipping.shippingProvider,
+        shippingOrderCode: shipping.shippingOrderCode,
+        trackingUrl: shipping.trackingUrl,
+        trackingNumber: shipping.shippingOrderCode,
+      } : {}),
     };
 
     await tx.order.update({ where: { id: Number(id) }, data });
@@ -1679,7 +1699,7 @@ async function updateOnlineOrderStatus(id, { status, actorId }) {
       },
     });
 
-    if (status === "CONFIRMED" || status === "PREPARING") {
+    if (status === "PREPARING") {
       await notifyRole(tx, {
         roleName: ROLES.WAREHOUSE_STAFF,
         branchId: current.branchId,
