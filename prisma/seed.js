@@ -672,9 +672,9 @@ async function main() {
     where: { slug: "robot-hut-bui" },
     data: {
       imageUrl:
-        "https://cdn.shopify.com/s/files/1/0668/1703/2388/files/robot-hut-bui-roborock-sach-sau-tien-loi-1_2048x2048.jpg?v=1759494913",
+        "https://roborock.com.vn/cdn/shop/files/banner_saros_10.jpg?v=1741855003",
       heroImageUrl:
-        "https://cdn.shopify.com/s/files/1/0668/1703/2388/files/robot-hut-bui-roborock-sach-sau-tien-loi-1_2048x2048.jpg?v=1759494913",
+        "https://roborock.com.vn/cdn/shop/files/banner_saros_10.jpg?v=1741855003",
       heroAlt: "Robot hút bụi Roborock trong không gian gia đình",
     },
   });
@@ -683,9 +683,9 @@ async function main() {
     where: { slug: "may-hut-bui" },
     data: {
       imageUrl:
-        "https://cdn.shopify.com/s/files/1/0668/1703/2388/files/top-may-hut-bui-da-nang-sach-bong-moi-ngoc-ngach-1_2048x2048.jpg?v=1759497113",
+        "https://roborock.com.vn/cdn/shop/files/phu-kien-may-hut-bui_db1c38ba-717a-4627-a2ca-b677f8329edf.jpg?v=1745831037",
       heroImageUrl:
-        "https://cdn.shopify.com/s/files/1/0668/1703/2388/files/top-may-hut-bui-da-nang-sach-bong-moi-ngoc-ngach-1_2048x2048.jpg?v=1759497113",
+        "https://roborock.com.vn/cdn/shop/files/phu-kien-may-hut-bui_db1c38ba-717a-4627-a2ca-b677f8329edf.jpg?v=1745831037",
       heroAlt: "Máy hút bụi lau nhà Roborock trong không gian sống hiện đại",
     },
   });

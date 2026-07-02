@@ -47,6 +47,15 @@ const mimeByExt = {
   ".mov": "video/quicktime",
 };
 
+const OFFICIAL_HOME_HERO_MEDIA = {
+  imageUrl:
+    "https://roborock.com.vn/cdn/shop/files/1800_x_1013_4cb7f4a8-7358-49e1-a0fd-3b4d54b70b67.jpg?v=1779678340",
+  videoUrl:
+    "https://roborock.com.vn/cdn/shop/videos/c/vp/312177d5d70c4b0e93479f2be79f7baa/312177d5d70c4b0e93479f2be79f7baa.HD-1080p-7.2Mbps-82170092.mp4?v=0",
+  posterUrl:
+    "https://roborock.com.vn/cdn/shop/files/preview_images/312177d5d70c4b0e93479f2be79f7baa.thumbnail.0000000000.jpg?v=1776754705&width=3840",
+};
+
 function toPublicPath(absPath) {
   return `/${path.relative(fePublicDir, absPath).replaceAll(path.sep, "/")}`;
 }
@@ -280,6 +289,107 @@ async function upsertClientVideo(videoAsset, posterAsset) {
   else await prisma.clientVideo.create({ data });
 }
 
+async function syncOfficialHomeHeroMedia() {
+  const page = await prisma.page.upsert({
+    where: { key: "home" },
+    update: {},
+    create: { key: "home", title: "home", status: "PUBLISHED" },
+  });
+
+  const section = await prisma.pageSection.upsert({
+    where: {
+      uq_page_section_key: {
+        pageId: page.id,
+        sectionKey: "hero",
+      },
+    },
+    update: { isActive: true },
+    create: {
+      pageId: page.id,
+      sectionKey: "hero",
+      isActive: true,
+    },
+  });
+
+  const bannerData = {
+    pageKey: "home",
+    title: "home banner",
+    desktopImageUrl: OFFICIAL_HOME_HERO_MEDIA.imageUrl,
+    mobileImageUrl: OFFICIAL_HOME_HERO_MEDIA.imageUrl,
+    alt: "Roborock home hero banner",
+    sortOrder: 0,
+    status: "ACTIVE",
+    deletedAt: null,
+  };
+
+  const existingBanner = await prisma.clientBanner.findFirst({
+    where: { pageKey: "home", title: "home banner", deletedAt: null },
+  });
+
+  if (existingBanner) await prisma.clientBanner.update({ where: { id: existingBanner.id }, data: bannerData });
+  else await prisma.clientBanner.create({ data: bannerData });
+
+  const imageMedia = await prisma.sectionMedia.findFirst({
+    where: { sectionId: section.id, role: "image" },
+  });
+
+  const imageData = {
+    sectionId: section.id,
+    role: "image",
+    mediaType: "IMAGE",
+    url: OFFICIAL_HOME_HERO_MEDIA.imageUrl,
+    posterUrl: null,
+    alt: "Roborock home hero banner",
+    width: 1800,
+    height: 1013,
+    sortOrder: 0,
+  };
+
+  if (imageMedia) await prisma.sectionMedia.update({ where: { id: imageMedia.id }, data: imageData });
+  else await prisma.sectionMedia.create({ data: imageData });
+
+  const videoMedia = await prisma.sectionMedia.findFirst({
+    where: { sectionId: section.id, role: "video" },
+  });
+
+  const videoData = {
+    sectionId: section.id,
+    role: "video",
+    mediaType: "VIDEO",
+    url: OFFICIAL_HOME_HERO_MEDIA.videoUrl,
+    posterUrl: OFFICIAL_HOME_HERO_MEDIA.posterUrl,
+    alt: "Roborock home hero video",
+    width: 1920,
+    height: 1080,
+    sortOrder: 1,
+  };
+
+  if (videoMedia) await prisma.sectionMedia.update({ where: { id: videoMedia.id }, data: videoData });
+  else await prisma.sectionMedia.create({ data: videoData });
+
+  const existingVideo = await prisma.clientVideo.findFirst({
+    where: { sectionKey: "home.hero", deletedAt: null },
+  });
+
+  const clientVideoData = {
+    pageKey: "home",
+    sectionKey: "home.hero",
+    title: "Roborock official hero video",
+    description: "Official homepage hero video synchronized from roborock.com.vn.",
+    videoUrl: OFFICIAL_HOME_HERO_MEDIA.videoUrl,
+    posterUrl: OFFICIAL_HOME_HERO_MEDIA.posterUrl,
+    autoplay: true,
+    muted: true,
+    loop: true,
+    sortOrder: 1,
+    status: "ACTIVE",
+    deletedAt: null,
+  };
+
+  if (existingVideo) await prisma.clientVideo.update({ where: { id: existingVideo.id }, data: clientVideoData });
+  else await prisma.clientVideo.create({ data: clientVideoData });
+}
+
 async function mapCategoryMedia(assets) {
   const robotHero = firstAssetBySource(assets, "RobotHutBuiSection") || firstAssetBySource(assets, "products/[slug]/page.jsx");
   const productLanding = firstAssetBySource(assets, "BrandSlideshow");
@@ -419,6 +529,7 @@ async function main() {
   await upsertClientBanner("introduce", firstAssetBySource(uploadedAssets, "IntroBannerSection"), 0);
   await upsertClientBanner("product", firstAssetBySource(uploadedAssets, "RobotHutBuiSection"), 0);
   await upsertClientBanner("store", firstAssetBySource(uploadedAssets, "StoreIntroSection"), 0);
+  await syncOfficialHomeHeroMedia();
 
   const summary = {
     mediaAssets: await prisma.mediaAsset.count(),

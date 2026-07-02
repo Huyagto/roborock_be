@@ -1039,6 +1039,8 @@ async function listPosOrders({ branchIds, status }) {
     orderBy: { createdAt: "desc" },
     take: 80,
   });
+
+  return orders.map(normalizePosOrder);
 }
 
 async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, items, markAsPaid = true, discountCode, discountType, discountValue }) {
@@ -1465,7 +1467,7 @@ async function completeOnlinePickRequest(id, { actorId }) {
         assignedStaff: { select: { id: true, fullName: true } },
         items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
         payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-        statusHistory: {
+        statusHistories: {
           select: {
             id: true,
             oldStatus: true,
@@ -1515,7 +1517,7 @@ async function listOnlineOrders({ branchIds, status }) {
       assignedStaff: { select: { id: true, fullName: true } },
       items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
       payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-      statusHistory: {
+      statusHistories: {
         select: {
           id: true,
           oldStatus: true,
@@ -1603,7 +1605,7 @@ async function updateOnlineOrderDetails(id, payload = {}) {
         assignedStaff: { select: { id: true, fullName: true } },
         items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
         payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-        statusHistory: {
+        statusHistories: {
           select: {
             id: true,
             oldStatus: true,
@@ -1746,6 +1748,8 @@ async function listCustomers({ search }) {
     orderBy: { createdAt: "desc" },
     take: 80,
   });
+
+  return orders.map(normalizePosOrder);
 }
 
 async function getCustomerById(id) {
