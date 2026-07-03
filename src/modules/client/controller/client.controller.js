@@ -112,8 +112,21 @@ async function createCustomerTicket(req, res, next) {
     next(err);
   }
 }
+async function listOnlineOrders(req, res, next) {
+  try {
+    return success(
+      res,
+      200,
+      "Online orders retrieved successfully",
+      await service.listOnlineOrders(req.user.id, req.query)
+    );
+  } catch (err) {
+    next(err);
+  }
+}
 
 export {
+  listOnlineOrders,
   listCategories,
   listBranches,
   createOnlineOrder,

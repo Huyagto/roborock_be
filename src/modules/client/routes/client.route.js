@@ -18,6 +18,7 @@ router.get("/notifications", authMiddleware, controller.listNotifications);
 router.patch("/notifications/:id/read", authMiddleware, controller.markNotificationRead);
 router.post("/tickets", authMiddleware, validate(validation.customerTicketCreateSchema), controller.createCustomerTicket);
 router.post("/orders", authMiddleware, validate(validation.onlineOrderCreateSchema), controller.createOnlineOrder);
+router.get("/orders", authMiddleware, controller.listOnlineOrders);
 router.get("/orders/:id", authMiddleware, controller.getOnlineOrder);
 
 export default router;

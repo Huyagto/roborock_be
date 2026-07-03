@@ -685,6 +685,70 @@ function formatPageSection(section) {
     media: section.media,
   };
 }
+async function listOnlineOrders(customerId, query = {}) {
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 3);
+
+  const where = {
+    customerId: Number(customerId),
+  };
+
+  const statusFilters = {
+    processing: ["PENDING_CONFIRMATION", "CONFIRMED", "PREPARING"],
+    shipping: ["READY_TO_SHIP", "SHIPPING"],
+    completed: ["DELIVERED"],
+    cancelled: ["CANCELLED"],
+  };
+  const requestedStatus = String(query.status || "").trim();
+
+  if (requestedStatus && requestedStatus.toLowerCase() !== "all") {
+    const mappedStatuses = statusFilters[requestedStatus.toLowerCase()];
+    where.status = mappedStatuses ? { in: mappedStatuses } : requestedStatus;
+  }
+
+  const [items, total] = await Promise.all([
+    prisma.order.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+      select: {
+        id: true,
+        status: true,
+        paymentMethod: true,
+        totalAmount: true,
+        shippingFee: true,
+        shippingAddress: true,
+        createdAt: true,
+        branch: { select: { id: true, name: true } },
+        items: {
+          select: {
+            id: true,
+            quantity: true,
+            price: true,
+            product: {
+              select: { id: true, name: true, sku: true, thumbnail: true },
+            },
+          },
+        },
+      },
+    }),
+    prisma.order.count({ where }),
+  ]);
+
+  return {
+    items: items.map((order) => ({
+      ...order,
+      totalAmount: toNumber(order.totalAmount),
+      shippingFee: toNumber(order.shippingFee),
+      items: order.items.map((item) => ({
+        ...item,
+        price: toNumber(item.price),
+      })),
+    })),
+    total,
+  };
+}
 
 export {
   listCategories,
@@ -701,4 +765,5 @@ export {
   listVideos,
   listPageSections,
   getPageSection,
+  listOnlineOrders,
 };
