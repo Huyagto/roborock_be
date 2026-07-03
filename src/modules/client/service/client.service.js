@@ -512,7 +512,20 @@ async function getOnlineOrder(customerId, orderId) {
           id: true,
           quantity: true,
           price: true,
-          product: { select: { id: true, name: true, sku: true } },
+          product: {
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+              thumbnail: true,
+              images: {
+                where: { deletedAt: null },
+                orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+                take: 1,
+                select: { imageUrl: true },
+              },
+            },
+          },
         },
       },
     },
@@ -727,7 +740,18 @@ async function listOnlineOrders(customerId, query = {}) {
             quantity: true,
             price: true,
             product: {
-              select: { id: true, name: true, sku: true, thumbnail: true },
+              select: {
+                id: true,
+                name: true,
+                sku: true,
+                thumbnail: true,
+                images: {
+                  where: { deletedAt: null },
+                  orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+                  take: 1,
+                  select: { imageUrl: true },
+                },
+              },
             },
           },
         },
