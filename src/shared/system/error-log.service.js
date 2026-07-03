@@ -13,7 +13,7 @@ async function appendErrorLog(entry) {
   await appendFile(ERROR_LOG_FILE, `${JSON.stringify(entry)}\n`, "utf8");
 }
 
-async function readErrorLogs(limit = 100) {
+async function readErrorLogs() {
   try {
     const content = await readFile(ERROR_LOG_FILE, "utf8");
     return content
@@ -27,7 +27,6 @@ async function readErrorLogs(limit = 100) {
           return { id: `legacy-${index}`, level: "error", message: line, createdAt: null };
         }
       })
-      .slice(-Number(limit || 100))
       .reverse();
   } catch {
     return [];

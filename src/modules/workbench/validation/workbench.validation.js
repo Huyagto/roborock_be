@@ -46,7 +46,7 @@ const stocktakingCreateSchema = z.object({
   items: z.array(
     z.object({
       productId: z.coerce.number().int().positive(),
-      systemQuantity: z.coerce.number().int().nonnegative(),
+      systemQuantity: z.coerce.number().int().nonnegative().optional(),
       actualQuantity: z.coerce.number().int().nonnegative(),
     }),
   ).min(1),

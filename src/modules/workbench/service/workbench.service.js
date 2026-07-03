@@ -262,13 +262,19 @@ async function createTransferRequest(userId, payload) {
   assertRole(getRoleName(scope), [ROLES.WAREHOUSE_STAFF, ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only warehouse, supervisor or ops can create transfer requests");
   const allowedWarehouses = await repo.listWarehousesByScope({ branchIds });
   const allowedWarehouseIds = new Set(allowedWarehouses.map((warehouse) => warehouse.id));
+  const allWarehouses = await repo.listWarehousesByScope({ branchIds: null });
+  const allWarehouseIds = new Set(allWarehouses.map((warehouse) => warehouse.id));
 
   if (!allowedWarehouseIds.has(Number(payload.fromWarehouseId))) {
     throw { status: 403, message: "Warehouse is outside your branch scope", code: "PERMISSION_DENIED" };
   }
 
-  if (!allowedWarehouseIds.has(Number(payload.toWarehouseId)) && branchIds !== null) {
-    throw { status: 403, message: "Destination warehouse is outside your branch scope", code: "PERMISSION_DENIED" };
+  if (!allWarehouseIds.has(Number(payload.toWarehouseId))) {
+    throw { status: 404, message: "Destination warehouse not found", code: "RESOURCE_NOT_FOUND" };
+  }
+
+  if (Number(payload.fromWarehouseId) === Number(payload.toWarehouseId)) {
+    throw { status: 400, message: "Source and destination warehouse must be different", code: "VALIDATION_ERROR" };
   }
 
   const created = await repo.createTransferRequest({

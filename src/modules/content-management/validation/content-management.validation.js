@@ -3,6 +3,7 @@ import { z } from "zod";
 const displayStatusSchema = z.enum(["ACTIVE", "INACTIVE", "OUT_OF_STOCK"]);
 const contentStatusSchema = z.enum(["ACTIVE", "INACTIVE"]);
 const categoryStatusSchema = z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]);
+const productStatusSchema = z.enum(["DRAFT", "PENDING_REVIEW", "ACTIVE", "TEMPORARILY_HIDDEN", "INACTIVE", "DISCONTINUED"]);
 
 const ALLOWED_SECTION_KEYS = [
   "home.hero",
@@ -78,6 +79,7 @@ const productCreateSchema = z.object({
   warrantyMonths: numberLike(z.number().int().nonnegative().optional()),
   metaTitle: z.string().max(200).optional().nullable(),
   metaDescription: z.string().max(300).optional().nullable(),
+  status: productStatusSchema.default("ACTIVE"),
   displayStatus: displayStatusSchema.default("ACTIVE"),
   isFeatured: booleanLike(z.boolean().default(false)),
   sortOrder: numberLike(z.number().int().nonnegative().default(0)),

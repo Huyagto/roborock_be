@@ -20,6 +20,7 @@ const PRODUCT_FIELDS = [
   "warrantyMonths",
   "metaTitle",
   "metaDescription",
+  "status",
   "displayStatus",
   "isFeatured",
   "sortOrder",

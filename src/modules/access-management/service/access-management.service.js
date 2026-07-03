@@ -8,6 +8,7 @@ import { recordAudit } from "@/shared/audit/audit.service.js";
 import { readErrorLogs } from "@/shared/system/error-log.service.js";
 import {
   LEVEL_1_ROLE_VALUES,
+  LEVEL_2_ROLE_VALUES,
   ROLE_VALUES,
   ROLES,
   STANDARD_ROLE_ORDER,
@@ -33,6 +34,11 @@ const ROLE_ORDER_MAP = STANDARD_ROLE_ORDER.reduce((map, roleName, index) => {
   map[roleName] = index;
   return map;
 }, {});
+
+const HR_MANAGEABLE_ROLE_VALUES = [
+  ...LEVEL_1_ROLE_VALUES,
+  ...LEVEL_2_ROLE_VALUES,
+];
 
 function permissionDto(permission) {
   const [resource, action = "manage"] = permission.key.split(".");
@@ -188,6 +194,26 @@ function branchPayloadDto(payload = {}) {
     latitude: payload.latitude == null ? null : Number(payload.latitude),
     longitude: payload.longitude == null ? null : Number(payload.longitude),
   };
+}
+
+function ensureActorCanManageRole(actor, roleName) {
+  if (!roleName) return;
+  if (actor?.roleCode !== ROLES.HR_MANAGER) return;
+
+  if (!HR_MANAGEABLE_ROLE_VALUES.includes(roleName)) {
+    throw {
+      status: 403,
+      message: "HR can only manage supervisor and staff roles",
+      code: "FORBIDDEN",
+      details: { allowedRoles: HR_MANAGEABLE_ROLE_VALUES },
+    };
+  }
+}
+
+function ensureActorCanManageUser(actor, user) {
+  const roleName = user?.role?.name;
+  if (!roleName) return;
+  ensureActorCanManageRole(actor, roleName);
 }
 
 function topologicalSortTables(tableNames, dependencies) {
@@ -463,15 +489,14 @@ async function listLoginLogs(query = {}) {
 }
 
 async function listErrorLogs(query = {}) {
-  const items = await readErrorLogs(query.limit || 50);
+  const page = Number(query.page || 1);
+  const limit = Number(query.limit || 50);
+  const allItems = await readErrorLogs();
+  const start = (page - 1) * limit;
+  const items = allItems.slice(start, start + limit);
   return {
     items,
-    pagination: {
-      total: items.length,
-      page: 1,
-      limit: Number(query.limit || 50),
-      totalPages: 1,
-    },
+    pagination: pagination(page, limit, allItems.length),
   };
 }
 
@@ -576,9 +601,11 @@ async function restoreSystemBackup({ fileName }, actor) {
 async function updateUserRole(userId, { roleId }, actor) {
   const role = await repo.getRole(roleId, { includeCustomer: true });
   if (!role) throw { status: 404, message: "Role not found", code: "RESOURCE_NOT_FOUND" };
+  ensureActorCanManageRole(actor, role.name);
 
   const currentUsers = await repo.listUsers();
   const currentUser = currentUsers.find((item) => Number(item.id) === Number(userId));
+  ensureActorCanManageUser(actor, currentUser);
   const user = await repo.updateUserRole(userId, roleId);
   publishToUser(
     user.id,
@@ -603,6 +630,7 @@ async function updateUserRole(userId, { roleId }, actor) {
 async function createUser(payload, actor) {
   const role = await repo.getRole(payload.roleId, { includeCustomer: true });
   if (!role) throw { status: 404, message: "Role not found", code: "RESOURCE_NOT_FOUND" };
+  ensureActorCanManageRole(actor, role.name);
 
   const existedUsers = await repo.listUsers({ scope: "all" });
   if (existedUsers.some((item) => String(item.email).toLowerCase() === String(payload.email).trim().toLowerCase())) {
@@ -660,6 +688,7 @@ async function createUser(payload, actor) {
 async function updateUserProfile(userId, payload, actor) {
   const currentUser = await repo.getUserWithRole(userId);
   if (!currentUser) throw { status: 404, message: "User not found", code: "RESOURCE_NOT_FOUND" };
+  ensureActorCanManageUser(actor, currentUser);
 
   const data = {};
   if (payload.fullName !== undefined) data.fullName = payload.fullName.trim();
@@ -700,6 +729,7 @@ async function updateUserProfile(userId, payload, actor) {
 async function replaceUserBranches(userId, { branchIds }, actor) {
   const user = await repo.getUserWithRole(userId);
   if (!user) throw { status: 404, message: "User not found", code: "RESOURCE_NOT_FOUND" };
+  ensureActorCanManageUser(actor, user);
 
   const allowedRoles = [...LEVEL_1_ROLE_VALUES, ROLES.STORE_SUPERVISOR];
   if (!allowedRoles.includes(user.role?.name)) {

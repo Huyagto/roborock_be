@@ -24,8 +24,8 @@ router.get("/permissions", can("role.read"), controller.listPermissions);
 router.get("/permissions/tree", can("role.read"), controller.listPermissionTree);
 
 router.get("/branches", can("branch.read"), controller.listBranches);
-router.post("/branches", canAny("user.update", "role.update"), validate(validation.branchUpsertSchema), controller.createBranch);
-router.patch("/branches/:id", canAny("user.update", "role.update"), validate(validation.branchUpdateSchema), controller.updateBranch);
+router.post("/branches", can("branch.create"), validate(validation.branchUpsertSchema), controller.createBranch);
+router.patch("/branches/:id", can("branch.update"), validate(validation.branchUpdateSchema), controller.updateBranch);
 
 router.get("/users", can("user.read"), validate(validation.usersQuerySchema, "query"), controller.listUsers);
 router.post("/users", can("user.update"), validate(validation.userCreateSchema), controller.createUser);
@@ -37,13 +37,4 @@ router.get("/activity-logs", can("audit_log.read"), validate(validation.auditLog
 router.get("/staff-change-history", can("audit_log.read"), validate(validation.auditLogQuerySchema, "query"), controller.listStaffChangeHistory);
 router.get("/login-logs", can("audit_log.read"), validate(validation.loginLogQuerySchema, "query"), controller.listLoginLogs);
 router.get("/error-logs", can("audit_log.read"), validate(validation.errorLogQuerySchema, "query"), controller.listErrorLogs);
-router.get("/system-backups", can("system.setting.read"), controller.listSystemBackups);
-router.post("/system-backups", can("system.setting.read"), controller.createSystemBackup);
-router.post(
-  "/system-backups/restore",
-  can("system.setting.read"),
-  validate(validation.backupRestoreSchema),
-  controller.restoreSystemBackup,
-);
-
 export default router;

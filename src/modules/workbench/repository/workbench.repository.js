@@ -367,14 +367,12 @@ async function createTransferRequest({ requestedBy, fromWarehouseId, toWarehouse
       },
     });
 
-    if (markAsPaid) {
-      await notifyRole(tx, {
+    await notifyRole(tx, {
       roleName: ROLES.STORE_SUPERVISOR,
       branchId: created.fromWarehouse.branch.id,
       title: `Yêu cầu bổ sung/chuyển hàng #${created.id}`,
       message: `${created.requester?.fullName || "Warehouse"} gửi yêu cầu từ ${created.fromWarehouse.branch.name}. Cần supervisor duyệt trước khi ops xử lý.`,
-      });
-    }
+    });
 
     return created;
   });
@@ -647,37 +645,58 @@ async function listStocktakings({ branchIds, status }) {
 }
 
 async function createStocktaking({ warehouseId, createdBy, note, items }) {
-  return prisma.stocktaking.create({
-    data: {
-      warehouseId: Number(warehouseId),
-      createdBy: Number(createdBy),
-      note: note || null,
-      items: {
-        create: items.map((item) => ({
-          productId: Number(item.productId),
-          systemQuantity: Number(item.systemQuantity || 0),
-          actualQuantity: Number(item.actualQuantity || 0),
-        })),
-      },
-    },
-    select: {
-      id: true,
-      status: true,
-      note: true,
-      createdAt: true,
-      confirmedAt: true,
-      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-      creator: { select: { id: true, fullName: true } },
-      confirmer: { select: { id: true, fullName: true } },
-      items: {
+  return prisma.$transaction(async (tx) => {
+    const normalizedItems = [];
+
+    for (const item of items) {
+      const productId = Number(item.productId);
+      const inventory = await tx.inventory.findUnique({
+        where: {
+          uq_inventories_wh_prod: {
+            warehouseId: Number(warehouseId),
+            productId,
+          },
+        },
         select: {
-          id: true,
-          systemQuantity: true,
-          actualQuantity: true,
-          product: { select: { id: true, name: true, sku: true } },
+          availableQuantity: true,
+        },
+      });
+
+      normalizedItems.push({
+        productId,
+        systemQuantity: Number(inventory?.availableQuantity || 0),
+        actualQuantity: Number(item.actualQuantity || 0),
+      });
+    }
+
+    return tx.stocktaking.create({
+      data: {
+        warehouseId: Number(warehouseId),
+        createdBy: Number(createdBy),
+        note: note || null,
+        items: {
+          create: normalizedItems,
         },
       },
-    },
+      select: {
+        id: true,
+        status: true,
+        note: true,
+        createdAt: true,
+        confirmedAt: true,
+        warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+        creator: { select: { id: true, fullName: true } },
+        confirmer: { select: { id: true, fullName: true } },
+        items: {
+          select: {
+            id: true,
+            systemQuantity: true,
+            actualQuantity: true,
+            product: { select: { id: true, name: true, sku: true } },
+          },
+        },
+      },
+    });
   });
 }
 

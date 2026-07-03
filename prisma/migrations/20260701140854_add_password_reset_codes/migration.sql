@@ -1,11 +1,11 @@
 -- DropForeignKey
-ALTER TABLE "warehouses" DROP CONSTRAINT "warehouses_branch_id_fkey";
+ALTER TABLE "warehouses" DROP CONSTRAINT IF EXISTS "warehouses_branch_id_fkey";
 
 -- DropIndex
-DROP INDEX "idx_product_images_deleted";
+DROP INDEX IF EXISTS "idx_product_images_deleted";
 
 -- DropIndex
-DROP INDEX "idx_product_images_primary";
+DROP INDEX IF EXISTS "idx_product_images_primary";
 
 -- AlterTable
 ALTER TABLE "permissions" ALTER COLUMN "updated_at" DROP DEFAULT;

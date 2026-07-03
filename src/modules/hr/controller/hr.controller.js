@@ -187,12 +187,28 @@ async function listCandidates(req, res) {
 
 async function createCandidate(req, res) {
   const { fullName, email, phone, position, notes, resumeUrl } = req.body;
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  const normalizedPhone = String(phone || "").trim();
+  const normalizedPosition = String(position || "").trim().toUpperCase();
+
+  if (!fullName || String(fullName).trim().length < 2) {
+    throw { status: 400, message: "Candidate full name is required", code: "VALIDATION_ERROR" };
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw { status: 400, message: "Candidate email is invalid", code: "VALIDATION_ERROR" };
+  }
+
+  if (!/^(0|\+84)\d{8,10}$/.test(normalizedPhone.replace(/\s+/g, ""))) {
+    throw { status: 400, message: "Candidate phone is invalid", code: "VALIDATION_ERROR" };
+  }
+
   const candidate = await prisma.candidate.create({
     data: {
-      fullName,
-      email,
-      phone,
-      position,
+      fullName: String(fullName).trim(),
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      position: normalizedPosition,
       notes,
       resumeUrl,
       status: "NEW",
