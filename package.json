@@ -8,6 +8,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:migration": "prisma migrate dev --create-only",
     "db:seed": "node prisma/seed.js",
+    "db:import-product-details": "node scripts/import-roborock-product-details.mjs",
+    "db:import-product-variants": "node scripts/import-roborock-product-variants.mjs",
     "db:setup": "npm run db:deploy && npm run db:seed && npm run db:generate",
     "media:upload-public": "node --import ./register-alias.mjs scripts/upload-public-media-to-cloudinary-and-db.mjs",
     "db:ensure-inventory": "node --import ./register-alias.mjs scripts/ensure-demo-inventory.mjs",

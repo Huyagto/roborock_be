@@ -562,6 +562,7 @@ async function upsertPageSection(key, data) {
         },
       },
       update: {
+        eyebrow: data.eyebrow,
         title: data.title,
         subtitle: data.subtitle,
         description: data.description,
@@ -573,6 +574,7 @@ async function upsertPageSection(key, data) {
       create: {
         pageId: page.id,
         sectionKey,
+        eyebrow: data.eyebrow,
         title: data.title,
         subtitle: data.subtitle,
         description: data.description,

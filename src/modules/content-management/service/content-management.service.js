@@ -525,6 +525,7 @@ function formatPageSection(section) {
     key: `${section.page.key}.${section.sectionKey}`,
     pageKey: section.page.key,
     sectionKey: section.sectionKey,
+    eyebrow: section.eyebrow,
     title: section.title,
     subtitle: section.subtitle,
     description: section.description,

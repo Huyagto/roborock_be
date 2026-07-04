@@ -9,8 +9,17 @@ const ALLOWED_SECTION_KEYS = [
   "home.hero",
   "home.featured_products",
   "home.brand_video",
+  "home.shop-the-look",
+  "home.roborock-app",
   "introduce.hero",
   "introduce.story",
+  "introduce.vision-mission",
+  "introduce.core-values",
+  "introduce.quote",
+  "introduce.timeline",
+  "introduce.awards",
+  "introduce.award-logos",
+  "introduce.contact",
   "products.banner",
 ];
 
@@ -182,6 +191,7 @@ const pageSectionQuerySchema = z.object({
 });
 
 const pageSectionUpdateSchema = z.object({
+  eyebrow: z.string().max(120).optional().nullable(),
   title: z.string().max(240).optional().nullable(),
   subtitle: z.string().max(300).optional().nullable(),
   description: z.string().optional().nullable(),
