@@ -1,4 +1,7 @@
 import "dotenv/config";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
@@ -12,8 +15,38 @@ if (!connectionString) {
 
 const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
+const seedMediaManifestPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "seed-media.manifest.json");
+const seedMediaManifest = loadSeedMediaManifest();
 
 const skuBaseCounters = {};
+
+function loadSeedMediaManifest() {
+  try {
+    const manifestText = fs.readFileSync(seedMediaManifestPath, "utf8");
+    return JSON.parse(manifestText);
+  } catch {
+    return {};
+  }
+}
+
+function resolveSeedMediaUrl(value) {
+  if (typeof value !== "string") return value;
+  return seedMediaManifest[value]?.cloudinaryUrl || value;
+}
+
+function resolveSeedMediaDeep(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => resolveSeedMediaDeep(item));
+  }
+
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, resolveSeedMediaDeep(entry)]),
+    );
+  }
+
+  return resolveSeedMediaUrl(value);
+}
 
 const PERMISSION_MODULES = {
   product: ["client-content", "Client content", 10],
@@ -91,7 +124,7 @@ function buildSeedProductImages(product) {
   return product.images
     .filter(Boolean)
     .map((imageUrl, index) => ({
-      imageUrl,
+      imageUrl: resolveSeedMediaUrl(imageUrl),
       alt: `${product.title || product.slug || "Roborock"} - ảnh ${index + 1}`,
       role: index === 0 ? "HERO" : "DETAIL",
       isPrimary: index === 0,
@@ -116,7 +149,7 @@ function buildSeedProductVariants(product) {
       sku: normalizeVariantSku(variant.sku, index),
       colorName: variant.colorName || null,
       colorHex: variant.colorHex || null,
-      thumbnail: variant.thumbnail || null,
+      thumbnail: resolveSeedMediaUrl(variant.thumbnail || null),
       priceOnline: Number(variant.priceOnline ?? product.price ?? 0),
       pricePos: Number(variant.pricePos ?? product.price ?? 0),
       sortOrder: Number(variant.sortOrder ?? index),
@@ -125,33 +158,34 @@ function buildSeedProductVariants(product) {
 }
 
 async function upsertStructuredPageSection(pageId, definition) {
+  const normalizedDefinition = resolveSeedMediaDeep(definition);
   const section = await prisma.pageSection.upsert({
     where: {
       uq_page_section_key: {
         pageId,
-        sectionKey: definition.sectionKey,
+        sectionKey: normalizedDefinition.sectionKey,
       },
     },
     update: {
-      eyebrow: definition.eyebrow || null,
-      title: definition.title || null,
-      subtitle: definition.subtitle || null,
-      description: definition.description || null,
-      ctaLabel: definition.ctaLabel || null,
-      ctaHref: definition.ctaHref || null,
-      sortOrder: Number(definition.sortOrder || 0),
+      eyebrow: normalizedDefinition.eyebrow || null,
+      title: normalizedDefinition.title || null,
+      subtitle: normalizedDefinition.subtitle || null,
+      description: normalizedDefinition.description || null,
+      ctaLabel: normalizedDefinition.ctaLabel || null,
+      ctaHref: normalizedDefinition.ctaHref || null,
+      sortOrder: Number(normalizedDefinition.sortOrder || 0),
       isActive: true,
     },
     create: {
       pageId,
-      sectionKey: definition.sectionKey,
-      eyebrow: definition.eyebrow || null,
-      title: definition.title || null,
-      subtitle: definition.subtitle || null,
-      description: definition.description || null,
-      ctaLabel: definition.ctaLabel || null,
-      ctaHref: definition.ctaHref || null,
-      sortOrder: Number(definition.sortOrder || 0),
+      sectionKey: normalizedDefinition.sectionKey,
+      eyebrow: normalizedDefinition.eyebrow || null,
+      title: normalizedDefinition.title || null,
+      subtitle: normalizedDefinition.subtitle || null,
+      description: normalizedDefinition.description || null,
+      ctaLabel: normalizedDefinition.ctaLabel || null,
+      ctaHref: normalizedDefinition.ctaHref || null,
+      sortOrder: Number(normalizedDefinition.sortOrder || 0),
       isActive: true,
     },
     select: { id: true },
@@ -165,9 +199,9 @@ async function upsertStructuredPageSection(pageId, definition) {
     where: { sectionId: section.id },
   });
 
-  if (Array.isArray(definition.media) && definition.media.length) {
+  if (Array.isArray(normalizedDefinition.media) && normalizedDefinition.media.length) {
     await prisma.sectionMedia.createMany({
-      data: definition.media.map((item, index) => ({
+      data: normalizedDefinition.media.map((item, index) => ({
         sectionId: section.id,
         role: item.role,
         mediaType: item.mediaType || "IMAGE",
@@ -179,9 +213,9 @@ async function upsertStructuredPageSection(pageId, definition) {
     });
   }
 
-  if (Array.isArray(definition.items) && definition.items.length) {
+  if (Array.isArray(normalizedDefinition.items) && normalizedDefinition.items.length) {
     await prisma.sectionItem.createMany({
-      data: definition.items.map((item, index) => ({
+      data: normalizedDefinition.items.map((item, index) => ({
         sectionId: section.id,
         itemKey: item.itemKey || null,
         title: item.title || null,
@@ -364,7 +398,7 @@ const HOME_SHOP_THE_LOOK_SECTION = {
   title: "Ki\u1ebfn T\u1ea1o Cu\u1ed9c S\u1ed1ng",
   subtitle: "Tr\u1ecdn V\u1eb9n",
   imageUrl:
-    "https://roborock.com.vn/cdn/shop/files/LIFESTYLE_SAROS_20_SERIES.png?v=1770370333",
+    "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168491/roborock/db-media/lifestyle-saros-20-series-12d229b08b3c.png",
   imageAlt:
     "Gia \u0111\u00ecnh th\u01b0 gi\u00e3n c\u00f9ng h\u1ec7 sinh th\u00e1i robot h\u00fat b\u1ee5i Roborock Saros 20 Series",
   items: [
@@ -375,9 +409,9 @@ const HOME_SHOP_THE_LOOK_SECTION = {
       href: "/products/roborock-saros-20-sonic",
       badge: "Flagship",
       imageUrl:
-        "https://roborock.com.vn/cdn/shop/files/Thumbnail_website_O-Tech_6_eed229ae-3cfe-4281-b07a-731f31963a8b.png?v=1768649780",
+        "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168444/roborock/db-media/thumbnail-website-o-tech-6-eed229ae-3cfe-4281-b07a-731f31963a8b-1d271bfa7d1a.png",
       thumbUrl:
-        "https://roborock.com.vn/cdn/shop/files/Thumbnail_website_O-Tech_6_eed229ae-3cfe-4281-b07a-731f31963a8b.png?v=1768649780",
+        "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168444/roborock/db-media/thumbnail-website-o-tech-6-eed229ae-3cfe-4281-b07a-731f31963a8b-1d271bfa7d1a.png",
       alt: "Roborock Saros 20 Sonic",
       xPosition: "68%",
       yPosition: "90%",
@@ -393,9 +427,9 @@ const HOME_SHOP_THE_LOOK_SECTION = {
       href: "/products/roborock-saros-20",
       badge: "Flagship",
       imageUrl:
-        "https://roborock.com.vn/cdn/shop/files/Thumbnail_Roborock_1.png?v=1768648952",
+        "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168447/roborock/db-media/thumbnail-roborock-1-4cdfa3b42fe8.png",
       thumbUrl:
-        "https://roborock.com.vn/cdn/shop/files/Thumbnail_Roborock_1.png?v=1768648952",
+        "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168447/roborock/db-media/thumbnail-roborock-1-4cdfa3b42fe8.png",
       alt: "Roborock Saros 20",
       xPosition: "48%",
       yPosition: "85%",
@@ -417,7 +451,7 @@ const HOME_ROBOROCK_APP_SECTION = {
   ctaLabel: "Tr\u1ea3i nghi\u1ec7m th\u1eed",
   ctaHref: "/support",
   imageUrl:
-    "https://roborock.com.vn/cdn/shop/files/tien-ich-thong-minh-roborock-app_2.png?v=1725016636&width=1200",
+    "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168453/roborock/db-media/tien-ich-thong-minh-roborock-app-2-887b0d874353.png",
   imageAlt: "Roborock App overview",
   items: [
     {
@@ -425,7 +459,7 @@ const HOME_ROBOROCK_APP_SECTION = {
       title: "L\u1eadp b\u1ea3n \u0111\u1ed3 3D th\u00f4ng minh",
       subtitle: "L\u1eadp b\u1ea3n \u0111\u1ed3 3D\nth\u00f4ng minh",
       imageUrl:
-        "https://roborock.com.vn/cdn/shop/files/tien-ich-thong-minh-roborock-app_2.png?v=1725016636&width=1200",
+        "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168453/roborock/db-media/tien-ich-thong-minh-roborock-app-2-887b0d874353.png",
       alt: "L\u1eadp b\u1ea3n \u0111\u1ed3 3D th\u00f4ng minh trong Roborock App",
     },
     {
@@ -433,7 +467,7 @@ const HOME_ROBOROCK_APP_SECTION = {
       title: "No-Go Zone",
       subtitle: "\u0110\u1ec1 xu\u1ea5t v\u00f9ng nguy\nhi\u1ec3m c\u1ea7n tr\u00e1nh",
       imageUrl:
-        "https://roborock.com.vn/cdn/shop/files/tien-ich-thong-minh-roborock-app_5.png?v=1725016631&width=1200",
+        "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168455/roborock/db-media/tien-ich-thong-minh-roborock-app-5-827f4595ad1c.png",
       alt: "No-Go Zone trong Roborock App",
     },
     {
@@ -441,7 +475,7 @@ const HOME_ROBOROCK_APP_SECTION = {
       title: "Qu\u1ea3n l\u00fd b\u1ea3n \u0111\u1ed3 ngay trong app",
       subtitle: "Qu\u1ea3n l\u00fd b\u1ea3n \u0111\u1ed3\nngay trong app",
       imageUrl:
-        "https://roborock.com.vn/cdn/shop/files/tien-ich-thong-minh-roborock-app_1.png?v=1725016636&width=1200",
+        "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168457/roborock/db-media/tien-ich-thong-minh-roborock-app-1-58e5e56a2a3c.png",
       alt: "Qu\u1ea3n l\u00fd b\u1ea3n \u0111\u1ed3 trong Roborock App",
     },
     {
@@ -449,7 +483,7 @@ const HOME_ROBOROCK_APP_SECTION = {
       title: "\u0110i\u1ec1u khi\u1ec3n l\u00e0m s\u1ea1ch m\u1ecdi l\u00fac m\u1ecdi n\u01a1i",
       subtitle: "\u0110i\u1ec1u khi\u1ec3n l\u00e0m s\u1ea1ch\nm\u1ecdi l\u00fac m\u1ecdi n\u01a1i",
       imageUrl:
-        "https://roborock.com.vn/cdn/shop/files/tien-ich-thong-minh-roborock-app_4.png?v=1725016636&width=1200",
+        "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168459/roborock/db-media/tien-ich-thong-minh-roborock-app-4-7b49b38a093c.png",
       alt: "\u0110i\u1ec1u khi\u1ec3n robot t\u1eeb xa v\u1edbi Roborock App",
     },
   ],
@@ -467,7 +501,7 @@ const INTRODUCE_SECTION_DEFINITIONS = [
     media: [
       {
         role: "image",
-        url: "https://roborock.com.vn/cdn/shop/files/RBR_HeadBanner_Anh_bia_gioi_thieu.jpg?v=1724989484&width=2200",
+        url: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168494/roborock/db-media/rbr-headbanner-anh-bia-gioi-thieu-3d512dff928e.jpg",
         alt: "Banner giới thiệu Roborock Vietnam",
       },
     ],
@@ -495,12 +529,12 @@ const INTRODUCE_SECTION_DEFINITIONS = [
     media: [
       {
         role: "primary",
-        url: "https://roborock.com.vn/cdn/shop/files/roborock_vietnam_2024.jpg?v=1725376411",
+        url: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168492/roborock/db-media/roborock-vietnam-2024-0851885c17ae.jpg",
         alt: "Roborock Vietnam 2024",
       },
       {
         role: "secondary",
-        url: "https://roborock.com.vn/cdn/shop/files/anh_minh_hoa_8.jpg?v=1724993137&width=800",
+        url: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168496/roborock/db-media/anh-minh-hoa-8-55de1f85b9ca.jpg",
         alt: "Không gian sống hiện đại với Roborock",
       },
     ],
@@ -537,21 +571,21 @@ const INTRODUCE_SECTION_DEFINITIONS = [
         itemKey: "innovation",
         title: "Đổi mới không ngừng",
         body: "Tại Roborock, đổi mới là hành trình không bao giờ dừng lại. Chúng tôi không ngừng nỗ lực để biến ý tưởng sáng tạo thành các sản phẩm thực sự tuyệt vời cho khách hàng.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/anh-minh-hoa-4.jpg?v=1724990259&width=900",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168460/roborock/db-media/anh-minh-hoa-4-8a8e1d462762.jpg",
         alt: "Đổi mới không ngừng tại Roborock",
       },
       {
         itemKey: "real-problem-solving",
         title: "Giải quyết vấn đề thực tế",
         body: "Chúng tôi tạo ra sản phẩm để giải quyết những vấn đề thực tế. Chúng tôi không phát triển tính năng chỉ vì có thể làm được mà luôn suy nghĩ cẩn thận để tạo ra sự khác biệt thực sự cho cuộc sống của mọi người.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/anh-minh-hoa-5.jpg?v=1724990373&width=900",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168462/roborock/db-media/anh-minh-hoa-5-ff3ba7c4e212.jpg",
         alt: "Roborock giải quyết vấn đề thực tế",
       },
       {
         itemKey: "customer-first",
         title: "Khách hàng là trung tâm",
         body: "Công nghệ có thể khó tiếp cận với nhiều người. Dù chúng tôi làm gì, từ phát triển sản phẩm đến nội dung trên mạng xã hội, chúng tôi luôn đặt khách hàng lên hàng đầu để mọi người dễ dàng kết nối và hiểu cách chúng tôi có thể trợ giúp.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/anh-minh-hoa-6.jpg?v=1724990372&width=900",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168464/roborock/db-media/anh-minh-hoa-6-fba504c50e03.jpg",
         alt: "Khách hàng là trung tâm trong mọi trải nghiệm Roborock",
       },
     ],
@@ -580,49 +614,49 @@ const INTRODUCE_SECTION_DEFINITIONS = [
         badge: "2014",
         title: "Tháng 7 năm 2014",
         body: "Beijing Roborock Technology Co., Ltd. (Roborock) được thành lập vào năm 2014. Vào tháng 9 năm 2014, chúng tôi nhận được sự rót vốn từ Xiaomi và trở thành một thành phần của đại gia đình Xiaomi ecological chain.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_2.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
       },
       {
         itemKey: "2016",
         badge: "2016",
         title: "Tháng 9 năm 2016",
         body: "Sản phẩm Mi Home robotic thế hệ đầu tiên được mở bán và trở thành sản phẩm máy hút bụi robot bán chạy nhất Trung Quốc.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_2.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
       },
       {
         itemKey: "2017",
         badge: "2017",
         title: "Ngày 19 tháng 9 năm 2017",
         body: "Vào ngày 19 tháng 9 năm 2017, chúng tôi cho ra đời sản phẩm thứ 2, Máy hút bụi Robot Roborock và mang lại doanh thu 1,6 triệu sau 4 tiếng đồng hồ mở bán.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_2.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
       },
       {
         itemKey: "2018",
         badge: "2018",
         title: "Năm 2018",
         body: "Roborock có mặt tại thị trường nhiều nước lớn châu Âu như Vương Quốc Anh, Đức,...",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_4.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
       },
       {
         itemKey: "2019",
         badge: "2019",
         title: "Năm 2019",
         body: "Roborock được bán tại Mỹ. Bên cạnh đó, công nghệ điều hướng laser khi quét và lau trên sản phẩm S6 của Roborock đoạt giải thiết kế kiệt xuất tại giải IF Design Award 2019 được tổ chức tại Đức.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_4.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
       },
       {
         itemKey: "2020",
         badge: "2020",
         title: "Ngày 21 tháng 2 năm 2020",
         body: "Roborock phát hành cổ phiếu, mã số trái phiếu 688169.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_4.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
       },
       {
         itemKey: "2024",
         badge: "2024",
         title: "Tháng 7 năm 2024",
         body: "Roborock kỷ niệm 10 năm thành lập.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_3.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168472/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-3-9fcf9ff23b64.jpg",
       },
     ],
   },
@@ -639,14 +673,14 @@ const INTRODUCE_SECTION_DEFINITIONS = [
     sectionKey: "award-logos",
     sortOrder: 80,
     items: [
-      { itemKey: "award-1", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_2.png?height=200&v=1725000162", alt: "Giải thưởng Roborock 1" },
-      { itemKey: "award-2", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_3.png?height=200&v=1725000162", alt: "Giải thưởng Roborock 2" },
-      { itemKey: "award-3", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_4.png?height=200&v=1725000162", alt: "Giải thưởng Roborock 3" },
-      { itemKey: "award-4", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_5.png?height=224&v=1725000162", alt: "Giải thưởng Roborock 4" },
-      { itemKey: "award-5", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_6.png?height=200&v=1725000792", alt: "Giải thưởng Roborock 5" },
-      { itemKey: "award-6", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_7.png?height=200&v=1725000792", alt: "Giải thưởng Roborock 6" },
-      { itemKey: "award-7", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_8.png?height=200&v=1725000792", alt: "Giải thưởng Roborock 7" },
-      { itemKey: "award-8", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_9.png?height=200&v=1725000791", alt: "Giải thưởng Roborock 8" },
+      { itemKey: "award-1", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168473/roborock/db-media/giai-thuong-roborock-2-dc0fa8fe9fa6.png", alt: "Giải thưởng Roborock 1" },
+      { itemKey: "award-2", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168476/roborock/db-media/giai-thuong-roborock-3-37e9775fbd0f.png", alt: "Giải thưởng Roborock 2" },
+      { itemKey: "award-3", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168478/roborock/db-media/giai-thuong-roborock-4-87e3bbbc30f6.png", alt: "Giải thưởng Roborock 3" },
+      { itemKey: "award-4", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168480/roborock/db-media/giai-thuong-roborock-5-c25ee0681562.png", alt: "Giải thưởng Roborock 4" },
+      { itemKey: "award-5", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168481/roborock/db-media/giai-thuong-roborock-6-8e5dd4523700.png", alt: "Giải thưởng Roborock 5" },
+      { itemKey: "award-6", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168483/roborock/db-media/giai-thuong-roborock-7-abf932aba5ed.png", alt: "Giải thưởng Roborock 6" },
+      { itemKey: "award-7", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168485/roborock/db-media/giai-thuong-roborock-8-cbdc185b9e0a.png", alt: "Giải thưởng Roborock 7" },
+      { itemKey: "award-8", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168486/roborock/db-media/giai-thuong-roborock-9-d5fbf715a440.png", alt: "Giải thưởng Roborock 8" },
     ],
   },
   {
@@ -679,7 +713,7 @@ const INTRODUCE_SECTION_DEFINITIONS_V2 = [
     media: [
       {
         role: "image",
-        url: "https://roborock.com.vn/cdn/shop/files/RBR_HeadBanner_Anh_bia_gioi_thieu.jpg?v=1724989484&width=2200",
+        url: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168494/roborock/db-media/rbr-headbanner-anh-bia-gioi-thieu-3d512dff928e.jpg",
         alt: "Banner giới thiệu Roborock Vietnam",
       },
     ],
@@ -707,12 +741,12 @@ const INTRODUCE_SECTION_DEFINITIONS_V2 = [
     media: [
       {
         role: "primary",
-        url: "https://roborock.com.vn/cdn/shop/files/roborock_vietnam_2024.jpg?v=1725376411",
+        url: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168492/roborock/db-media/roborock-vietnam-2024-0851885c17ae.jpg",
         alt: "Roborock Vietnam 2024",
       },
       {
         role: "secondary",
-        url: "https://roborock.com.vn/cdn/shop/files/anh_minh_hoa_8.jpg?v=1724993137&width=800",
+        url: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168496/roborock/db-media/anh-minh-hoa-8-55de1f85b9ca.jpg",
         alt: "Không gian sống hiện đại với Roborock",
       },
     ],
@@ -750,21 +784,21 @@ const INTRODUCE_SECTION_DEFINITIONS_V2 = [
         itemKey: "innovation",
         title: "Đổi mới không ngừng",
         body: "Tại Roborock, đổi mới là hành trình không bao giờ dừng lại. Chúng tôi không ngừng nỗ lực để biến ý tưởng sáng tạo thành các sản phẩm thực sự tuyệt vời cho khách hàng.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/anh-minh-hoa-4.jpg?v=1724990259&width=900",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168460/roborock/db-media/anh-minh-hoa-4-8a8e1d462762.jpg",
         alt: "Đổi mới không ngừng tại Roborock",
       },
       {
         itemKey: "real-problem-solving",
         title: "Giải quyết vấn đề thực tế",
         body: "Chúng tôi tạo ra sản phẩm để giải quyết những vấn đề thực tế. Chúng tôi không phát triển tính năng chỉ vì có thể làm được mà luôn suy nghĩ cẩn thận để tạo ra sự khác biệt thực sự cho cuộc sống của mọi người.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/anh-minh-hoa-5.jpg?v=1724990373&width=900",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168462/roborock/db-media/anh-minh-hoa-5-ff3ba7c4e212.jpg",
         alt: "Roborock giải quyết vấn đề thực tế",
       },
       {
         itemKey: "customer-first",
         title: "Khách hàng là trung tâm",
         body: "Công nghệ có thể khó tiếp cận với nhiều người. Dù chúng tôi làm gì, từ phát triển sản phẩm đến nội dung trên mạng xã hội, chúng tôi luôn đặt khách hàng lên hàng đầu để mọi người dễ dàng kết nối và hiểu cách chúng tôi có thể trợ giúp.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/anh-minh-hoa-6.jpg?v=1724990372&width=900",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168464/roborock/db-media/anh-minh-hoa-6-fba504c50e03.jpg",
         alt: "Khách hàng là trung tâm trong mọi trải nghiệm Roborock",
       },
     ],
@@ -793,49 +827,49 @@ const INTRODUCE_SECTION_DEFINITIONS_V2 = [
         badge: "2014",
         title: "Tháng 7 năm 2014",
         body: "Beijing Roborock Technology Co., Ltd. (Roborock) được thành lập vào năm 2014. Vào tháng 9 năm 2014, chúng tôi nhận được sự rót vốn từ Xiaomi và trở thành một thành phần của đại gia đình Xiaomi ecological chain.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_2.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
       },
       {
         itemKey: "2016",
         badge: "2016",
         title: "Tháng 9 năm 2016",
         body: "Sản phẩm Mi Home robotic thế hệ đầu tiên được mở bán và trở thành sản phẩm máy hút bụi robot bán chạy nhất Trung Quốc.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_2.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
       },
       {
         itemKey: "2017",
         badge: "2017",
         title: "Ngày 19 tháng 9 năm 2017",
         body: "Vào ngày 19 tháng 9 năm 2017, chúng tôi cho ra đời sản phẩm thứ 2, Máy hút bụi Robot Roborock và mang lại doanh thu 1,6 triệu sau 4 tiếng đồng hồ mở bán.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_2.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
       },
       {
         itemKey: "2018",
         badge: "2018",
         title: "Năm 2018",
         body: "Roborock có mặt tại thị trường nhiều nước lớn châu Âu như Vương Quốc Anh, Đức,...",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_4.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
       },
       {
         itemKey: "2019",
         badge: "2019",
         title: "Năm 2019",
         body: "Roborock được bán tại Mỹ. Bên cạnh đó, công nghệ điều hướng laser khi quét và lau trên sản phẩm S6 của Roborock đoạt giải thiết kế kiệt xuất tại giải IF Design Award 2019 được tổ chức tại Đức.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_4.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
       },
       {
         itemKey: "2020",
         badge: "2020",
         title: "Ngày 21 tháng 2 năm 2020",
         body: "Roborock phát hành cổ phiếu, mã số trái phiếu 688169.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_4.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
       },
       {
         itemKey: "2024",
         badge: "2024",
         title: "Tháng 7 năm 2024",
         body: "Roborock kỷ niệm 10 năm thành lập.",
-        imageUrl: "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_3.jpg?v=1727174628&width=1080",
+        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168472/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-3-9fcf9ff23b64.jpg",
       },
     ],
   },
@@ -853,14 +887,14 @@ const INTRODUCE_SECTION_DEFINITIONS_V2 = [
     sectionKey: "award-logos",
     sortOrder: 80,
     items: [
-      { itemKey: "award-1", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_2.png?height=200&v=1725000162", alt: "Giải thưởng Roborock 1" },
-      { itemKey: "award-2", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_3.png?height=200&v=1725000162", alt: "Giải thưởng Roborock 2" },
-      { itemKey: "award-3", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_4.png?height=200&v=1725000162", alt: "Giải thưởng Roborock 3" },
-      { itemKey: "award-4", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_5.png?height=224&v=1725000162", alt: "Giải thưởng Roborock 4" },
-      { itemKey: "award-5", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_6.png?height=200&v=1725000792", alt: "Giải thưởng Roborock 5" },
-      { itemKey: "award-6", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_7.png?height=200&v=1725000792", alt: "Giải thưởng Roborock 6" },
-      { itemKey: "award-7", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_8.png?height=200&v=1725000792", alt: "Giải thưởng Roborock 7" },
-      { itemKey: "award-8", imageUrl: "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_9.png?height=200&v=1725000791", alt: "Giải thưởng Roborock 8" },
+      { itemKey: "award-1", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168473/roborock/db-media/giai-thuong-roborock-2-dc0fa8fe9fa6.png", alt: "Giải thưởng Roborock 1" },
+      { itemKey: "award-2", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168476/roborock/db-media/giai-thuong-roborock-3-37e9775fbd0f.png", alt: "Giải thưởng Roborock 2" },
+      { itemKey: "award-3", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168478/roborock/db-media/giai-thuong-roborock-4-87e3bbbc30f6.png", alt: "Giải thưởng Roborock 3" },
+      { itemKey: "award-4", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168480/roborock/db-media/giai-thuong-roborock-5-c25ee0681562.png", alt: "Giải thưởng Roborock 4" },
+      { itemKey: "award-5", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168481/roborock/db-media/giai-thuong-roborock-6-8e5dd4523700.png", alt: "Giải thưởng Roborock 5" },
+      { itemKey: "award-6", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168483/roborock/db-media/giai-thuong-roborock-7-abf932aba5ed.png", alt: "Giải thưởng Roborock 6" },
+      { itemKey: "award-7", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168485/roborock/db-media/giai-thuong-roborock-8-cbdc185b9e0a.png", alt: "Giải thưởng Roborock 7" },
+      { itemKey: "award-8", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168486/roborock/db-media/giai-thuong-roborock-9-d5fbf715a440.png", alt: "Giải thưởng Roborock 8" },
     ],
   },
   {
@@ -1352,10 +1386,8 @@ async function main() {
   await prisma.category.updateMany({
     where: { slug: "robot-hut-bui" },
     data: {
-      imageUrl:
-        "https://roborock.com.vn/cdn/shop/files/banner_saros_10.jpg?v=1741855003",
-      heroImageUrl:
-        "https://roborock.com.vn/cdn/shop/files/banner_saros_10.jpg?v=1741855003",
+      imageUrl: resolveSeedMediaUrl("https://res.cloudinary.com/dklotqbdy/image/upload/v1783168432/roborock/db-media/banner-saros-10-f10443c05bce.jpg"),
+      heroImageUrl: resolveSeedMediaUrl("https://res.cloudinary.com/dklotqbdy/image/upload/v1783168432/roborock/db-media/banner-saros-10-f10443c05bce.jpg"),
       heroAlt: "Robot hút bụi Roborock trong không gian gia đình",
     },
   });
@@ -1363,10 +1395,8 @@ async function main() {
   await prisma.category.updateMany({
     where: { slug: "may-hut-bui" },
     data: {
-      imageUrl:
-        "https://roborock.com.vn/cdn/shop/files/phu-kien-may-hut-bui_db1c38ba-717a-4627-a2ca-b677f8329edf.jpg?v=1745831037",
-      heroImageUrl:
-        "https://roborock.com.vn/cdn/shop/files/phu-kien-may-hut-bui_db1c38ba-717a-4627-a2ca-b677f8329edf.jpg?v=1745831037",
+      imageUrl: resolveSeedMediaUrl("https://res.cloudinary.com/dklotqbdy/image/upload/v1783168434/roborock/db-media/phu-kien-may-hut-bui-db1c38ba-717a-4627-a2ca-b677f8329edf-0c93cdc8e42d.jpg"),
+      heroImageUrl: resolveSeedMediaUrl("https://res.cloudinary.com/dklotqbdy/image/upload/v1783168434/roborock/db-media/phu-kien-may-hut-bui-db1c38ba-717a-4627-a2ca-b677f8329edf-0c93cdc8e42d.jpg"),
       heroAlt: "Máy hút bụi lau nhà Roborock trong không gian sống hiện đại",
     },
   });
@@ -1404,7 +1434,7 @@ async function main() {
       description: product.description || null,
       features: Array.isArray(product.features) ? product.features : null,
       specifications: Array.isArray(product.specifications) ? product.specifications : null,
-      thumbnail: product.thumbnail || images[0]?.imageUrl || null,
+      thumbnail: resolveSeedMediaUrl(product.thumbnail) || images[0]?.imageUrl || null,
       priceOnline: product.price ?? 0,
       pricePos: product.price ?? 0,
       weight: null,
@@ -1490,25 +1520,28 @@ async function main() {
     select: { id: true },
   });
 
+  const homeShopTheLookSection = resolveSeedMediaDeep(HOME_SHOP_THE_LOOK_SECTION);
+  const homeRoborockAppSection = resolveSeedMediaDeep(HOME_ROBOROCK_APP_SECTION);
+
   const shopTheLookSection = await prisma.pageSection.upsert({
     where: {
       uq_page_section_key: {
         pageId: homePage.id,
-        sectionKey: HOME_SHOP_THE_LOOK_SECTION.sectionKey,
+        sectionKey: homeShopTheLookSection.sectionKey,
       },
     },
     update: {
-      eyebrow: HOME_SHOP_THE_LOOK_SECTION.eyebrow,
-      title: HOME_SHOP_THE_LOOK_SECTION.title,
-      subtitle: HOME_SHOP_THE_LOOK_SECTION.subtitle,
+      eyebrow: homeShopTheLookSection.eyebrow,
+      title: homeShopTheLookSection.title,
+      subtitle: homeShopTheLookSection.subtitle,
       isActive: true,
     },
     create: {
       pageId: homePage.id,
-      sectionKey: HOME_SHOP_THE_LOOK_SECTION.sectionKey,
-      eyebrow: HOME_SHOP_THE_LOOK_SECTION.eyebrow,
-      title: HOME_SHOP_THE_LOOK_SECTION.title,
-      subtitle: HOME_SHOP_THE_LOOK_SECTION.subtitle,
+      sectionKey: homeShopTheLookSection.sectionKey,
+      eyebrow: homeShopTheLookSection.eyebrow,
+      title: homeShopTheLookSection.title,
+      subtitle: homeShopTheLookSection.subtitle,
       sortOrder: 40,
       isActive: true,
     },
@@ -1528,14 +1561,14 @@ async function main() {
       sectionId: shopTheLookSection.id,
       role: "image",
       mediaType: "IMAGE",
-      url: HOME_SHOP_THE_LOOK_SECTION.imageUrl,
-      alt: HOME_SHOP_THE_LOOK_SECTION.imageAlt,
+      url: homeShopTheLookSection.imageUrl,
+      alt: homeShopTheLookSection.imageAlt,
       sortOrder: 0,
     },
   });
 
   await prisma.sectionItem.createMany({
-    data: HOME_SHOP_THE_LOOK_SECTION.items.map((item, index) => ({
+    data: homeShopTheLookSection.items.map((item, index) => ({
       sectionId: shopTheLookSection.id,
       itemKey: item.itemKey,
       title: item.title,
@@ -1557,25 +1590,25 @@ async function main() {
     where: {
       uq_page_section_key: {
         pageId: homePage.id,
-        sectionKey: HOME_ROBOROCK_APP_SECTION.sectionKey,
+        sectionKey: homeRoborockAppSection.sectionKey,
       },
     },
     update: {
-      title: HOME_ROBOROCK_APP_SECTION.title,
-      subtitle: HOME_ROBOROCK_APP_SECTION.subtitle,
-      description: HOME_ROBOROCK_APP_SECTION.description,
-      ctaLabel: HOME_ROBOROCK_APP_SECTION.ctaLabel,
-      ctaHref: HOME_ROBOROCK_APP_SECTION.ctaHref,
+      title: homeRoborockAppSection.title,
+      subtitle: homeRoborockAppSection.subtitle,
+      description: homeRoborockAppSection.description,
+      ctaLabel: homeRoborockAppSection.ctaLabel,
+      ctaHref: homeRoborockAppSection.ctaHref,
       isActive: true,
     },
     create: {
       pageId: homePage.id,
-      sectionKey: HOME_ROBOROCK_APP_SECTION.sectionKey,
-      title: HOME_ROBOROCK_APP_SECTION.title,
-      subtitle: HOME_ROBOROCK_APP_SECTION.subtitle,
-      description: HOME_ROBOROCK_APP_SECTION.description,
-      ctaLabel: HOME_ROBOROCK_APP_SECTION.ctaLabel,
-      ctaHref: HOME_ROBOROCK_APP_SECTION.ctaHref,
+      sectionKey: homeRoborockAppSection.sectionKey,
+      title: homeRoborockAppSection.title,
+      subtitle: homeRoborockAppSection.subtitle,
+      description: homeRoborockAppSection.description,
+      ctaLabel: homeRoborockAppSection.ctaLabel,
+      ctaHref: homeRoborockAppSection.ctaHref,
       sortOrder: 45,
       isActive: true,
     },
@@ -1595,14 +1628,14 @@ async function main() {
       sectionId: roborockAppSection.id,
       role: "image",
       mediaType: "IMAGE",
-      url: HOME_ROBOROCK_APP_SECTION.imageUrl,
-      alt: HOME_ROBOROCK_APP_SECTION.imageAlt,
+      url: homeRoborockAppSection.imageUrl,
+      alt: homeRoborockAppSection.imageAlt,
       sortOrder: 0,
     },
   });
 
   await prisma.sectionItem.createMany({
-    data: HOME_ROBOROCK_APP_SECTION.items.map((item, index) => ({
+    data: homeRoborockAppSection.items.map((item, index) => ({
       sectionId: roborockAppSection.id,
       itemKey: item.itemKey,
       title: item.title,

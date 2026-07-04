@@ -1,8 +1,13 @@
 import * as service from "@/modules/client/service/client.service.js";
 import success from "@/shared/responses/success.js";
 
+function setPublicCacheHeaders(res, maxAgeSeconds = 60) {
+  res.set("Cache-Control", `public, max-age=${maxAgeSeconds}, stale-while-revalidate=${maxAgeSeconds * 2}`);
+}
+
 async function listProducts(req, res, next) {
   try {
+    setPublicCacheHeaders(res);
     return success(res, 200, "Client products retrieved successfully", await service.listProducts(req.validated));
   } catch (err) {
     next(err);
@@ -11,6 +16,7 @@ async function listProducts(req, res, next) {
 
 async function listCategories(req, res, next) {
   try {
+    setPublicCacheHeaders(res);
     return success(res, 200, "Client categories retrieved successfully", await service.listCategories(req.validated));
   } catch (err) {
     next(err);
@@ -19,6 +25,7 @@ async function listCategories(req, res, next) {
 
 async function listBranches(req, res, next) {
   try {
+    setPublicCacheHeaders(res, 30);
     return success(res, 200, "Client branches retrieved successfully", await service.listBranches(req.query));
   } catch (err) {
     next(err);
@@ -27,6 +34,7 @@ async function listBranches(req, res, next) {
 
 async function getCategoryBySlug(req, res, next) {
   try {
+    setPublicCacheHeaders(res);
     return success(res, 200, "Client category retrieved successfully", await service.getCategoryBySlug(req.params.slug));
   } catch (err) {
     next(err);
@@ -35,6 +43,7 @@ async function getCategoryBySlug(req, res, next) {
 
 async function getProductBySlug(req, res, next) {
   try {
+    setPublicCacheHeaders(res);
     return success(res, 200, "Client product retrieved successfully", await service.getProductBySlug(req.params.slug));
   } catch (err) {
     next(err);
@@ -43,6 +52,7 @@ async function getProductBySlug(req, res, next) {
 
 async function listBanners(req, res, next) {
   try {
+    setPublicCacheHeaders(res);
     return success(res, 200, "Client banners retrieved successfully", await service.listBanners(req.validated));
   } catch (err) {
     next(err);
@@ -51,6 +61,7 @@ async function listBanners(req, res, next) {
 
 async function listVideos(req, res, next) {
   try {
+    setPublicCacheHeaders(res);
     return success(res, 200, "Client videos retrieved successfully", await service.listVideos(req.validated));
   } catch (err) {
     next(err);
@@ -59,6 +70,7 @@ async function listVideos(req, res, next) {
 
 async function listPageSections(req, res, next) {
   try {
+    setPublicCacheHeaders(res);
     return success(res, 200, "Client page sections retrieved successfully", await service.listPageSections(req.validated));
   } catch (err) {
     next(err);
@@ -67,6 +79,7 @@ async function listPageSections(req, res, next) {
 
 async function getPageSection(req, res, next) {
   try {
+    setPublicCacheHeaders(res);
     return success(res, 200, "Client page section retrieved successfully", await service.getPageSection(req.params.key));
   } catch (err) {
     next(err);

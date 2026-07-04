@@ -1,7 +1,10 @@
 import * as repo from "@/modules/content-management/repository/content-management.repository.js";
 import prisma from "@/config/prisma.js";
 import { ROLES } from "@/shared/constants/roles.js";
+import { remember } from "@/shared/cache/memory-cache.js";
 import { estimateShippingFee } from "@/shared/services/shipping.service.js";
+
+const PUBLIC_CONTENT_CACHE_TTL_MS = 60_000;
 
 function pagination(page, limit, total) {
   return {
@@ -217,8 +220,8 @@ async function loadActiveBranchesWithStock(items, db = prisma) {
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
 
-  return Promise.all(
-    branches.map(async (branch) => {
+  if (!items.length) {
+    return branches.map((branch) => {
       const primaryImage = branch.images[0] || null;
 
       return {
@@ -229,10 +232,67 @@ async function loadActiveBranchesWithStock(items, db = prisma) {
         imageAlt: primaryImage?.alt || branch.name,
         latitude: branch.latitude == null ? null : Number(branch.latitude),
         longitude: branch.longitude == null ? null : Number(branch.longitude),
-        ...(await getBranchStockSummary(branch.id, items, db)),
+        stockStatus: null,
+        availableQuantity: 0,
+        requestedQuantity: 0,
       };
-    }),
+    });
+  }
+
+  const branchIds = branches.map((branch) => Number(branch.id));
+  const productIds = [...new Set(items.map((item) => Number(item.productId)))];
+  const stockRows = await db.inventory.groupBy({
+    by: ["productId", "warehouseId"],
+    where: {
+      productId: { in: productIds },
+      warehouse: { branchId: { in: branchIds } },
+    },
+    _sum: { availableQuantity: true },
+  });
+  const branchInventoryRows = await db.warehouse.findMany({
+    where: { branchId: { in: branchIds } },
+    select: { id: true, branchId: true },
+  });
+  const warehouseToBranchId = new Map(
+    branchInventoryRows.map((row) => [Number(row.id), Number(row.branchId)]),
   );
+  const branchProductStock = new Map();
+
+  stockRows.forEach((row) => {
+    const branchId = warehouseToBranchId.get(Number(row.warehouseId));
+    if (!branchId) return;
+
+    const stockKey = `${branchId}:${Number(row.productId)}`;
+    branchProductStock.set(
+      stockKey,
+      (branchProductStock.get(stockKey) || 0) + Number(row._sum.availableQuantity || 0),
+    );
+  });
+
+  return branches.map((branch) => {
+    const primaryImage = branch.images[0] || null;
+    const requestedQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
+    const availableQuantity = items.reduce((sum, item) => {
+      const available = branchProductStock.get(`${branch.id}:${item.productId}`) || 0;
+      return sum + Math.min(available, item.quantity);
+    }, 0);
+    const isInStock = items.every(
+      (item) => (branchProductStock.get(`${branch.id}:${item.productId}`) || 0) >= item.quantity,
+    );
+
+    return {
+      ...branch,
+      imageUrl: primaryImage?.imageUrl || null,
+      heroImageUrl: primaryImage?.imageUrl || null,
+      thumbnailUrl: primaryImage?.imageUrl || null,
+      imageAlt: primaryImage?.alt || branch.name,
+      latitude: branch.latitude == null ? null : Number(branch.latitude),
+      longitude: branch.longitude == null ? null : Number(branch.longitude),
+      stockStatus: isInStock ? "IN_STOCK" : availableQuantity > 0 ? "LOW_STOCK" : "OUT_OF_STOCK",
+      availableQuantity,
+      requestedQuantity,
+    };
+  });
 }
 
 async function resolveNearestBranchForOrder({ items, shipping, db = prisma }) {
@@ -286,12 +346,22 @@ async function getBranchStockSummary(branchId, items, db = prisma) {
 async function listProducts(query) {
   const page = Number(query.page || 1);
   const limit = Number(query.limit || 12);
-  const { items, total } = await repo.findProducts({
+  const cacheKey = `client:products:${JSON.stringify({
     ...query,
-    includeInactive: false,
-    skip: (page - 1) * limit,
-    take: limit,
-  });
+    page,
+    limit,
+  })}`;
+  const { items, total } = await remember(
+    cacheKey,
+    () => repo.findProducts({
+      ...query,
+      view: query.view || "catalog",
+      includeInactive: false,
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    PUBLIC_CONTENT_CACHE_TTL_MS,
+  );
 
   return { items, pagination: pagination(page, limit, total) };
 }
@@ -299,31 +369,53 @@ async function listProducts(query) {
 async function listCategories(query) {
   const page = Number(query.page || 1);
   const limit = Number(query.limit || 50);
-  const { items, total } = await repo.findCategories({
+  const cacheKey = `client:categories:${JSON.stringify({
     ...query,
-    status: "PUBLISHED",
-    skip: (page - 1) * limit,
-    take: limit,
-    sortBy: "sortOrder",
-    sortOrder: "asc",
-  });
+    page,
+    limit,
+  })}`;
+  const { items, total } = await remember(
+    cacheKey,
+    () => repo.findCategories({
+      ...query,
+      status: "PUBLISHED",
+      skip: (page - 1) * limit,
+      take: limit,
+      sortBy: "sortOrder",
+      sortOrder: "asc",
+    }),
+    PUBLIC_CONTENT_CACHE_TTL_MS,
+  );
 
   return { items, pagination: pagination(page, limit, total) };
 }
 
 async function listBranches(query = {}) {
-  const cartItems = parseCartItems(query.items);
-  const branches = await loadActiveBranchesWithStock(cartItems);
+  const cacheKey = `client:branches:${JSON.stringify({
+    items: query.items || "",
+    address: query.address || "",
+    latitude: query.latitude || "",
+    longitude: query.longitude || "",
+  })}`;
 
-  return sortBranchesForCustomer(branches, {
-    address: query.address,
-    latitude: toCoordinate(query.latitude),
-    longitude: toCoordinate(query.longitude),
-  }).map((branch, index) => ({
-    ...branch,
-    isRecommended: index === 0,
-    estimatedShippingFee: estimateShippingFee({ branch, destination: { address: query.address } }),
-  }));
+  return remember(
+    cacheKey,
+    async () => {
+      const cartItems = parseCartItems(query.items);
+      const branches = await loadActiveBranchesWithStock(cartItems);
+
+      return sortBranchesForCustomer(branches, {
+        address: query.address,
+        latitude: toCoordinate(query.latitude),
+        longitude: toCoordinate(query.longitude),
+      }).map((branch, index) => ({
+        ...branch,
+        isRecommended: index === 0,
+        estimatedShippingFee: estimateShippingFee({ branch, destination: { address: query.address } }),
+      }));
+    },
+    30_000,
+  );
 }
 
 async function assertBranchCanFulfillOrder(tx, branchId, items) {
@@ -648,32 +740,56 @@ async function createCustomerTicket(customerId, payload) {
 }
 
 async function getCategoryBySlug(slug) {
-  const category = await repo.findCategoryBySlug(slug, true);
+  const category = await remember(
+    `client:category:${slug}`,
+    () => repo.findCategoryBySlug(slug, true),
+    PUBLIC_CONTENT_CACHE_TTL_MS,
+  );
   if (!category) throw { status: 404, code: "CATEGORY_NOT_FOUND", message: "Category not found" };
   return category;
 }
 
 async function getProductBySlug(slug) {
-  const product = await repo.findProductBySlug(slug);
+  const product = await remember(
+    `client:product:${slug}`,
+    () => repo.findProductBySlug(slug),
+    PUBLIC_CONTENT_CACHE_TTL_MS,
+  );
   if (!product) throw { status: 404, code: "PRODUCT_NOT_FOUND", message: "Product not found" };
   return product;
 }
 
 async function listBanners(query) {
-  return repo.findActiveBanners({ pageKey: query.page });
+  return remember(
+    `client:banners:${query.page || ""}`,
+    () => repo.findActiveBanners({ pageKey: query.page }),
+    PUBLIC_CONTENT_CACHE_TTL_MS,
+  );
 }
 
 async function listVideos(query) {
-  return repo.findActiveVideos(query);
+  return remember(
+    `client:videos:${JSON.stringify(query || {})}`,
+    () => repo.findActiveVideos(query),
+    PUBLIC_CONTENT_CACHE_TTL_MS,
+  );
 }
 
 async function listPageSections(query) {
-  const sections = await repo.findPageSections({ ...query, status: "ACTIVE" });
+  const sections = await remember(
+    `client:page-sections:${JSON.stringify(query || {})}`,
+    () => repo.findPageSections({ ...query, status: "ACTIVE" }),
+    PUBLIC_CONTENT_CACHE_TTL_MS,
+  );
   return sections.map(formatPageSection);
 }
 
 async function getPageSection(key) {
-  const section = await repo.findPageSectionByKey(key, true);
+  const section = await remember(
+    `client:page-section:${key}`,
+    () => repo.findPageSectionByKey(key, true),
+    PUBLIC_CONTENT_CACHE_TTL_MS,
+  );
   if (!section) throw { status: 404, code: "PAGE_SECTION_NOT_FOUND", message: "Page section not found" };
   return formatPageSection(section);
 }

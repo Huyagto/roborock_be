@@ -11,6 +11,54 @@ const productInclude = {
   },
 };
 
+const productCatalogSelect = {
+  id: true,
+  name: true,
+  slug: true,
+  sku: true,
+  brand: true,
+  badge: true,
+  shortDescription: true,
+  priceOnline: true,
+  thumbnail: true,
+  isFeatured: true,
+  status: true,
+  displayStatus: true,
+  category: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+    },
+  },
+  images: {
+    where: { deletedAt: null },
+    orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+    take: 2,
+    select: {
+      imageUrl: true,
+      alt: true,
+      role: true,
+      isPrimary: true,
+      sortOrder: true,
+      width: true,
+      height: true,
+    },
+  },
+  variants: {
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    take: 4,
+    select: {
+      id: true,
+      name: true,
+      colorName: true,
+      colorHex: true,
+      thumbnail: true,
+      sortOrder: true,
+    },
+  },
+};
+
 function categoryWhere({ search, status, parentId, activeOnly = false } = {}) {
   const where = {};
   if (activeOnly) where.status = "PUBLISHED";
@@ -131,7 +179,14 @@ function productWhere({ search, categoryId, categorySlug, status, isFeatured, in
   return where;
 }
 
-async function findProducts({ skip = 0, take = 12, sortBy = "createdAt", sortOrder = "desc", ...filters } = {}) {
+async function findProducts({
+  skip = 0,
+  take = 12,
+  sortBy = "createdAt",
+  sortOrder = "desc",
+  view = "full",
+  ...filters
+} = {}) {
   const where = productWhere(filters);
   const [items, total] = await Promise.all([
     prisma.product.findMany({
@@ -139,7 +194,9 @@ async function findProducts({ skip = 0, take = 12, sortBy = "createdAt", sortOrd
       skip,
       take,
       orderBy: { [sortBy]: sortOrder },
-      include: productInclude,
+      ...(view === "catalog"
+        ? { select: productCatalogSelect }
+        : { include: productInclude }),
     }),
     prisma.product.count({ where }),
   ]);

@@ -1,0 +1,292 @@
+{
+  "https://roborock.com.vn/cdn/shop/files/banner_saros_10.jpg?v=1741855003": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168432/roborock/db-media/banner-saros-10-f10443c05bce.jpg",
+    "publicId": "roborock/db-media/banner-saros-10-f10443c05bce",
+    "width": 3000,
+    "height": 2250,
+    "bytes": 1039191,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:33:53.538Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/phu-kien-may-hut-bui_db1c38ba-717a-4627-a2ca-b677f8329edf.jpg?v=1745831037": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168434/roborock/db-media/phu-kien-may-hut-bui-db1c38ba-717a-4627-a2ca-b677f8329edf-0c93cdc8e42d.jpg",
+    "publicId": "roborock/db-media/phu-kien-may-hut-bui-db1c38ba-717a-4627-a2ca-b677f8329edf-0c93cdc8e42d",
+    "width": 2000,
+    "height": 1500,
+    "bytes": 280142,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:33:55.593Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/1800_x_1013_4cb7f4a8-7358-49e1-a0fd-3b4d54b70b67.jpg?v=1779678340": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168437/roborock/db-media/1800-x-1013-4cb7f4a8-7358-49e1-a0fd-3b4d54b70b67-fb5e23f18a3d.jpg",
+    "publicId": "roborock/db-media/1800-x-1013-4cb7f4a8-7358-49e1-a0fd-3b4d54b70b67-fb5e23f18a3d",
+    "width": 1800,
+    "height": 1013,
+    "bytes": 103652,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:33:57.944Z"
+  },
+  "https://roborock.com.vn/cdn/shop/videos/c/vp/312177d5d70c4b0e93479f2be79f7baa/312177d5d70c4b0e93479f2be79f7baa.HD-1080p-7.2Mbps-82170092.mp4?v=0": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/video/upload/v1783168439/roborock/db-media/312177d5d70c4b0e93479f2be79f7baa-hd-1080p-7-2mbps-82170092-c31c94d6cda2.mp4",
+    "publicId": "roborock/db-media/312177d5d70c4b0e93479f2be79f7baa-hd-1080p-7-2mbps-82170092-c31c94d6cda2",
+    "width": 1920,
+    "height": 1080,
+    "bytes": 12662794,
+    "mediaType": "VIDEO",
+    "mimeType": "video/mp4",
+    "uploadedAt": "2026-07-04T12:34:00.880Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/preview_images/312177d5d70c4b0e93479f2be79f7baa.thumbnail.0000000000.jpg?v=1776754705&width=3840": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168442/roborock/db-media/312177d5d70c4b0e93479f2be79f7baa-thumbnail-0000000000-37b5bca81f63.jpg",
+    "publicId": "roborock/db-media/312177d5d70c4b0e93479f2be79f7baa-thumbnail-0000000000-37b5bca81f63",
+    "width": 3840,
+    "height": 2160,
+    "bytes": 374910,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:03.723Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/Thumbnail_website_O-Tech_6_eed229ae-3cfe-4281-b07a-731f31963a8b.png?v=1768649780": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168444/roborock/db-media/thumbnail-website-o-tech-6-eed229ae-3cfe-4281-b07a-731f31963a8b-1d271bfa7d1a.png",
+    "publicId": "roborock/db-media/thumbnail-website-o-tech-6-eed229ae-3cfe-4281-b07a-731f31963a8b-1d271bfa7d1a",
+    "width": 1000,
+    "height": 1000,
+    "bytes": 397646,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:05.773Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/Thumbnail_Roborock_1.png?v=1768648952": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168447/roborock/db-media/thumbnail-roborock-1-4cdfa3b42fe8.png",
+    "publicId": "roborock/db-media/thumbnail-roborock-1-4cdfa3b42fe8",
+    "width": 1000,
+    "height": 1000,
+    "bytes": 726092,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:08.365Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/tien-ich-thong-minh-roborock-app_2.png?v=1725016636&width=1200": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168453/roborock/db-media/tien-ich-thong-minh-roborock-app-2-887b0d874353.png",
+    "publicId": "roborock/db-media/tien-ich-thong-minh-roborock-app-2-887b0d874353",
+    "width": 1200,
+    "height": 768,
+    "bytes": 1064596,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:14.153Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/tien-ich-thong-minh-roborock-app_5.png?v=1725016631&width=1200": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168455/roborock/db-media/tien-ich-thong-minh-roborock-app-5-827f4595ad1c.png",
+    "publicId": "roborock/db-media/tien-ich-thong-minh-roborock-app-5-827f4595ad1c",
+    "width": 1200,
+    "height": 1468,
+    "bytes": 2263734,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:16.401Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/tien-ich-thong-minh-roborock-app_1.png?v=1725016636&width=1200": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168457/roborock/db-media/tien-ich-thong-minh-roborock-app-1-58e5e56a2a3c.png",
+    "publicId": "roborock/db-media/tien-ich-thong-minh-roborock-app-1-58e5e56a2a3c",
+    "width": 1200,
+    "height": 1468,
+    "bytes": 1032931,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:18.141Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/tien-ich-thong-minh-roborock-app_4.png?v=1725016636&width=1200": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168459/roborock/db-media/tien-ich-thong-minh-roborock-app-4-7b49b38a093c.png",
+    "publicId": "roborock/db-media/tien-ich-thong-minh-roborock-app-4-7b49b38a093c",
+    "width": 1200,
+    "height": 768,
+    "bytes": 1374743,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:19.831Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/anh-minh-hoa-4.jpg?v=1724990259&width=900": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168460/roborock/db-media/anh-minh-hoa-4-8a8e1d462762.jpg",
+    "publicId": "roborock/db-media/anh-minh-hoa-4-8a8e1d462762",
+    "width": 809,
+    "height": 853,
+    "bytes": 77261,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:21.673Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/anh-minh-hoa-5.jpg?v=1724990373&width=900": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168462/roborock/db-media/anh-minh-hoa-5-ff3ba7c4e212.jpg",
+    "publicId": "roborock/db-media/anh-minh-hoa-5-ff3ba7c4e212",
+    "width": 480,
+    "height": 853,
+    "bytes": 47068,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:23.424Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/anh-minh-hoa-6.jpg?v=1724990372&width=900": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168464/roborock/db-media/anh-minh-hoa-6-fba504c50e03.jpg",
+    "publicId": "roborock/db-media/anh-minh-hoa-6-fba504c50e03",
+    "width": 682,
+    "height": 853,
+    "bytes": 83355,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:25.211Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_2.jpg?v=1727174628&width=1080": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
+    "publicId": "roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb",
+    "width": 1080,
+    "height": 1080,
+    "bytes": 75664,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:26.983Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_4.jpg?v=1727174628&width=1080": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
+    "publicId": "roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f",
+    "width": 1080,
+    "height": 1080,
+    "bytes": 118191,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:29.824Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/roborock_hanh_trinh_10_nam_-_milestones_3.jpg?v=1727174628&width=1080": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168472/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-3-9fcf9ff23b64.jpg",
+    "publicId": "roborock/db-media/roborock-hanh-trinh-10-nam-milestones-3-9fcf9ff23b64",
+    "width": 1080,
+    "height": 1080,
+    "bytes": 91094,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:32.823Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_2.png?height=200&v=1725000162": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168473/roborock/db-media/giai-thuong-roborock-2-dc0fa8fe9fa6.png",
+    "publicId": "roborock/db-media/giai-thuong-roborock-2-dc0fa8fe9fa6",
+    "width": 100,
+    "height": 100,
+    "bytes": 10812,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:35.058Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_3.png?height=200&v=1725000162": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168476/roborock/db-media/giai-thuong-roborock-3-37e9775fbd0f.png",
+    "publicId": "roborock/db-media/giai-thuong-roborock-3-37e9775fbd0f",
+    "width": 100,
+    "height": 100,
+    "bytes": 13090,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:37.109Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_4.png?height=200&v=1725000162": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168478/roborock/db-media/giai-thuong-roborock-4-87e3bbbc30f6.png",
+    "publicId": "roborock/db-media/giai-thuong-roborock-4-87e3bbbc30f6",
+    "width": 100,
+    "height": 100,
+    "bytes": 13711,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:39.185Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_5.png?height=224&v=1725000162": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168480/roborock/db-media/giai-thuong-roborock-5-c25ee0681562.png",
+    "publicId": "roborock/db-media/giai-thuong-roborock-5-c25ee0681562",
+    "width": 100,
+    "height": 100,
+    "bytes": 7891,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:40.743Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_6.png?height=200&v=1725000792": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168481/roborock/db-media/giai-thuong-roborock-6-8e5dd4523700.png",
+    "publicId": "roborock/db-media/giai-thuong-roborock-6-8e5dd4523700",
+    "width": 100,
+    "height": 100,
+    "bytes": 11581,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:42.513Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_7.png?height=200&v=1725000792": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168483/roborock/db-media/giai-thuong-roborock-7-abf932aba5ed.png",
+    "publicId": "roborock/db-media/giai-thuong-roborock-7-abf932aba5ed",
+    "width": 100,
+    "height": 100,
+    "bytes": 15263,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:44.427Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_8.png?height=200&v=1725000792": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168485/roborock/db-media/giai-thuong-roborock-8-cbdc185b9e0a.png",
+    "publicId": "roborock/db-media/giai-thuong-roborock-8-cbdc185b9e0a",
+    "width": 100,
+    "height": 100,
+    "bytes": 15078,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:46.013Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/giai_thuong_roborock_9.png?height=200&v=1725000791": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168486/roborock/db-media/giai-thuong-roborock-9-d5fbf715a440.png",
+    "publicId": "roborock/db-media/giai-thuong-roborock-9-d5fbf715a440",
+    "width": 100,
+    "height": 100,
+    "bytes": 13079,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:47.512Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/LIFESTYLE_SAROS_20_SERIES.png?v=1770370333": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168491/roborock/db-media/lifestyle-saros-20-series-12d229b08b3c.png",
+    "publicId": "roborock/db-media/lifestyle-saros-20-series-12d229b08b3c",
+    "width": 2400,
+    "height": 1800,
+    "bytes": 6724056,
+    "mediaType": "IMAGE",
+    "mimeType": "image/png",
+    "uploadedAt": "2026-07-04T12:34:52.045Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/roborock_vietnam_2024.jpg?v=1725376411": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168492/roborock/db-media/roborock-vietnam-2024-0851885c17ae.jpg",
+    "publicId": "roborock/db-media/roborock-vietnam-2024-0851885c17ae",
+    "width": 1792,
+    "height": 786,
+    "bytes": 156594,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:53.496Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/RBR_HeadBanner_Anh_bia_gioi_thieu.jpg?v=1724989484&width=2200": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168494/roborock/db-media/rbr-headbanner-anh-bia-gioi-thieu-3d512dff928e.jpg",
+    "publicId": "roborock/db-media/rbr-headbanner-anh-bia-gioi-thieu-3d512dff928e",
+    "width": 2200,
+    "height": 1233,
+    "bytes": 333481,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:55.503Z"
+  },
+  "https://roborock.com.vn/cdn/shop/files/anh_minh_hoa_8.jpg?v=1724993137&width=800": {
+    "cloudinaryUrl": "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168496/roborock/db-media/anh-minh-hoa-8-55de1f85b9ca.jpg",
+    "publicId": "roborock/db-media/anh-minh-hoa-8-55de1f85b9ca",
+    "width": 766,
+    "height": 853,
+    "bytes": 61531,
+    "mediaType": "IMAGE",
+    "mimeType": "image/jpeg",
+    "uploadedAt": "2026-07-04T12:34:57.150Z"
+  }
+}
