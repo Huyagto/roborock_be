@@ -50,7 +50,9 @@ function normalizeText(value) {
 }
 
 function getDistrictNumber(value) {
-  const match = normalizeText(value).match(/(?:quan|q|district)\s*\.?\s*(\d{1,2})(?:\D|$)/);
+  const match = normalizeText(value).match(
+    /(?:quan|q|district)\s*\.?\s*(\d{1,2})(?:\D|$)/,
+  );
   return match ? Number(match[1]) : null;
 }
 
@@ -59,9 +61,9 @@ const HCMC_DISTRICT_CENTERS = new Map([
   [2, { latitude: 10.7873, longitude: 106.7498 }],
   [3, { latitude: 10.7844, longitude: 106.6844 }],
   [4, { latitude: 10.7578, longitude: 106.7013 }],
-  [5, { latitude: 10.7540, longitude: 106.6634 }],
+  [5, { latitude: 10.754, longitude: 106.6634 }],
   [6, { latitude: 10.7469, longitude: 106.6353 }],
-  [7, { latitude: 10.7340, longitude: 106.7216 }],
+  [7, { latitude: 10.734, longitude: 106.7216 }],
   [8, { latitude: 10.7241, longitude: 106.6286 }],
   [9, { latitude: 10.8428, longitude: 106.8287 }],
   [10, { latitude: 10.7746, longitude: 106.6674 }],
@@ -69,9 +71,35 @@ const HCMC_DISTRICT_CENTERS = new Map([
   [12, { latitude: 10.8672, longitude: 106.6413 }],
 ]);
 
-function inferCoordinatesFromAddress(branches, address) {
-  const normalizedAddress = normalizeText(address);
+function inferCoordinatesFromAddress(branches, normalizedLocationText) {
+  const normalizedAddress = normalizeText(normalizedLocationText);
   if (!normalizedAddress) return null;
+
+  const containsDistrictAlias = (districtNumber) =>
+    new RegExp(`(?:^|[^a-z0-9])quan\\s+${districtNumber}(?:[^a-z0-9]|$)`).test(
+      normalizedAddress,
+    ) ||
+    new RegExp(`(?:^|[^a-z0-9])q${districtNumber}(?:[^a-z0-9]|$)`).test(
+      normalizedAddress,
+    );
+
+  if (
+    containsDistrictAlias(7) ||
+    ["tan hung", "nguyen thi thap"].some((keyword) =>
+      normalizedAddress.includes(keyword),
+    )
+  ) {
+    return { latitude: 10.738021, longitude: 106.713173 };
+  }
+
+  if (
+    containsDistrictAlias(1) ||
+    ["ben nghe", "nguyen hue"].some((keyword) =>
+      normalizedAddress.includes(keyword),
+    )
+  ) {
+    return { latitude: 10.773615, longitude: 106.703051 };
+  }
 
   const addressDistrictNumber = getDistrictNumber(normalizedAddress);
   const districtCenter = HCMC_DISTRICT_CENTERS.get(addressDistrictNumber);
@@ -82,13 +110,22 @@ function inferCoordinatesFromAddress(branches, address) {
 
     const branchDistrict = normalizeText(branch.district);
     const branchDistrictNumber = getDistrictNumber(branchDistrict);
-    if (addressDistrictNumber != null && branchDistrictNumber === addressDistrictNumber) return true;
+    if (
+      addressDistrictNumber != null &&
+      branchDistrictNumber === addressDistrictNumber
+    )
+      return true;
 
-    return branchDistrict.length >= 3 && normalizedAddress.includes(branchDistrict);
+    return (
+      branchDistrict.length >= 3 && normalizedAddress.includes(branchDistrict)
+    );
   });
 
   return matchedBranch
-    ? { latitude: Number(matchedBranch.latitude), longitude: Number(matchedBranch.longitude) }
+    ? {
+        latitude: Number(matchedBranch.latitude),
+        longitude: Number(matchedBranch.longitude),
+      }
     : null;
 }
 
@@ -118,7 +155,8 @@ function haversineDistanceKm(from, to) {
 
 function formatDistance(distanceKm) {
   if (!Number.isFinite(distanceKm)) return null;
-  if (distanceKm < 1) return `${Math.max(100, Math.round(distanceKm * 1000 / 100) * 100)} m`;
+  if (distanceKm < 1)
+    return `${Math.max(100, Math.round((distanceKm * 1000) / 100) * 100)} m`;
   return `${distanceKm.toFixed(distanceKm >= 10 ? 0 : 1)} km`;
 }
 
@@ -129,7 +167,9 @@ function getLocationMatchScore(branch, normalizedAddress) {
   const branchCity = normalizeText(branch.city);
   const address = normalizeText(normalizedAddress);
 
-  const districtMatched = branchDistrict ? address.includes(branchDistrict) : false;
+  const districtMatched = branchDistrict
+    ? address.includes(branchDistrict)
+    : false;
   const cityMatched = branchCity ? address.includes(branchCity) : false;
 
   if (districtMatched && cityMatched) return 0;
@@ -138,27 +178,52 @@ function getLocationMatchScore(branch, normalizedAddress) {
   return 3;
 }
 
-function sortBranchesForCustomer(branches, { address = "", latitude = null, longitude = null, requireInStock = false } = {}) {
-  const normalizedAddress = normalizeText(address);
+function sortBranchesForCustomer(
+  branches,
+  {
+    address = "",
+    districtName = "",
+    wardName = "",
+    latitude = null,
+    longitude = null,
+    requireInStock = false,
+  } = {},
+) {
+  const normalizedLocationText = normalizeText(
+    `${address} ${districtName} ${wardName}`,
+  );
   const explicitCoordinates =
     Number.isFinite(latitude) && Number.isFinite(longitude)
       ? { latitude: Number(latitude), longitude: Number(longitude) }
       : null;
-  const customerCoordinates = explicitCoordinates || inferCoordinatesFromAddress(branches, normalizedAddress);
+  const inferredCoordinates = explicitCoordinates
+    ? null
+    : inferCoordinatesFromAddress(branches, normalizedLocationText);
+  const customerCoordinates = explicitCoordinates || inferredCoordinates;
 
   const scoredBranches = branches
     .filter((branch) => !requireInStock || branch.stockStatus === "IN_STOCK")
     .map((branch) => {
-      const hasCoordinates = customerCoordinates && branch.latitude != null && branch.longitude != null;
+      const hasCoordinates =
+        customerCoordinates &&
+        branch.latitude != null &&
+        branch.longitude != null;
       const distanceKm = hasCoordinates
         ? haversineDistanceKm(customerCoordinates, {
-          latitude: Number(branch.latitude),
-          longitude: Number(branch.longitude),
-        })
+            latitude: Number(branch.latitude),
+            longitude: Number(branch.longitude),
+          })
         : null;
-      const locationMatchScore = getLocationMatchScore(branch, normalizedAddress);
-      const stockRank = branch.stockStatus === "IN_STOCK" ? 0 : branch.stockStatus === "LOW_STOCK" ? 1 : 2;
-
+      const locationMatchScore = getLocationMatchScore(
+        branch,
+        normalizedLocationText,
+      );
+      const stockRank =
+        branch.stockStatus === "IN_STOCK"
+          ? 0
+          : branch.stockStatus === "LOW_STOCK"
+            ? 1
+            : 2;
       return {
         ...branch,
         distanceKm,
@@ -168,12 +233,17 @@ function sortBranchesForCustomer(branches, { address = "", latitude = null, long
       };
     });
 
-  return scoredBranches.sort((left, right) => {
-    if (left.stockRank !== right.stockRank) return left.stockRank - right.stockRank;
+  const sortedBranches = scoredBranches.sort((left, right) => {
+    if (left.stockRank !== right.stockRank)
+      return left.stockRank - right.stockRank;
 
     const leftHasDistance = Number.isFinite(left.distanceKm);
     const rightHasDistance = Number.isFinite(right.distanceKm);
-    if (leftHasDistance && rightHasDistance && left.distanceKm !== right.distanceKm) {
+    if (
+      leftHasDistance &&
+      rightHasDistance &&
+      left.distanceKm !== right.distanceKm
+    ) {
       return left.distanceKm - right.distanceKm;
     }
     if (leftHasDistance !== rightHasDistance) {
@@ -190,6 +260,23 @@ function sortBranchesForCustomer(branches, { address = "", latitude = null, long
 
     return String(left.name || "").localeCompare(String(right.name || ""));
   });
+
+  console.log("Branch sorting for checkout", {
+    address,
+    districtName,
+    wardName,
+    latitude,
+    longitude,
+    inferredCoordinates,
+    branches: sortedBranches.map((branch) => ({
+      name: branch.name,
+      stockStatus: branch.stockStatus,
+      distanceKm: branch.distanceKm,
+      locationMatchScore: branch.locationMatchScore,
+    })),
+  });
+
+  return sortedBranches;
 }
 
 async function loadActiveBranchesWithStock(items, db = prisma) {
@@ -267,19 +354,26 @@ async function loadActiveBranchesWithStock(items, db = prisma) {
     const stockKey = `${branchId}:${Number(row.productId)}`;
     branchProductStock.set(
       stockKey,
-      (branchProductStock.get(stockKey) || 0) + Number(row._sum.availableQuantity || 0),
+      (branchProductStock.get(stockKey) || 0) +
+        Number(row._sum.availableQuantity || 0),
     );
   });
 
   return branches.map((branch) => {
     const primaryImage = branch.images[0] || null;
-    const requestedQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
+    const requestedQuantity = items.reduce(
+      (sum, item) => sum + item.quantity,
+      0,
+    );
     const availableQuantity = items.reduce((sum, item) => {
-      const available = branchProductStock.get(`${branch.id}:${item.productId}`) || 0;
+      const available =
+        branchProductStock.get(`${branch.id}:${item.productId}`) || 0;
       return sum + Math.min(available, item.quantity);
     }, 0);
     const isInStock = items.every(
-      (item) => (branchProductStock.get(`${branch.id}:${item.productId}`) || 0) >= item.quantity,
+      (item) =>
+        (branchProductStock.get(`${branch.id}:${item.productId}`) || 0) >=
+        item.quantity,
     );
 
     return {
@@ -290,7 +384,11 @@ async function loadActiveBranchesWithStock(items, db = prisma) {
       imageAlt: primaryImage?.alt || branch.name,
       latitude: branch.latitude == null ? null : Number(branch.latitude),
       longitude: branch.longitude == null ? null : Number(branch.longitude),
-      stockStatus: isInStock ? "IN_STOCK" : availableQuantity > 0 ? "LOW_STOCK" : "OUT_OF_STOCK",
+      stockStatus: isInStock
+        ? "IN_STOCK"
+        : availableQuantity > 0
+          ? "LOW_STOCK"
+          : "OUT_OF_STOCK",
       availableQuantity,
       requestedQuantity,
     };
@@ -299,8 +397,11 @@ async function loadActiveBranchesWithStock(items, db = prisma) {
 
 async function resolveNearestBranchForOrder({ items, shipping, db = prisma }) {
   const branches = await loadActiveBranchesWithStock(items, db);
+  console.log("Shipping received:", shipping);
   const sortedBranches = sortBranchesForCustomer(branches, {
     address: shipping?.address,
+    districtName: shipping?.districtName,
+    wardName: shipping?.wardName,
     latitude: toCoordinate(shipping?.latitude),
     longitude: toCoordinate(shipping?.longitude),
   });
@@ -331,14 +432,21 @@ async function getBranchStockSummary(branchId, items, db = prisma) {
     stockRows.map((row) => [row.productId, row._sum.availableQuantity || 0]),
   );
   const availableQuantity = items.reduce(
-    (sum, item) => sum + Math.min(stockByProduct.get(item.productId) || 0, item.quantity),
+    (sum, item) =>
+      sum + Math.min(stockByProduct.get(item.productId) || 0, item.quantity),
     0,
   );
   const requestedQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
-  const isInStock = items.every((item) => (stockByProduct.get(item.productId) || 0) >= item.quantity);
+  const isInStock = items.every(
+    (item) => (stockByProduct.get(item.productId) || 0) >= item.quantity,
+  );
 
   return {
-    stockStatus: isInStock ? "IN_STOCK" : availableQuantity > 0 ? "LOW_STOCK" : "OUT_OF_STOCK",
+    stockStatus: isInStock
+      ? "IN_STOCK"
+      : availableQuantity > 0
+        ? "LOW_STOCK"
+        : "OUT_OF_STOCK",
     availableQuantity,
     requestedQuantity,
   };
@@ -354,13 +462,14 @@ async function listProducts(query) {
   })}`;
   const { items, total } = await remember(
     cacheKey,
-    () => repo.findProducts({
-      ...query,
-      view: query.view || "catalog",
-      includeInactive: false,
-      skip: (page - 1) * limit,
-      take: limit,
-    }),
+    () =>
+      repo.findProducts({
+        ...query,
+        view: query.view || "catalog",
+        includeInactive: false,
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
     PUBLIC_CONTENT_CACHE_TTL_MS,
   );
 
@@ -377,14 +486,15 @@ async function listCategories(query) {
   })}`;
   const { items, total } = await remember(
     cacheKey,
-    () => repo.findCategories({
-      ...query,
-      status: "PUBLISHED",
-      skip: (page - 1) * limit,
-      take: limit,
-      sortBy: "sortOrder",
-      sortOrder: "asc",
-    }),
+    () =>
+      repo.findCategories({
+        ...query,
+        status: "PUBLISHED",
+        skip: (page - 1) * limit,
+        take: limit,
+        sortBy: "sortOrder",
+        sortOrder: "asc",
+      }),
     PUBLIC_CONTENT_CACHE_TTL_MS,
   );
 
@@ -392,6 +502,7 @@ async function listCategories(query) {
 }
 
 async function listBranches(query = {}) {
+  console.log("Checkout branch query", query);
   const cacheKey = `client:branches:${JSON.stringify({
     items: query.items || "",
     address: query.address || "",
@@ -399,37 +510,44 @@ async function listBranches(query = {}) {
     longitude: query.longitude || "",
     districtId: query.districtId || "",
     wardCode: query.wardCode || "",
+    districtName: query.districtName || "",
+    wardName: query.wardName || "",
   })}`;
 
-  return remember(
-    cacheKey,
-    async () => {
+  const computeBranches = async () => {
       const cartItems = parseCartItems(query.items);
       const branches = await loadActiveBranchesWithStock(cartItems);
       const sortedBranches = sortBranchesForCustomer(branches, {
         address: query.address,
+        districtName: query.districtName,
+        wardName: query.wardName,
         latitude: toCoordinate(query.latitude),
         longitude: toCoordinate(query.longitude),
       });
       const districtId = Number(query.districtId);
       const wardCode = String(query.wardCode || "").trim();
-      const mappedAddress = Number.isInteger(districtId) && districtId > 0 && wardCode
-        ? { toDistrictId: districtId, toWardCode: wardCode }
-        : null;
+      const mappedAddress =
+        Number.isInteger(districtId) && districtId > 0 && wardCode
+          ? { toDistrictId: districtId, toWardCode: wardCode }
+          : null;
       const productIds = [...new Set(cartItems.map((item) => item.productId))];
       const products = productIds.length
         ? await prisma.product.findMany({
-          where: { id: { in: productIds } },
-          select: { id: true, weight: true, priceOnline: true },
-        })
+            where: { id: { in: productIds } },
+            select: { id: true, weight: true, priceOnline: true },
+          })
         : [];
-      const productsById = new Map(products.map((product) => [Number(product.id), product]));
+      const productsById = new Map(
+        products.map((product) => [Number(product.id), product]),
+      );
       const calculatedWeight = cartItems.reduce((total, item) => {
         const weight = Number(productsById.get(item.productId)?.weight || 0);
         return total + (Number.isFinite(weight) ? weight * item.quantity : 0);
       }, 0);
       const insuranceValue = cartItems.reduce((total, item) => {
-        const price = Number(productsById.get(item.productId)?.priceOnline || 0);
+        const price = Number(
+          productsById.get(item.productId)?.priceOnline || 0,
+        );
         return total + (Number.isFinite(price) ? price * item.quantity : 0);
       }, 0);
       const parcel = {
@@ -441,57 +559,74 @@ async function listBranches(query = {}) {
         insuranceValue: Math.max(0, Math.round(insuranceValue)),
       };
 
-      return Promise.all(sortedBranches.map(async (branch, index) => {
-        const localFee = estimateShippingFee({ branch, destination: { address: query.address } });
-        const isRecommended = index === 0;
-        const isGhnCandidate = isRecommended || branch.stockStatus === "IN_STOCK";
-
-        if (!isGhnCandidate) {
-          return { ...branch, isRecommended, estimatedShippingFee: localFee };
-        }
-
-        if (!mappedAddress) {
-          console.warn("GHN fee failed, fallback to local estimate", {
-            address: query.address || "",
-            branchName: branch.name,
-            branchEmail: branch.email,
-            mappedDistrict: null,
-            mappedWard: null,
-            reason: "Checkout did not provide districtId/wardCode",
+      return Promise.all(
+        sortedBranches.map(async (branch, index) => {
+          const localFee = estimateShippingFee({
+            branch,
+            destination: { address: query.address },
           });
-          return { ...branch, isRecommended, estimatedShippingFee: localFee };
-        }
+          const isRecommended = index === 0;
+          const isGhnCandidate =
+            isRecommended || branch.stockStatus === "IN_STOCK";
 
-        let shopId = null;
-        try {
-          shopId = getGhnShopId(branch);
-          const result = await calculateGhnFee(shopId, { ...mappedAddress, ...parcel });
-          console.debug("GHN checkout fee", {
-            address: query.address || "",
-            branchName: branch.name,
-            branchEmail: branch.email,
-            shopId,
-            mappedDistrict: mappedAddress.toDistrictId,
-            mappedWard: mappedAddress.toWardCode,
-            fee: result.fee,
-          });
-          return { ...branch, isRecommended, estimatedShippingFee: Number(result.fee) };
-        } catch (error) {
-          console.warn("GHN fee failed, fallback to local estimate", {
-            address: query.address || "",
-            branchName: branch.name,
-            branchEmail: branch.email,
-            shopId,
-            mappedDistrict: mappedAddress?.toDistrictId || null,
-            mappedWard: mappedAddress?.toWardCode || null,
-            reason: error?.message || String(error),
-          });
-          return { ...branch, isRecommended, estimatedShippingFee: localFee };
-        }
-      }));
-    },
-    30_000,
-  );
+          if (!isGhnCandidate) {
+            return { ...branch, isRecommended, estimatedShippingFee: localFee };
+          }
+
+          if (!mappedAddress) {
+            console.warn("GHN fee failed, fallback to local estimate", {
+              address: query.address || "",
+              branchName: branch.name,
+              branchEmail: branch.email,
+              mappedDistrict: null,
+              mappedWard: null,
+              reason: "Checkout did not provide districtId/wardCode",
+            });
+            return { ...branch, isRecommended, estimatedShippingFee: localFee };
+          }
+
+          let shopId = null;
+          try {
+            shopId = getGhnShopId(branch);
+            const result = await calculateGhnFee(shopId, {
+              ...mappedAddress,
+              ...parcel,
+            });
+            console.debug("GHN checkout fee", {
+              address: query.address || "",
+              branchName: branch.name,
+              branchEmail: branch.email,
+              shopId,
+              mappedDistrict: mappedAddress.toDistrictId,
+              mappedWard: mappedAddress.toWardCode,
+              fee: result.fee,
+            });
+            return {
+              ...branch,
+              isRecommended,
+              estimatedShippingFee: Number(result.fee),
+            };
+          } catch (error) {
+            console.warn("GHN fee failed, fallback to local estimate", {
+              address: query.address || "",
+              branchName: branch.name,
+              branchEmail: branch.email,
+              shopId,
+              mappedDistrict: mappedAddress?.toDistrictId || null,
+              mappedWard: mappedAddress?.toWardCode || null,
+              reason: error?.message || String(error),
+            });
+            return { ...branch, isRecommended, estimatedShippingFee: localFee };
+          }
+        }),
+      );
+  };
+
+  if (process.env.NODE_ENV !== "production") {
+    return computeBranches();
+  }
+
+  return remember(cacheKey, computeBranches, 30_000);
 }
 
 async function findServiceStaffRecipients(tx, branchId) {
@@ -578,12 +713,24 @@ async function createOnlineOrder(customerId, payload) {
         displayStatus: "ACTIVE",
         deletedAt: null,
       },
-      select: { id: true, name: true, sku: true, priceOnline: true, weight: true },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        priceOnline: true,
+        weight: true,
+      },
     });
-    const productMap = new Map(products.map((product) => [product.id, product]));
+    const productMap = new Map(
+      products.map((product) => [product.id, product]),
+    );
 
     if (productMap.size !== payload.items.length) {
-      throw { status: 400, code: "PRODUCT_NOT_AVAILABLE", message: "Some products are not available" };
+      throw {
+        status: 400,
+        code: "PRODUCT_NOT_AVAILABLE",
+        message: "Some products are not available",
+      };
     }
 
     const orderItems = payload.items.map((item) => {
@@ -601,14 +748,24 @@ async function createOnlineOrder(customerId, payload) {
       db: tx,
     });
 
-
-    const subtotal = orderItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
-    let shippingFee = estimateShippingFee({ branch: selectedBranch, destination: payload.shipping });
+    const subtotal = orderItems.reduce(
+      (sum, item) => sum + item.quantity * item.price,
+      0,
+    );
+    let shippingFee = estimateShippingFee({
+      branch: selectedBranch,
+      destination: payload.shipping,
+    });
     if (payload.shipping.districtId && payload.shipping.wardCode) {
       try {
         const weight = orderItems.reduce((sum, item) => {
-          const productWeight = Number(productMap.get(item.productId)?.weight || 0);
-          return sum + (Number.isFinite(productWeight) ? productWeight * item.quantity : 0);
+          const productWeight = Number(
+            productMap.get(item.productId)?.weight || 0,
+          );
+          return (
+            sum +
+            (Number.isFinite(productWeight) ? productWeight * item.quantity : 0)
+          );
         }, 0);
         const feeResult = await calculateGhnFee(getGhnShopId(selectedBranch), {
           toDistrictId: payload.shipping.districtId,
@@ -634,7 +791,9 @@ async function createOnlineOrder(customerId, payload) {
       payload.shipping.phone,
       payload.shipping.email,
       payload.shipping.address,
-    ].filter(Boolean).join(" | ");
+    ]
+      .filter(Boolean)
+      .join(" | ");
 
     const temporaryOrderCode = `TMP-${customerId}-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
     const createdOrder = await tx.order.create({
@@ -659,7 +818,10 @@ async function createOnlineOrder(customerId, payload) {
       },
       select: { id: true, createdAt: true },
     });
-    const orderCode = generateOrderCode(createdOrder.id, createdOrder.createdAt);
+    const orderCode = generateOrderCode(
+      createdOrder.id,
+      createdOrder.createdAt,
+    );
 
     const order = await tx.order.update({
       where: { id: createdOrder.id },
@@ -680,8 +842,17 @@ async function createOnlineOrder(customerId, payload) {
         createdAt: true,
         branch: { select: { id: true, name: true } },
         customer: { select: { id: true, fullName: true, email: true } },
-        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-        payments: { select: { id: true, method: true, amount: true, status: true } },
+        items: {
+          select: {
+            id: true,
+            quantity: true,
+            price: true,
+            product: { select: { id: true, name: true, sku: true } },
+          },
+        },
+        payments: {
+          select: { id: true, method: true, amount: true, status: true },
+        },
       },
     });
 
@@ -700,8 +871,14 @@ async function createOnlineOrder(customerId, payload) {
       ...order,
       totalAmount: toNumber(order.totalAmount),
       shippingFee: toNumber(order.shippingFee),
-      items: order.items.map((item) => ({ ...item, price: toNumber(item.price) })),
-      payments: order.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
+      items: order.items.map((item) => ({
+        ...item,
+        price: toNumber(item.price),
+      })),
+      payments: order.payments.map((payment) => ({
+        ...payment,
+        amount: toNumber(payment.amount),
+      })),
     };
   });
 }
@@ -725,7 +902,9 @@ async function getOnlineOrder(customerId, orderId) {
       shippingAddress: true,
       createdAt: true,
       branch: { select: { id: true, name: true } },
-      payments: { select: { id: true, method: true, amount: true, status: true } },
+      payments: {
+        select: { id: true, method: true, amount: true, status: true },
+      },
       items: {
         select: {
           id: true,
@@ -758,8 +937,14 @@ async function getOnlineOrder(customerId, orderId) {
     ...order,
     totalAmount: toNumber(order.totalAmount),
     shippingFee: toNumber(order.shippingFee),
-    items: order.items.map((item) => ({ ...item, price: toNumber(item.price) })),
-    payments: order.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
+    items: order.items.map((item) => ({
+      ...item,
+      price: toNumber(item.price),
+    })),
+    payments: order.payments.map((payment) => ({
+      ...payment,
+      amount: toNumber(payment.amount),
+    })),
   };
 }
 
@@ -769,7 +954,9 @@ async function listNotifications(customerId, query = {}) {
   return prisma.notification.findMany({
     where: {
       userId: Number(customerId),
-      ...(query.unreadOnly === true || query.unreadOnly === "true" ? { isRead: false } : {}),
+      ...(query.unreadOnly === true || query.unreadOnly === "true"
+        ? { isRead: false }
+        : {}),
     },
     select: {
       id: true,
@@ -793,7 +980,11 @@ async function markNotificationRead(customerId, id) {
   });
 
   if (!notification) {
-    throw { status: 404, code: "NOTIFICATION_NOT_FOUND", message: "Notification not found" };
+    throw {
+      status: 404,
+      code: "NOTIFICATION_NOT_FOUND",
+      message: "Notification not found",
+    };
   }
 
   return prisma.notification.update({
@@ -835,7 +1026,11 @@ async function createCustomerTicket(customerId, payload) {
       });
 
       if (!linkedOrder) {
-        throw { status: 404, code: "ORDER_NOT_FOUND", message: "Order not found" };
+        throw {
+          status: 404,
+          code: "ORDER_NOT_FOUND",
+          message: "Order not found",
+        };
       }
       branchId = linkedOrder.branchId;
     }
@@ -846,7 +1041,11 @@ async function createCustomerTicket(customerId, payload) {
         select: { id: true, name: true, sku: true },
       });
       if (!linkedProduct) {
-        throw { status: 404, code: "PRODUCT_NOT_FOUND", message: "Product not found" };
+        throw {
+          status: 404,
+          code: "PRODUCT_NOT_FOUND",
+          message: "Product not found",
+        };
       }
     }
 
@@ -865,9 +1064,11 @@ async function createCustomerTicket(customerId, payload) {
     }
 
     const isTechnicalTicket =
-      ["PRODUCT_FAULT", "WARRANTY"].includes(String(payload.type || "").toUpperCase())
-      && Boolean(linkedOrder?.id)
-      && Boolean(linkedProduct?.id);
+      ["PRODUCT_FAULT", "WARRANTY"].includes(
+        String(payload.type || "").toUpperCase(),
+      ) &&
+      Boolean(linkedOrder?.id) &&
+      Boolean(linkedProduct?.id);
     const initialStatus = isTechnicalTicket ? "ESCALATED_TO_TECH" : "OPEN";
 
     const ticket = await tx.customerTicket.create({
@@ -902,7 +1103,9 @@ async function createCustomerTicket(customerId, payload) {
       await tx.notification.createMany({
         data: recipients.map((recipient) => ({
           userId: recipient.id,
-          title: isTechnicalTicket ? `Case kỹ thuật #${ticket.id}` : `Yêu cầu hỗ trợ #${ticket.id}`,
+          title: isTechnicalTicket
+            ? `Case kỹ thuật #${ticket.id}`
+            : `Yêu cầu hỗ trợ #${ticket.id}`,
           message: isTechnicalTicket
             ? `${ticket.customer?.fullName || ticket.customer?.email || "Khách hàng"} báo lỗi ${ticket.product?.name || "sản phẩm"} từ đơn ${ticket.order?.code || `#${ticket.order?.id}`}: ${ticket.subject}`
             : `${ticket.customer?.fullName || ticket.customer?.email || "Khách hàng"} gửi yêu cầu ${ticket.type}: ${ticket.subject}`,
@@ -946,7 +1149,12 @@ async function getCategoryBySlug(slug) {
     () => repo.findCategoryBySlug(slug, true),
     PUBLIC_CONTENT_CACHE_TTL_MS,
   );
-  if (!category) throw { status: 404, code: "CATEGORY_NOT_FOUND", message: "Category not found" };
+  if (!category)
+    throw {
+      status: 404,
+      code: "CATEGORY_NOT_FOUND",
+      message: "Category not found",
+    };
   return category;
 }
 
@@ -956,7 +1164,12 @@ async function getProductBySlug(slug) {
     () => repo.findProductBySlug(slug),
     PUBLIC_CONTENT_CACHE_TTL_MS,
   );
-  if (!product) throw { status: 404, code: "PRODUCT_NOT_FOUND", message: "Product not found" };
+  if (!product)
+    throw {
+      status: 404,
+      code: "PRODUCT_NOT_FOUND",
+      message: "Product not found",
+    };
   return product;
 }
 
@@ -991,12 +1204,19 @@ async function getPageSection(key) {
     () => repo.findPageSectionByKey(key, true),
     PUBLIC_CONTENT_CACHE_TTL_MS,
   );
-  if (!section) throw { status: 404, code: "PAGE_SECTION_NOT_FOUND", message: "Page section not found" };
+  if (!section)
+    throw {
+      status: 404,
+      code: "PAGE_SECTION_NOT_FOUND",
+      message: "Page section not found",
+    };
   return formatPageSection(section);
 }
 
 function formatPageSection(section) {
-  const mediaByRole = Object.fromEntries(section.media.map((item) => [item.role, item]));
+  const mediaByRole = Object.fromEntries(
+    section.media.map((item) => [item.role, item]),
+  );
   return {
     id: section.id,
     key: `${section.page.key}.${section.sectionKey}`,
