@@ -1750,9 +1750,18 @@ async function main() {
     const totalAmount =
       items.reduce((sum, item) => sum + item.price * item.quantity, 0) +
       Number(demoOrder.shippingFee || 0);
+    const createdDate = new Date(demoOrder.createdAt);
+    const datePart = [
+      createdDate.getFullYear(),
+      String(createdDate.getMonth() + 1).padStart(2, "0"),
+      String(createdDate.getDate()).padStart(2, "0"),
+    ].join("");
+    const orderSequence = demoOnlineOrders.indexOf(demoOrder) + 1;
+    const orderCode = `RBV-${datePart}-${String(orderSequence).padStart(6, "0")}`;
 
     const order = await prisma.order.create({
       data: {
+        code: orderCode,
         customerId,
         branchId,
         shippingAddress: demoOrder.shippingAddress,

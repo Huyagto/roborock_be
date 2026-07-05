@@ -125,6 +125,14 @@ async function createCustomerTicket(req, res, next) {
     next(err);
   }
 }
+
+async function listCustomerTickets(req, res, next) {
+  try {
+    return success(res, 200, "Customer tickets retrieved successfully", await service.listCustomerTickets(req.user.id, req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
 async function listOnlineOrders(req, res, next) {
   try {
     return success(
@@ -147,6 +155,7 @@ export {
   listNotifications,
   markNotificationRead,
   createCustomerTicket,
+  listCustomerTickets,
   getCategoryBySlug,
   listProducts,
   getProductBySlug,

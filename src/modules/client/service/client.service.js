@@ -297,22 +297,21 @@ async function loadActiveBranchesWithStock(items, db = prisma) {
 
 async function resolveNearestBranchForOrder({ items, shipping, db = prisma }) {
   const branches = await loadActiveBranchesWithStock(items, db);
-  const sortedInStockBranches = sortBranchesForCustomer(branches, {
+  const sortedBranches = sortBranchesForCustomer(branches, {
     address: shipping?.address,
     latitude: toCoordinate(shipping?.latitude),
     longitude: toCoordinate(shipping?.longitude),
-    requireInStock: true,
   });
 
-  if (!sortedInStockBranches.length) {
+  if (!sortedBranches.length) {
     throw {
       status: 400,
-      code: "INSUFFICIENT_INVENTORY",
-      message: "Hiện chưa có chi nhánh nào đủ hàng để xử lý đơn này",
+      code: "BRANCH_NOT_AVAILABLE",
+      message: "Khong tim thay chi nhanh dang hoat dong de xu ly don hang nay",
     };
   }
 
-  return sortedInStockBranches[0];
+  return sortedBranches[0];
 }
 
 async function getBranchStockSummary(branchId, items, db = prisma) {
@@ -418,26 +417,6 @@ async function listBranches(query = {}) {
   );
 }
 
-async function assertBranchCanFulfillOrder(tx, branchId, items) {
-  for (const item of items) {
-    const inventory = await tx.inventory.aggregate({
-      where: {
-        warehouse: { branchId: Number(branchId) },
-        productId: Number(item.productId),
-      },
-      _sum: { availableQuantity: true },
-    });
-
-    if ((inventory._sum.availableQuantity || 0) < Number(item.quantity)) {
-      throw {
-        status: 400,
-        code: "INSUFFICIENT_INVENTORY",
-        message: "Chi nhánh đã chọn không còn đủ hàng cho đơn này",
-      };
-    }
-  }
-}
-
 async function findServiceStaffRecipients(tx, branchId) {
   const branchScopedStaff = await tx.user.findMany({
     where: {
@@ -476,6 +455,43 @@ async function notifyServiceStaffForOnlineOrder(tx, order) {
   });
 }
 
+async function findTechnicalStaffRecipients(tx, branchId) {
+  const branchScopedStaff = await tx.user.findMany({
+    where: {
+      status: "ACTIVE",
+      role: { name: ROLES.TECHNICAL_STAFF },
+      branchStaffs: { some: { branchId: Number(branchId) } },
+    },
+    select: { id: true },
+  });
+
+  if (branchScopedStaff.length) return branchScopedStaff;
+
+  return tx.user.findMany({
+    where: {
+      status: "ACTIVE",
+      role: { name: ROLES.TECHNICAL_STAFF },
+    },
+    select: { id: true },
+  });
+}
+
+function generateOrderCode(id, createdAt = new Date()) {
+  const baseDate = createdAt instanceof Date ? createdAt : new Date(createdAt);
+  const datePart = [
+    baseDate.getFullYear(),
+    String(baseDate.getMonth() + 1).padStart(2, "0"),
+    String(baseDate.getDate()).padStart(2, "0"),
+  ].join("");
+  const raw = `${id}-${baseDate.toISOString()}`;
+  let hash = 0;
+  for (let index = 0; index < raw.length; index += 1) {
+    hash = (hash * 33 + raw.charCodeAt(index)) % 2176782336;
+  }
+  const suffix = hash.toString(36).toUpperCase().padStart(6, "0").slice(-6);
+  return `RBV-${datePart}-${suffix}`;
+}
+
 async function createOnlineOrder(customerId, payload) {
   return prisma.$transaction(async (tx) => {
     const products = await tx.product.findMany({
@@ -508,7 +524,6 @@ async function createOnlineOrder(customerId, payload) {
       db: tx,
     });
 
-    await assertBranchCanFulfillOrder(tx, selectedBranch.id, orderItems);
 
     const subtotal = orderItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
     const shippingFee = estimateShippingFee({ branch: selectedBranch, destination: payload.shipping });
@@ -520,9 +535,11 @@ async function createOnlineOrder(customerId, payload) {
       payload.shipping.address,
     ].filter(Boolean).join(" | ");
 
-    const order = await tx.order.create({
+    const temporaryOrderCode = `TMP-${customerId}-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const createdOrder = await tx.order.create({
       data: {
         customerId: Number(customerId),
+        code: temporaryOrderCode,
         branchId: Number(selectedBranch.id),
         shippingAddress,
         paymentMethod: "COD",
@@ -539,8 +556,16 @@ async function createOnlineOrder(customerId, payload) {
           },
         },
       },
+      select: { id: true, createdAt: true },
+    });
+    const orderCode = generateOrderCode(createdOrder.id, createdOrder.createdAt);
+
+    const order = await tx.order.update({
+      where: { id: createdOrder.id },
+      data: { code: orderCode },
       select: {
         id: true,
+        code: true,
         branchId: true,
         status: true,
         paymentMethod: true,
@@ -588,6 +613,7 @@ async function getOnlineOrder(customerId, orderId) {
     },
     select: {
       id: true,
+      code: true,
       status: true,
       paymentMethod: true,
       totalAmount: true,
@@ -685,21 +711,63 @@ async function markNotificationRead(customerId, id) {
 async function createCustomerTicket(customerId, payload) {
   return prisma.$transaction(async (tx) => {
     let branchId = payload.branchId ? Number(payload.branchId) : null;
+    let linkedOrder = null;
+    let linkedProduct = null;
 
     if (payload.orderId) {
-      const order = await tx.order.findFirst({
+      linkedOrder = await tx.order.findFirst({
         where: {
           id: Number(payload.orderId),
           customerId: Number(customerId),
         },
-        select: { id: true, branchId: true },
+        select: {
+          id: true,
+          code: true,
+          branchId: true,
+          items: {
+            select: {
+              productId: true,
+              product: { select: { id: true, name: true, sku: true } },
+            },
+          },
+        },
       });
 
-      if (!order) {
+      if (!linkedOrder) {
         throw { status: 404, code: "ORDER_NOT_FOUND", message: "Order not found" };
       }
-      branchId = order.branchId;
+      branchId = linkedOrder.branchId;
     }
+
+    if (payload.productId) {
+      linkedProduct = await tx.product.findUnique({
+        where: { id: Number(payload.productId) },
+        select: { id: true, name: true, sku: true },
+      });
+      if (!linkedProduct) {
+        throw { status: 404, code: "PRODUCT_NOT_FOUND", message: "Product not found" };
+      }
+    }
+
+    if (linkedOrder && payload.productId) {
+      const purchasedProduct = linkedOrder.items.find(
+        (item) => Number(item.productId) === Number(payload.productId),
+      );
+      if (!purchasedProduct) {
+        throw {
+          status: 400,
+          code: "PRODUCT_NOT_IN_ORDER",
+          message: "Selected product does not belong to this order",
+        };
+      }
+      linkedProduct = purchasedProduct.product || linkedProduct;
+    }
+
+    const isTechnicalTicket =
+      ["PRODUCT_FAULT", "WARRANTY"].includes(String(payload.type || "").toUpperCase())
+      && Boolean(linkedOrder?.id)
+      && Boolean(linkedProduct?.id);
+    const initialStatus = isTechnicalTicket ? "ESCALATED_TO_TECH" : "OPEN";
 
     const ticket = await tx.customerTicket.create({
       data: {
@@ -708,6 +776,7 @@ async function createCustomerTicket(customerId, payload) {
         orderId: payload.orderId ? Number(payload.orderId) : null,
         productId: payload.productId ? Number(payload.productId) : null,
         type: payload.type,
+        status: initialStatus,
         subject: payload.subject,
         message: payload.message,
       },
@@ -721,21 +790,52 @@ async function createCustomerTicket(customerId, payload) {
         branch: { select: { id: true, name: true } },
         customer: { select: { id: true, fullName: true, email: true } },
         product: { select: { id: true, name: true, sku: true } },
+        order: { select: { id: true, code: true } },
       },
     });
 
-    const recipients = await findServiceStaffRecipients(tx, branchId);
+    const recipients = isTechnicalTicket
+      ? await findTechnicalStaffRecipients(tx, branchId)
+      : await findServiceStaffRecipients(tx, branchId);
     if (recipients.length) {
       await tx.notification.createMany({
         data: recipients.map((recipient) => ({
           userId: recipient.id,
-          title: `Customer ticket #${ticket.id}`,
-          message: `${ticket.customer?.fullName || ticket.customer?.email || "Customer"} sent ${ticket.type}: ${ticket.subject}`,
+          title: isTechnicalTicket ? `Case kỹ thuật #${ticket.id}` : `Yêu cầu hỗ trợ #${ticket.id}`,
+          message: isTechnicalTicket
+            ? `${ticket.customer?.fullName || ticket.customer?.email || "Khách hàng"} báo lỗi ${ticket.product?.name || "sản phẩm"} từ đơn ${ticket.order?.code || `#${ticket.order?.id}`}: ${ticket.subject}`
+            : `${ticket.customer?.fullName || ticket.customer?.email || "Khách hàng"} gửi yêu cầu ${ticket.type}: ${ticket.subject}`,
         })),
       });
     }
 
     return ticket;
+  });
+}
+
+async function listCustomerTickets(customerId, query = {}) {
+  const limit = Math.min(20, Math.max(1, Number(query.limit || 5)));
+
+  return prisma.customerTicket.findMany({
+    where: {
+      customerId: Number(customerId),
+    },
+    select: {
+      id: true,
+      type: true,
+      status: true,
+      subject: true,
+      message: true,
+      createdAt: true,
+      updatedAt: true,
+      branch: { select: { id: true, name: true } },
+      order: { select: { id: true, code: true } },
+      product: { select: { id: true, name: true, sku: true } },
+      assignedService: { select: { id: true, fullName: true } },
+      assignedTech: { select: { id: true, fullName: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: limit,
   });
 }
 
@@ -844,6 +944,7 @@ async function listOnlineOrders(customerId, query = {}) {
       take: limit,
       select: {
         id: true,
+        code: true,
         status: true,
         paymentMethod: true,
         totalAmount: true,
@@ -899,6 +1000,7 @@ export {
   listNotifications,
   markNotificationRead,
   createCustomerTicket,
+  listCustomerTickets,
   getCategoryBySlug,
   listProducts,
   getProductBySlug,

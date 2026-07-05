@@ -76,6 +76,10 @@ const customerTicketCreateSchema = z.object({
   message: z.string().trim().min(3).max(2000),
 });
 
+const customerTicketQuerySchema = z.object({
+  limit: numberLike(z.number().int().positive().max(20).default(5)),
+});
+
 export {
   productQuerySchema,
   categoryQuerySchema,
@@ -84,4 +88,5 @@ export {
   pageSectionQuerySchema,
   onlineOrderCreateSchema,
   customerTicketCreateSchema,
+  customerTicketQuerySchema,
 };

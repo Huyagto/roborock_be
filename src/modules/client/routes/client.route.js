@@ -16,6 +16,7 @@ router.get("/page-sections", validate(validation.pageSectionQuerySchema, "query"
 router.get("/page-sections/:key", controller.getPageSection);
 router.get("/notifications", authMiddleware, controller.listNotifications);
 router.patch("/notifications/:id/read", authMiddleware, controller.markNotificationRead);
+router.get("/tickets", authMiddleware, validate(validation.customerTicketQuerySchema, "query"), controller.listCustomerTickets);
 router.post("/tickets", authMiddleware, validate(validation.customerTicketCreateSchema), controller.createCustomerTicket);
 router.post("/orders", authMiddleware, validate(validation.onlineOrderCreateSchema), controller.createOnlineOrder);
 router.get("/orders", authMiddleware, controller.listOnlineOrders);

@@ -567,6 +567,7 @@ model CartItem {
 
 model Order {
   id                    Int                    @id @default(autoincrement())
+  code                  String                 @unique(map: "uq_orders_code") @map("order_code") @db.VarChar(32)
   customerId            Int                    @map("customer_id")
   branchId              Int                    @map("branch_id")
   assignedStaffId       Int?                   @map("assigned_staff_id")
