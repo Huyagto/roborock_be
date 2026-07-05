@@ -33,7 +33,7 @@ async function calculateFee(payload) {
 const orderSelect = {
   id: true, code: true, status: true, paymentMethod: true, totalAmount: true, shippingFee: true,
   shippingProvider: true, shippingOrderCode: true, trackingUrl: true, trackingNumber: true,
-  shippingAddress: true, note: true, createdAt: true,
+  shippingAddress: true, note: true, createdAt: true, deliveredAt: true,
   branch: { select: { id: true, name: true, email: true } },
   customer: {
     select: {
@@ -52,7 +52,77 @@ const orderSelect = {
 function normalizeOrderCustomer(order) {
   if (!order?.customer) return order;
   const { profiles = [], ...customer } = order.customer;
-  return { ...order, customer: { ...customer, phone: profiles[0]?.phone || null } };
+  const [shippingName = "", shippingPhone = ""] = String(order.shippingAddress || "")
+    .split("|")
+    .map((part) => part.trim());
+  return {
+    ...order,
+    customer: {
+      ...customer,
+      fullName: shippingName || customer.fullName,
+      phone: profiles[0]?.phone || shippingPhone || null,
+    },
+  };
+}
+
+async function listMockShippingOrders() {
+  const orders = await prisma.order.findMany({
+    where: { status: "SHIPPING", shippingProvider: "MOCK_GHN" },
+    select: orderSelect,
+    orderBy: { shippedAt: "asc" },
+  });
+
+  return orders.map((order) => {
+    const normalized = normalizeOrderCustomer(order);
+    return {
+      ...normalized,
+      totalAmount: Number(normalized.totalAmount || 0),
+      shippingFee: Number(normalized.shippingFee || 0),
+      items: normalized.items.map((item) => ({ ...item, price: Number(item.price || 0) })),
+    };
+  });
+}
+
+async function completeMockShippingOrder(orderId, actorId) {
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: Number(orderId) },
+      select: { id: true, status: true, customerId: true },
+    });
+    if (!order) {
+      throw { status: 404, code: "ORDER_NOT_FOUND", message: "Không tìm thấy đơn hàng" };
+    }
+    if (order.status !== "SHIPPING") {
+      throw { status: 400, code: "ORDER_NOT_SHIPPING", message: "Chỉ có thể hoàn thành đơn đang giao" };
+    }
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: { status: "DELIVERED", deliveredAt: new Date() },
+    });
+    await tx.orderStatusHistory.create({
+      data: {
+        orderId: order.id,
+        oldStatus: "SHIPPING",
+        newStatus: "DELIVERED",
+        changedBy: Number(actorId),
+      },
+    });
+    if (order.customerId) {
+      await tx.notification.create({
+        data: {
+          userId: order.customerId,
+          title: `Đơn hàng #${order.id} đã giao thành công`,
+          message: "Đơn hàng đã được giao. Cảm ơn bạn đã mua sắm tại Roborock.",
+        },
+      });
+    }
+
+    return normalizeOrderCustomer(await tx.order.findUnique({
+      where: { id: order.id },
+      select: orderSelect,
+    }));
+  });
 }
 
 async function createShippingOrder(orderId, actorId) {
@@ -88,4 +158,11 @@ async function handleMockWebhook({ shippingOrderCode, status }, actorId) {
   });
 }
 
-export { calculateFee, createShippingOrder, getGhnShopId, handleMockWebhook };
+export {
+  calculateFee,
+  completeMockShippingOrder,
+  createShippingOrder,
+  getGhnShopId,
+  handleMockWebhook,
+  listMockShippingOrders,
+};

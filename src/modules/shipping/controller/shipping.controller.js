@@ -79,11 +79,39 @@ async function mockWebhook(req, res, next) {
   }
 }
 
+async function listMockOrders(req, res, next) {
+  try {
+    return success(
+      res,
+      200,
+      "Mock shipping orders retrieved successfully",
+      await shippingService.listMockShippingOrders(),
+    );
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function completeMockOrder(req, res, next) {
+  try {
+    return success(
+      res,
+      200,
+      "Hoàn thành giao hàng thành công",
+      await shippingService.completeMockShippingOrder(req.params.id, req.user.id),
+    );
+  } catch (error) {
+    return next(error);
+  }
+}
+
 export {
   calculateGhnFee,
   createShippingOrder,
   listGhnDistricts,
   listGhnProvinces,
   listGhnWards,
+  listMockOrders,
+  completeMockOrder,
   mockWebhook,
 };

@@ -10,6 +10,8 @@ router.get("/ghn/districts", validate(provinceQuerySchema, "query"), controller.
 router.get("/ghn/wards", validate(districtQuerySchema, "query"), controller.listGhnWards);
 router.post("/ghn/fee", validate(ghnFeeSchema), controller.calculateGhnFee);
 router.post("/orders/:orderId/create", controller.createShippingOrder);
+router.get("/mock/orders", controller.listMockOrders);
+router.post("/mock/orders/:id/complete", controller.completeMockOrder);
 router.post("/mock/webhook", validate(mockWebhookSchema), controller.mockWebhook);
 
 export default router;
