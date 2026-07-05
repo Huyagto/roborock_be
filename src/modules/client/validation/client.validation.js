@@ -55,6 +55,8 @@ const onlineOrderCreateSchema = z.object({
     phone: z.string().trim().min(8).max(20),
     email: z.string().trim().email().max(100).optional().or(z.literal("")),
     address: z.string().trim().min(5).max(500),
+    districtId: z.coerce.number().int().positive().optional(),
+    wardCode: z.string().trim().min(1).max(20).optional(),
     latitude: numberLike(z.number().min(-90).max(90).optional()),
     longitude: numberLike(z.number().min(-180).max(180).optional()),
   }),

@@ -40,6 +40,11 @@ const env = {
   VNPAY_URL: process.env.VNPAY_URL,
   VNPAY_RETURN_URL: process.env.VNPAY_RETURN_URL,
   VNPAY_IPN_URL: process.env.VNPAY_IPN_URL,
+
+  GHN_BASE_URL: process.env.GHN_BASE_URL || "https://online-gateway.ghn.vn/shiip/public-api",
+  GHN_TOKEN: process.env.GHN_TOKEN,
+  GHN_SHOP_ID_MAP: process.env.GHN_SHOP_ID_MAP,
+  SHIPPING_PROVIDER: (process.env.SHIPPING_PROVIDER || "MOCK").toUpperCase(),
 };
 
 export default env;

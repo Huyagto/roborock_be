@@ -5,6 +5,26 @@ function decimalToNumber(value) {
   return value == null ? 0 : Number(value);
 }
 
+const customerWithPhoneSelect = {
+  id: true,
+  fullName: true,
+  email: true,
+  profiles: {
+    select: { id: true, phone: true },
+    orderBy: { isDefault: "desc" },
+    take: 1,
+  },
+};
+
+function normalizeCustomerPhone(record) {
+  if (!record?.customer) return record;
+  const { profiles = [], ...customer } = record.customer;
+  return {
+    ...record,
+    customer: { ...customer, phone: profiles[0]?.phone || null },
+  };
+}
+
 const POS_NOTE_META_PREFIX = "[RBK_META]";
 
 function encodePosOrderNote(note, meta = {}) {
@@ -1490,7 +1510,7 @@ async function completeOnlinePickRequest(id, { actorId }) {
         note: true,
         createdAt: true,
         branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true, phone: true } },
+        customer: { select: customerWithPhoneSelect },
         assignedStaff: { select: { id: true, fullName: true } },
         items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
         payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
@@ -1520,7 +1540,7 @@ async function completeOnlinePickRequest(id, { actorId }) {
       message: "Chi nhánh đã chuẩn bị xong hàng. Nhân viên sẽ tiếp tục cập nhật trạng thái giao hàng.",
     });
 
-    return updated;
+    return normalizeCustomerPhone(updated);
   });
 }
 
@@ -1586,7 +1606,7 @@ async function updateOnlineOrderDetails(id, payload = {}) {
         id: true,
         customerId: true,
         shippingAddress: true,
-        customer: { select: { id: true, fullName: true, email: true, phone: true } },
+        customer: { select: customerWithPhoneSelect },
       },
     });
 
@@ -1594,7 +1614,7 @@ async function updateOnlineOrderDetails(id, payload = {}) {
 
     const currentShipping = splitShippingAddress(current.shippingAddress);
     const nextName = payload.customerName ?? current.customer?.fullName ?? currentShipping.name;
-    const nextPhone = payload.customerPhone ?? current.customer?.phone ?? currentShipping.phone;
+    const nextPhone = payload.customerPhone ?? current.customer?.profiles?.[0]?.phone ?? currentShipping.phone;
     const nextEmail = payload.customerEmail ?? current.customer?.email ?? currentShipping.email;
     const nextAddress = payload.shippingAddressLine ?? currentShipping.address;
     const nextShippingAddress = [nextName, nextPhone, nextEmail, nextAddress].filter(Boolean).join(" | ");
@@ -1604,10 +1624,22 @@ async function updateOnlineOrderDetails(id, payload = {}) {
         where: { id: current.customerId },
         data: {
           ...(payload.customerName !== undefined ? { fullName: payload.customerName || null } : {}),
-          ...(payload.customerPhone !== undefined ? { phone: payload.customerPhone || null } : {}),
           ...(payload.customerEmail !== undefined ? { email: payload.customerEmail || null } : {}),
         },
       });
+      if (payload.customerPhone !== undefined) {
+        const defaultProfile = current.customer?.profiles?.[0];
+        if (defaultProfile?.id) {
+          await tx.profile.update({
+            where: { id: defaultProfile.id },
+            data: { phone: payload.customerPhone || null },
+          });
+        } else {
+          await tx.profile.create({
+            data: { userId: current.customerId, phone: payload.customerPhone || null, isDefault: true },
+          });
+        }
+      }
     }
 
     await tx.order.update({
@@ -1619,7 +1651,7 @@ async function updateOnlineOrderDetails(id, payload = {}) {
       },
     });
 
-    return tx.order.findUnique({
+    const updated = await tx.order.findUnique({
       where: { id: Number(id) },
       select: {
         id: true,
@@ -1635,7 +1667,7 @@ async function updateOnlineOrderDetails(id, payload = {}) {
         note: true,
         createdAt: true,
         branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true, phone: true } },
+        customer: { select: customerWithPhoneSelect },
         assignedStaff: { select: { id: true, fullName: true } },
         items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
         payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
@@ -1652,6 +1684,7 @@ async function updateOnlineOrderDetails(id, payload = {}) {
         },
       },
     });
+    return normalizeCustomerPhone(updated);
   });
 }
 
@@ -1997,7 +2030,7 @@ async function getCustomerCareHistory(customerId) {
 }
 
 async function listCustomerTickets({ branchIds, status, type }) {
-  return prisma.customerTicket.findMany({
+  const tickets = await prisma.customerTicket.findMany({
     where: {
       ...(branchIds ? { branchId: { in: branchIds } } : {}),
       ...(status ? { status } : {}),
@@ -2014,7 +2047,7 @@ async function listCustomerTickets({ branchIds, status, type }) {
       updatedAt: true,
       resolvedAt: true,
       branch: { select: { id: true, name: true } },
-      customer: { select: { id: true, fullName: true, email: true, phone: true } },
+      customer: { select: customerWithPhoneSelect },
       assignedService: { select: { id: true, fullName: true } },
       assignedTech: { select: { id: true, fullName: true } },
       resolver: { select: { id: true, fullName: true } },
@@ -2025,6 +2058,7 @@ async function listCustomerTickets({ branchIds, status, type }) {
     orderBy: { createdAt: "desc" },
     take: 100,
   });
+  return tickets.map(normalizeCustomerPhone);
 }
 
 async function createCustomerTicket({ customerId, branchId, orderId, posOrderId, productId, type, subject, message }) {

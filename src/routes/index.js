@@ -12,7 +12,8 @@ import {
   bodRouter,
   techRouter,
   profilesRouter,
-  paymentRouter
+  paymentRouter,
+  shippingRouter
 } from "@/modules/index.js";
 
 const router = Router();
@@ -36,5 +37,6 @@ router.use("/bod", bodRouter);
 router.use("/tech", techRouter);
 router.use("/profiles", profilesRouter);
 router.use("/payment", paymentRouter);
+router.use("/shipping", shippingRouter);
 
 export default router;

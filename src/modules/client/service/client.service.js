@@ -3,6 +3,8 @@ import prisma from "@/config/prisma.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { remember } from "@/shared/cache/memory-cache.js";
 import { estimateShippingFee } from "@/shared/services/shipping.service.js";
+import { calculateFee as calculateGhnFee } from "@/modules/shipping/service/ghn.service.js";
+import { getGhnShopId } from "@/modules/shipping/service/shipping.service.js";
 
 const PUBLIC_CONTENT_CACHE_TTL_MS = 60_000;
 
@@ -395,6 +397,8 @@ async function listBranches(query = {}) {
     address: query.address || "",
     latitude: query.latitude || "",
     longitude: query.longitude || "",
+    districtId: query.districtId || "",
+    wardCode: query.wardCode || "",
   })}`;
 
   return remember(
@@ -402,15 +406,88 @@ async function listBranches(query = {}) {
     async () => {
       const cartItems = parseCartItems(query.items);
       const branches = await loadActiveBranchesWithStock(cartItems);
-
-      return sortBranchesForCustomer(branches, {
+      const sortedBranches = sortBranchesForCustomer(branches, {
         address: query.address,
         latitude: toCoordinate(query.latitude),
         longitude: toCoordinate(query.longitude),
-      }).map((branch, index) => ({
-        ...branch,
-        isRecommended: index === 0,
-        estimatedShippingFee: estimateShippingFee({ branch, destination: { address: query.address } }),
+      });
+      const districtId = Number(query.districtId);
+      const wardCode = String(query.wardCode || "").trim();
+      const mappedAddress = Number.isInteger(districtId) && districtId > 0 && wardCode
+        ? { toDistrictId: districtId, toWardCode: wardCode }
+        : null;
+      const productIds = [...new Set(cartItems.map((item) => item.productId))];
+      const products = productIds.length
+        ? await prisma.product.findMany({
+          where: { id: { in: productIds } },
+          select: { id: true, weight: true, priceOnline: true },
+        })
+        : [];
+      const productsById = new Map(products.map((product) => [Number(product.id), product]));
+      const calculatedWeight = cartItems.reduce((total, item) => {
+        const weight = Number(productsById.get(item.productId)?.weight || 0);
+        return total + (Number.isFinite(weight) ? weight * item.quantity : 0);
+      }, 0);
+      const insuranceValue = cartItems.reduce((total, item) => {
+        const price = Number(productsById.get(item.productId)?.priceOnline || 0);
+        return total + (Number.isFinite(price) ? price * item.quantity : 0);
+      }, 0);
+      const parcel = {
+        serviceTypeId: 2,
+        weight: calculatedWeight > 0 ? Math.ceil(calculatedWeight) : 3000,
+        length: 30,
+        width: 30,
+        height: 30,
+        insuranceValue: Math.max(0, Math.round(insuranceValue)),
+      };
+
+      return Promise.all(sortedBranches.map(async (branch, index) => {
+        const localFee = estimateShippingFee({ branch, destination: { address: query.address } });
+        const isRecommended = index === 0;
+        const isGhnCandidate = isRecommended || branch.stockStatus === "IN_STOCK";
+
+        if (!isGhnCandidate) {
+          return { ...branch, isRecommended, estimatedShippingFee: localFee };
+        }
+
+        if (!mappedAddress) {
+          console.warn("GHN fee failed, fallback to local estimate", {
+            address: query.address || "",
+            branchName: branch.name,
+            branchEmail: branch.email,
+            mappedDistrict: null,
+            mappedWard: null,
+            reason: "Checkout did not provide districtId/wardCode",
+          });
+          return { ...branch, isRecommended, estimatedShippingFee: localFee };
+        }
+
+        let shopId = null;
+        try {
+          shopId = getGhnShopId(branch);
+          const result = await calculateGhnFee(shopId, { ...mappedAddress, ...parcel });
+          console.debug("GHN checkout fee", {
+            address: query.address || "",
+            branchName: branch.name,
+            branchEmail: branch.email,
+            shopId,
+            mappedDistrict: mappedAddress.toDistrictId,
+            mappedWard: mappedAddress.toWardCode,
+            fee: result.fee,
+          });
+          return { ...branch, isRecommended, estimatedShippingFee: Number(result.fee) };
+        } catch (error) {
+          console.warn("GHN fee failed, fallback to local estimate", {
+            address: query.address || "",
+            branchName: branch.name,
+            branchEmail: branch.email,
+            shopId,
+            mappedDistrict: mappedAddress?.toDistrictId || null,
+            mappedWard: mappedAddress?.toWardCode || null,
+            reason: error?.message || String(error),
+          });
+          return { ...branch, isRecommended, estimatedShippingFee: localFee };
+        }
       }));
     },
     30_000,
@@ -501,7 +578,7 @@ async function createOnlineOrder(customerId, payload) {
         displayStatus: "ACTIVE",
         deletedAt: null,
       },
-      select: { id: true, name: true, sku: true, priceOnline: true },
+      select: { id: true, name: true, sku: true, priceOnline: true, weight: true },
     });
     const productMap = new Map(products.map((product) => [product.id, product]));
 
@@ -526,7 +603,31 @@ async function createOnlineOrder(customerId, payload) {
 
 
     const subtotal = orderItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
-    const shippingFee = estimateShippingFee({ branch: selectedBranch, destination: payload.shipping });
+    let shippingFee = estimateShippingFee({ branch: selectedBranch, destination: payload.shipping });
+    if (payload.shipping.districtId && payload.shipping.wardCode) {
+      try {
+        const weight = orderItems.reduce((sum, item) => {
+          const productWeight = Number(productMap.get(item.productId)?.weight || 0);
+          return sum + (Number.isFinite(productWeight) ? productWeight * item.quantity : 0);
+        }, 0);
+        const feeResult = await calculateGhnFee(getGhnShopId(selectedBranch), {
+          toDistrictId: payload.shipping.districtId,
+          toWardCode: payload.shipping.wardCode,
+          serviceTypeId: 2,
+          insuranceValue: Math.max(0, Math.round(subtotal)),
+          weight: weight > 0 ? Math.ceil(weight) : 3000,
+          length: 30,
+          width: 30,
+          height: 30,
+        });
+        shippingFee = Number(feeResult.fee);
+      } catch (error) {
+        console.warn("GHN order fee failed, fallback to local estimate", {
+          branchEmail: selectedBranch.email,
+          reason: error?.message || String(error),
+        });
+      }
+    }
     const totalAmount = subtotal + shippingFee;
     const shippingAddress = [
       payload.shipping.name,

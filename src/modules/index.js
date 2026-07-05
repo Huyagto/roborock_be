@@ -13,4 +13,5 @@ export { default as bodRouter } from "@/modules/bod/index.js";
 export { default as techRouter } from "@/modules/tech/index.js";
 export { default as profilesRouter } from "@/modules/profiles/index.js";
 export { default as paymentRouter } from "@/modules/payment/index.js";
+export { default as shippingRouter } from "@/modules/shipping/index.js";
 
