@@ -50,7 +50,7 @@ async function getPerformanceSummary(req, res) {
   res.json({
     customers: await prisma.user.count({ where: { role: { name: "CUSTOMER" } } }),
     leads: await prisma.lead.count({ where: { status: "NEW" } }),
-    revenue: await prisma.order.aggregate({ _sum: { totalAmount: true }, where: { status: "COMPLETED" } }).then((agg) => agg._sum.totalAmount || 0),
+    revenue: await prisma.order.aggregate({ _sum: { totalAmount: true }, where: { status: "DELIVERED" } }).then((agg) => agg._sum.totalAmount || 0),
     cancelled: await prisma.order.count({ where: { status: "CANCELLED" } }),
     latestOrders: await prisma.order.findMany({
       take: 5,

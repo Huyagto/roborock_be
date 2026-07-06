@@ -1,4 +1,6 @@
 import env from "@/config/env.js";
+import prisma from "@/config/prisma.js";
+import { BACKOFFICE_ROLE_VALUES, ROLES } from "@/shared/constants/roles.js";
 import {
   createHmacSha256,
   formatTransactionDate,
@@ -6,12 +8,20 @@ import {
   safelyCompareMac,
 } from "@/modules/payment/utils/zalopay.util.js";
 
-const DEFAULT_DESCRIPTION = "Thanh toán đơn hàng Roborock";
+const DEFAULT_DESCRIPTION = "Thanh toan don hang Roborock";
+const PAYABLE_ORDER_STATUSES = new Set([
+  "PENDING_CONFIRMATION",
+  "CONFIRMED",
+  "PREPARING",
+  "READY_TO_SHIP",
+  "SHIPPING",
+]);
 
 function requireConfig(config) {
   const missing = Object.entries(config)
     .filter(([, value]) => !value)
     .map(([key]) => key);
+
   if (missing.length) {
     throw {
       status: 500,
@@ -19,6 +29,124 @@ function requireConfig(config) {
       message: `Missing ZaloPay configuration: ${missing.join(", ")}`,
     };
   }
+}
+
+function isBackofficeRole(roleName) {
+  return BACKOFFICE_ROLE_VALUES.includes(roleName);
+}
+
+function normalizeRequestedOrderId(orderId) {
+  if (typeof orderId === "number") {
+    return {
+      numericId: Number.isInteger(orderId) ? orderId : null,
+      orderCode: Number.isInteger(orderId) ? String(orderId) : null,
+    };
+  }
+
+  const raw = String(orderId || "").trim();
+  if (!raw) {
+    return { numericId: null, orderCode: null };
+  }
+
+  if (/^\d+$/.test(raw)) {
+    return { numericId: Number(raw), orderCode: raw };
+  }
+
+  return { numericId: null, orderCode: raw };
+}
+
+function assertRequestedAmount(order, requestedAmount) {
+  const normalizedRequestedAmount = Math.round(Number(requestedAmount));
+  const expectedAmount = Math.round(Number(order.totalAmount || 0));
+
+  if (!Number.isFinite(normalizedRequestedAmount) || normalizedRequestedAmount <= 0) {
+    throw {
+      status: 400,
+      code: "INVALID_PAYMENT_AMOUNT",
+      message: "Payment amount must be a positive number",
+    };
+  }
+
+  if (normalizedRequestedAmount !== expectedAmount) {
+    throw {
+      status: 400,
+      code: "PAYMENT_AMOUNT_MISMATCH",
+      message: "Payment amount does not match order total",
+      details: {
+        expectedAmount,
+        requestedAmount: normalizedRequestedAmount,
+      },
+    };
+  }
+
+  return normalizedRequestedAmount;
+}
+
+async function authorizeOrderPayment(user, { orderId, amount, description }) {
+  if (!user?.id || !user?.role) {
+    throw { status: 401, code: "UNAUTHORIZED", message: "Unauthorized" };
+  }
+
+  const { numericId, orderCode } = normalizeRequestedOrderId(orderId);
+  if (!numericId && !orderCode) {
+    throw {
+      status: 400,
+      code: "ORDER_REFERENCE_REQUIRED",
+      message: "orderId is required",
+    };
+  }
+
+  const order = await prisma.order.findFirst({
+    where: {
+      OR: [
+        ...(numericId ? [{ id: numericId }] : []),
+        ...(orderCode ? [{ code: orderCode }] : []),
+      ],
+    },
+    select: {
+      id: true,
+      code: true,
+      customerId: true,
+      totalAmount: true,
+      status: true,
+    },
+  });
+
+  if (!order) {
+    throw { status: 404, code: "ORDER_NOT_FOUND", message: "Order not found" };
+  }
+
+  if (!PAYABLE_ORDER_STATUSES.has(String(order.status))) {
+    throw {
+      status: 400,
+      code: "ORDER_NOT_PAYABLE",
+      message: "Order is not payable in its current status",
+      details: { status: order.status },
+    };
+  }
+
+  if (user.role === ROLES.CUSTOMER && Number(order.customerId) !== Number(user.id)) {
+    throw {
+      status: 403,
+      code: "PERMISSION_DENIED",
+      message: "You can only create payments for your own orders",
+    };
+  }
+
+  if (user.role !== ROLES.CUSTOMER && !isBackofficeRole(user.role)) {
+    throw {
+      status: 403,
+      code: "PERMISSION_DENIED",
+      message: "Your role is not allowed to create order payments",
+    };
+  }
+
+  return {
+    orderId: order.code,
+    orderReferenceId: order.id,
+    amount: assertRequestedAmount(order, amount),
+    description,
+  };
 }
 
 async function createZaloPayOrder({ orderId, amount, description }) {
@@ -111,11 +239,11 @@ function verifyZaloPayCallback(payload) {
   try {
     callbackData = JSON.parse(data);
   } catch {
-    // Keep the signed raw data for logging if ZaloPay sends a non-JSON value.
+    // Keep signed raw data for non-JSON callback payloads.
   }
 
   console.log("ZaloPay callback verified:", callbackData);
   return callbackData;
 }
 
-export { createZaloPayOrder, verifyZaloPayCallback };
+export { authorizeOrderPayment, createZaloPayOrder, verifyZaloPayCallback };

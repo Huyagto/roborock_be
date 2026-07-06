@@ -4,7 +4,8 @@ import * as vnpayService from "@/modules/payment/service/vnpay.service.js";
 
 async function createZaloPayOrder(req, res, next) {
   try {
-    const result = await service.createZaloPayOrder(req.validated);
+    const paymentInput = await service.authorizeOrderPayment(req.user, req.validated);
+    const result = await service.createZaloPayOrder(paymentInput);
     return success(res, 200, "ZaloPay payment created successfully", result);
   } catch (error) {
     return next(error);
@@ -27,10 +28,11 @@ function getClientIp(req) {
   return req.headers["x-forwarded-for"] || req.socket?.remoteAddress || req.ip;
 }
 
-function createVnpayPayment(req, res, next) {
+async function createVnpayPayment(req, res, next) {
   try {
+    const paymentInput = await service.authorizeOrderPayment(req.user, req.validated);
     const result = vnpayService.createVnpayPayment({
-      ...req.validated,
+      ...paymentInput,
       ipAddress: getClientIp(req),
     });
     return success(res, 200, "VNPAY payment created successfully", result);

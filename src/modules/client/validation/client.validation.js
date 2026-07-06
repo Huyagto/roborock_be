@@ -80,6 +80,15 @@ const customerTicketQuerySchema = z.object({
   limit: numberLike(z.number().int().positive().max(20).default(5)),
 });
 
+const onlineOrderQuerySchema = z.object({
+  page: numberLike(z.number().int().positive().default(1)),
+  limit: numberLike(z.number().int().positive().max(50).default(3)),
+  status: z.string().trim().optional(),
+  search: z.string().trim().optional(),
+  dateFrom: z.string().trim().optional(),
+  dateTo: z.string().trim().optional(),
+});
+
 export {
   productQuerySchema,
   categoryQuerySchema,
@@ -87,6 +96,7 @@ export {
   videoQuerySchema,
   pageSectionQuerySchema,
   onlineOrderCreateSchema,
+  onlineOrderQuerySchema,
   customerTicketCreateSchema,
   customerTicketQuerySchema,
 };

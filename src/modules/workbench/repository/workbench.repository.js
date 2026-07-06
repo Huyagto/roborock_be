@@ -1,70 +1,37 @@
 import prisma from "@/config/prisma.js";
 import { ROLES } from "@/shared/constants/roles.js";
-
-function decimalToNumber(value) {
-  return value == null ? 0 : Number(value);
-}
-
-const POS_NOTE_META_PREFIX = "[RBK_META]";
-
-function encodePosOrderNote(note, meta = {}) {
-  const normalizedMeta = Object.fromEntries(
-    Object.entries(meta).filter(([, value]) => value !== undefined && value !== null && value !== ""),
-  );
-  const noteBody = String(note || "").trim();
-  if (!Object.keys(normalizedMeta).length) return noteBody || null;
-  return `${POS_NOTE_META_PREFIX}${JSON.stringify(normalizedMeta)}\n${noteBody}`.trim();
-}
-
-function decodePosOrderNote(rawNote) {
-  const content = String(rawNote || "");
-  if (!content.startsWith(POS_NOTE_META_PREFIX)) {
-    return {
-      note: rawNote || null,
-      meta: {},
-    };
-  }
-
-  const newlineIndex = content.indexOf("\n");
-  const metaJson = newlineIndex === -1
-    ? content.slice(POS_NOTE_META_PREFIX.length)
-    : content.slice(POS_NOTE_META_PREFIX.length, newlineIndex);
-
-  let meta = {};
-  try {
-    meta = JSON.parse(metaJson || "{}");
-  } catch {
-    meta = {};
-  }
-
-  const note = newlineIndex === -1 ? "" : content.slice(newlineIndex + 1).trim();
-  return { note: note || null, meta };
-}
-
-function normalizePosOrder(order) {
-  if (!order) return order;
-  const { note, meta } = decodePosOrderNote(order.note);
-  return {
-    ...order,
-    note,
-    pricing: {
-      subtotal: decimalToNumber(meta.subtotal ?? order.totalAmount),
-      discountCode: meta.discountCode || null,
-      discountType: meta.discountType || null,
-      discountValue: decimalToNumber(meta.discountValue || 0),
-      discountAmount: decimalToNumber(meta.discountAmount || 0),
-      totalAmount: decimalToNumber(order.totalAmount),
-    },
-  };
-}
-
-const BRANCH_SCOPED_NOTIFICATION_ROLES = new Set([
-  ROLES.POS_STAFF,
-  ROLES.CUSTOMER_SERVICE_STAFF,
-  ROLES.WAREHOUSE_STAFF,
-  ROLES.TECHNICAL_STAFF,
-  ROLES.STORE_SUPERVISOR,
-]);
+import { normalizeOrderCustomer, normalizeTicketCustomer } from "@/modules/workbench/repository/workbench.normalizers.js";
+import {
+  CUSTOMER_CONTACT_SELECT,
+  CUSTOMER_TICKET_WORKBENCH_SELECT,
+  IMPORT_RECEIPT_ITEM_SELECT,
+  ONLINE_ORDER_WORKBENCH_SELECT,
+  POS_ORDER_PICK_REQUEST_SELECT,
+  POS_ORDER_WORKBENCH_SELECT,
+  PROCUREMENT_ITEM_SELECT,
+  PROCUREMENT_REQUEST_WORKBENCH_SELECT,
+  PRODUCT_BASIC_SELECT,
+  PRODUCT_WITH_STOCK_PRICING_SELECT,
+  SUPPLIER_BASIC_SELECT,
+  TRANSFER_ITEM_SELECT,
+  USER_NAME_EMAIL_SELECT,
+  USER_NAME_SELECT,
+  WAREHOUSE_WITH_BRANCH_SELECT,
+} from "@/modules/workbench/repository/workbench.selectors.js";
+import {
+  ACTIVE_FAULTY_STATUSES,
+  ACTIVE_ONLINE_ORDER_STATUSES,
+  BRANCH_SCOPED_NOTIFICATION_ROLES,
+  POS_REVENUE_STATUSES,
+  WAREHOUSE_PROCESSING_ORDER_STATUSES,
+} from "@/modules/workbench/repository/workbench.repository.constants.js";
+import {
+  decimalToNumber,
+  decodePosOrderNote,
+  encodePosOrderNote,
+  normalizePosOrder,
+  splitShippingAddress,
+} from "@/modules/workbench/repository/workbench.repository.helpers.js";
 
 async function notifyUsers(tx, users, { title, message }) {
   const userIds = [...new Set((users || []).map((user) => Number(user.id)).filter(Boolean))];
@@ -244,15 +211,15 @@ async function getOverview({ branchIds }) {
     prisma.stocktaking.count({ where: { ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}), status: "DRAFT" } }),
     prisma.shift.count({ where: { ...shiftWhere, status: "OPEN" } }),
     prisma.posOrder.aggregate({
-      where: { ...posOrderWhere, status: { in: ["PAID", "COMPLETED"] } },
+      where: { ...posOrderWhere, status: { in: POS_REVENUE_STATUSES } },
       _sum: { totalAmount: true },
     }),
     prisma.order.aggregate({
       where: { ...orderWhere, status: { not: "CANCELLED" } },
       _sum: { totalAmount: true },
     }),
-    prisma.faultyProduct.count({ where: { ...faultyWhere, status: { in: ["PENDING", "REPAIRING", "WARRANTY"] } } }),
-    prisma.order.count({ where: { ...orderWhere, status: { in: ["PENDING_CONFIRMATION", "CONFIRMED", "PREPARING"] } } }),
+    prisma.faultyProduct.count({ where: { ...faultyWhere, status: { in: ACTIVE_FAULTY_STATUSES } } }),
+    prisma.order.count({ where: { ...orderWhere, status: { in: WAREHOUSE_PROCESSING_ORDER_STATUSES } } }),
   ]);
 
   return {
@@ -289,8 +256,8 @@ async function listInventory({ branchIds, warehouseId, search }) {
       availableQuantity: true,
       faultyQuantity: true,
       updatedAt: true,
-      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-      product: { select: { id: true, name: true, sku: true, thumbnail: true, pricePos: true, priceOnline: true } },
+      warehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+      product: { select: PRODUCT_WITH_STOCK_PRICING_SELECT },
     },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     take: 120,
@@ -316,18 +283,12 @@ async function listTransfers({ branchIds, status }) {
       note: true,
       createdAt: true,
       completedAt: true,
-      fromWarehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-      toWarehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-      requester: { select: { id: true, fullName: true, email: true } },
-      approver: { select: { id: true, fullName: true } },
-      receiver: { select: { id: true, fullName: true } },
-      items: {
-        select: {
-          id: true,
-          quantity: true,
-          product: { select: { id: true, name: true, sku: true } },
-        },
-      },
+      fromWarehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+      toWarehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+      requester: { select: USER_NAME_EMAIL_SELECT },
+      approver: { select: USER_NAME_SELECT },
+      receiver: { select: USER_NAME_SELECT },
+      items: { select: TRANSFER_ITEM_SELECT },
     },
     orderBy: { createdAt: "desc" },
     take: 80,
@@ -354,16 +315,10 @@ async function createTransferRequest({ requestedBy, fromWarehouseId, toWarehouse
         status: true,
         note: true,
         createdAt: true,
-        fromWarehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-        toWarehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-        requester: { select: { id: true, fullName: true, email: true } },
-        items: {
-          select: {
-            id: true,
-            quantity: true,
-            product: { select: { id: true, name: true, sku: true } },
-          },
-        },
+        fromWarehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+        toWarehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+        requester: { select: USER_NAME_EMAIL_SELECT },
+        items: { select: TRANSFER_ITEM_SELECT },
       },
     });
 
@@ -394,13 +349,13 @@ async function listInventoryTransactions({ branchIds, warehouseId, search, type 
           }
         : {}),
     },
-    select: {
-      id: true,
-      type: true,
-      quantity: true,
-      createdAt: true,
-      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-      product: { select: { id: true, name: true, sku: true } },
+      select: {
+        id: true,
+        type: true,
+        quantity: true,
+        createdAt: true,
+      warehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+      product: { select: PRODUCT_BASIC_SELECT },
       creator: { select: { id: true, fullName: true } },
       importReceiptId: true,
       transferRequestId: true,
@@ -536,10 +491,10 @@ async function listImportReceipts({ branchIds }) {
       id: true,
       note: true,
       createdAt: true,
-      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+      warehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
       supplier: { select: { id: true, name: true } },
       creator: { select: { id: true, fullName: true } },
-      items: { select: { id: true, quantity: true, importPrice: true, product: { select: { id: true, name: true, sku: true } } } },
+      items: { select: IMPORT_RECEIPT_ITEM_SELECT },
     },
     orderBy: { createdAt: "desc" },
     take: 80,
@@ -606,10 +561,10 @@ async function createImportReceipt({ warehouseId, supplierId, createdBy, note, i
         id: true,
         note: true,
         createdAt: true,
-        warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+        warehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
         supplier: { select: { id: true, name: true } },
         creator: { select: { id: true, fullName: true } },
-        items: { select: { id: true, quantity: true, importPrice: true, product: { select: { id: true, name: true, sku: true } } } },
+        items: { select: IMPORT_RECEIPT_ITEM_SELECT },
       },
     });
   });
@@ -1126,19 +1081,7 @@ async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, 
 
     const created = await tx.posOrder.findUnique({
       where: { id: order.id },
-      select: {
-        id: true,
-        totalAmount: true,
-        paymentMethod: true,
-        status: true,
-        note: true,
-        createdAt: true,
-        branch: { select: { id: true, name: true } },
-        staff: { select: { id: true, fullName: true } },
-        shift: { select: { id: true, name: true, status: true } },
-        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-      },
+      select: POS_ORDER_WORKBENCH_SELECT,
     });
 
     return normalizePosOrder(created);
@@ -1187,19 +1130,7 @@ async function updatePosOrderStatus(id, { status }) {
     const updated = await tx.posOrder.update({
       where: { id: Number(id) },
       data: { status },
-      select: {
-        id: true,
-        totalAmount: true,
-        paymentMethod: true,
-        status: true,
-        note: true,
-        createdAt: true,
-        branch: { select: { id: true, name: true } },
-        staff: { select: { id: true, fullName: true } },
-        shift: { select: { id: true, name: true, status: true } },
-        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-      },
+      select: POS_ORDER_WORKBENCH_SELECT,
     });
 
     return normalizePosOrder(updated);
@@ -1226,19 +1157,7 @@ async function cancelPosOrder(id, { reason }) {
         status: "CANCELLED",
         note: encodePosOrderNote(`${note || ""}${note ? "\n" : ""}Cancel reason: ${reason || "Cancelled before payment"}`, meta),
       },
-      select: {
-        id: true,
-        totalAmount: true,
-        paymentMethod: true,
-        status: true,
-        note: true,
-        createdAt: true,
-        branch: { select: { id: true, name: true } },
-        staff: { select: { id: true, fullName: true } },
-        shift: { select: { id: true, name: true, status: true } },
-        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-      },
+      select: POS_ORDER_WORKBENCH_SELECT,
     });
 
     return normalizePosOrder(updated);
@@ -1258,17 +1177,7 @@ async function listWarehousePickRequests({ branchIds }) {
   const [posOrders, onlineOrders] = await Promise.all([
     prisma.posOrder.findMany({
       where: posWhere,
-      select: {
-        id: true,
-        totalAmount: true,
-        paymentMethod: true,
-        status: true,
-        note: true,
-        createdAt: true,
-        branch: { select: { id: true, name: true } },
-        staff: { select: { id: true, fullName: true } },
-        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-      },
+      select: POS_ORDER_PICK_REQUEST_SELECT,
       orderBy: { createdAt: "asc" },
       take: 80,
     }),
@@ -1284,7 +1193,7 @@ async function listWarehousePickRequests({ branchIds }) {
         note: true,
         createdAt: true,
         branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true } },
+        customer: { select: CUSTOMER_CONTACT_SELECT },
         assignedStaff: { select: { id: true, fullName: true } },
         items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
       },
@@ -1295,7 +1204,7 @@ async function listWarehousePickRequests({ branchIds }) {
 
   return [
     ...posOrders.map((order) => ({ type: "pos", ...normalizePosOrder(order) })),
-    ...onlineOrders.map((order) => ({ type: "online", ...order })),
+    ...onlineOrders.map((order) => ({ type: "online", ...normalizeOrderCustomer(order) })),
   ];
 }
 
@@ -1328,18 +1237,7 @@ async function completePosPickRequest(id, { actorId }) {
     const updated = await tx.posOrder.update({
       where: { id: Number(id) },
       data: { status: "COMPLETED" },
-      select: {
-        id: true,
-        totalAmount: true,
-        paymentMethod: true,
-        status: true,
-        note: true,
-        createdAt: true,
-        branch: { select: { id: true, name: true } },
-        staff: { select: { id: true, fullName: true } },
-        shift: { select: { id: true, name: true, status: true } },
-        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-      },
+      select: POS_ORDER_PICK_REQUEST_SELECT,
     });
 
     await notifyUsers(tx, [{ id: order.staffId }], {
@@ -1490,7 +1388,7 @@ async function completeOnlinePickRequest(id, { actorId }) {
         note: true,
         createdAt: true,
         branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true, phone: true } },
+        customer: { select: CUSTOMER_CONTACT_SELECT },
         assignedStaff: { select: { id: true, fullName: true } },
         items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
         payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
@@ -1520,7 +1418,7 @@ async function completeOnlinePickRequest(id, { actorId }) {
       message: "Chi nhánh đã chuẩn bị xong hàng. Nhân viên sẽ tiếp tục cập nhật trạng thái giao hàng.",
     });
 
-    return updated;
+    return normalizeOrderCustomer(updated);
   });
 }
 
@@ -1530,52 +1428,10 @@ async function listOnlineOrders({ branchIds, status }) {
       ...(branchIds ? { branchId: { in: branchIds } } : {}),
       ...(status ? { status } : {}),
     },
-    select: {
-      id: true,
-      status: true,
-      paymentMethod: true,
-      totalAmount: true,
-      shippingFee: true,
-      shippingProvider: true,
-      shippingOrderCode: true,
-      trackingUrl: true,
-      shippingAddress: true,
-      trackingNumber: true,
-      note: true,
-      createdAt: true,
-      branch: { select: { id: true, name: true } },
-      customer: { select: { id: true, fullName: true, email: true } },
-      assignedStaff: { select: { id: true, fullName: true } },
-      items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-      payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-      statusHistories: {
-        select: {
-          id: true,
-          oldStatus: true,
-          newStatus: true,
-          changedAt: true,
-          changer: { select: { id: true, fullName: true } },
-        },
-        orderBy: { changedAt: "desc" },
-        take: 12,
-      },
-    },
+    select: ONLINE_ORDER_WORKBENCH_SELECT,
     orderBy: { createdAt: "desc" },
     take: 80,
-  });
-}
-
-function splitShippingAddress(value) {
-  const [name = "", phone = "", email = "", ...rest] = String(value || "")
-    .split("|")
-    .map((part) => part.trim());
-
-  return {
-    name,
-    phone,
-    email,
-    address: rest.join(" | "),
-  };
+  }).then((orders) => orders.map(normalizeOrderCustomer));
 }
 
 async function updateOnlineOrderDetails(id, payload = {}) {
@@ -1586,7 +1442,7 @@ async function updateOnlineOrderDetails(id, payload = {}) {
         id: true,
         customerId: true,
         shippingAddress: true,
-        customer: { select: { id: true, fullName: true, email: true, phone: true } },
+        customer: { select: CUSTOMER_CONTACT_SELECT },
       },
     });
 
@@ -1594,20 +1450,37 @@ async function updateOnlineOrderDetails(id, payload = {}) {
 
     const currentShipping = splitShippingAddress(current.shippingAddress);
     const nextName = payload.customerName ?? current.customer?.fullName ?? currentShipping.name;
-    const nextPhone = payload.customerPhone ?? current.customer?.phone ?? currentShipping.phone;
+    const nextPhone = payload.customerPhone ?? current.customer?.profiles?.[0]?.phone ?? currentShipping.phone;
     const nextEmail = payload.customerEmail ?? current.customer?.email ?? currentShipping.email;
     const nextAddress = payload.shippingAddressLine ?? currentShipping.address;
     const nextShippingAddress = [nextName, nextPhone, nextEmail, nextAddress].filter(Boolean).join(" | ");
 
-    if (current.customerId) {
+    if (current.customerId && (payload.customerName !== undefined || payload.customerEmail !== undefined)) {
       await tx.user.update({
         where: { id: current.customerId },
         data: {
           ...(payload.customerName !== undefined ? { fullName: payload.customerName || null } : {}),
-          ...(payload.customerPhone !== undefined ? { phone: payload.customerPhone || null } : {}),
           ...(payload.customerEmail !== undefined ? { email: payload.customerEmail || null } : {}),
         },
       });
+    }
+
+    if (current.customerId && payload.customerPhone !== undefined) {
+      const currentProfileId = current.customer?.profiles?.[0]?.id;
+      if (currentProfileId) {
+        await tx.profile.update({
+          where: { id: currentProfileId },
+          data: { phone: payload.customerPhone || null },
+        });
+      } else {
+        await tx.profile.create({
+          data: {
+            userId: current.customerId,
+            phone: payload.customerPhone || null,
+            isDefault: true,
+          },
+        });
+      }
     }
 
     await tx.order.update({
@@ -1621,37 +1494,8 @@ async function updateOnlineOrderDetails(id, payload = {}) {
 
     return tx.order.findUnique({
       where: { id: Number(id) },
-      select: {
-        id: true,
-        status: true,
-        paymentMethod: true,
-        totalAmount: true,
-        shippingFee: true,
-        shippingProvider: true,
-        shippingOrderCode: true,
-        trackingUrl: true,
-        shippingAddress: true,
-        trackingNumber: true,
-        note: true,
-        createdAt: true,
-        branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true, phone: true } },
-        assignedStaff: { select: { id: true, fullName: true } },
-        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-        statusHistories: {
-          select: {
-            id: true,
-            oldStatus: true,
-            newStatus: true,
-            changedAt: true,
-            changer: { select: { id: true, fullName: true } },
-          },
-          orderBy: { changedAt: "desc" },
-          take: 12,
-        },
-      },
-    });
+      select: ONLINE_ORDER_WORKBENCH_SELECT,
+      }).then(normalizeOrderCustomer);
   });
 }
 
@@ -1701,21 +1545,7 @@ async function updateOnlineOrderStatus(id, { status, actorId, shipping }) {
 
     const updated = await tx.order.findUnique({
       where: { id: Number(id) },
-      select: {
-        id: true,
-        status: true,
-        paymentMethod: true,
-        totalAmount: true,
-        shippingAddress: true,
-        trackingNumber: true,
-        note: true,
-        createdAt: true,
-        branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true } },
-        assignedStaff: { select: { id: true, fullName: true } },
-        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-      },
+      select: ONLINE_ORDER_WORKBENCH_SELECT,
     });
 
     if (status === "PREPARING") {
@@ -1748,7 +1578,7 @@ async function updateOnlineOrderStatus(id, { status, actorId, shipping }) {
       });
     }
 
-    return updated;
+    return normalizeOrderCustomer(updated);
   });
 }
 
@@ -1971,24 +1801,7 @@ async function getCustomerCareHistory(customerId) {
         take: 20,
       },
       ticketsCreated: {
-        select: {
-          id: true,
-          type: true,
-          status: true,
-          subject: true,
-          message: true,
-          resolution: true,
-          createdAt: true,
-          updatedAt: true,
-          resolvedAt: true,
-          branch: { select: { id: true, name: true } },
-          assignedService: { select: { id: true, fullName: true } },
-          assignedTech: { select: { id: true, fullName: true } },
-          resolver: { select: { id: true, fullName: true } },
-          order: { select: { id: true, status: true } },
-          posOrder: { select: { id: true, status: true } },
-          product: { select: { id: true, name: true, sku: true } },
-        },
+        select: CUSTOMER_TICKET_WORKBENCH_SELECT,
         orderBy: { createdAt: "desc" },
         take: 30,
       },
@@ -2003,28 +1816,10 @@ async function listCustomerTickets({ branchIds, status, type }) {
       ...(status ? { status } : {}),
       ...(type ? { type } : {}),
     },
-    select: {
-      id: true,
-      type: true,
-      status: true,
-      subject: true,
-      message: true,
-      resolution: true,
-      createdAt: true,
-      updatedAt: true,
-      resolvedAt: true,
-      branch: { select: { id: true, name: true } },
-      customer: { select: { id: true, fullName: true, email: true, phone: true } },
-      assignedService: { select: { id: true, fullName: true } },
-      assignedTech: { select: { id: true, fullName: true } },
-      resolver: { select: { id: true, fullName: true } },
-      order: { select: { id: true, status: true } },
-      posOrder: { select: { id: true, status: true } },
-      product: { select: { id: true, name: true, sku: true } },
-    },
+    select: CUSTOMER_TICKET_WORKBENCH_SELECT,
     orderBy: { createdAt: "desc" },
     take: 100,
-  });
+  }).then((tickets) => tickets.map(normalizeTicketCustomer));
 }
 
 async function createCustomerTicket({ customerId, branchId, orderId, posOrderId, productId, type, subject, message }) {
@@ -2060,7 +1855,7 @@ async function createCustomerTicket({ customerId, branchId, orderId, posOrderId,
         message: true,
         createdAt: true,
         branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true } },
+        customer: { select: CUSTOMER_CONTACT_SELECT },
         product: { select: { id: true, name: true, sku: true } },
       },
     });
@@ -2072,7 +1867,7 @@ async function createCustomerTicket({ customerId, branchId, orderId, posOrderId,
       message: `${ticket.customer?.fullName || ticket.customer?.email || "Customer"} sent ${ticket.type}: ${ticket.subject}`,
     });
 
-    return ticket;
+    return normalizeTicketCustomer(ticket);
   });
 }
 
@@ -2102,25 +1897,7 @@ async function updateCustomerTicketStatus(id, { status, actorId, resolution }) {
         resolvedAt: ["RESOLVED", "CLOSED", "CANCELLED"].includes(status) ? new Date() : null,
         resolution: resolution || undefined,
       },
-      select: {
-        id: true,
-        type: true,
-        status: true,
-        subject: true,
-        message: true,
-        resolution: true,
-        createdAt: true,
-        updatedAt: true,
-        resolvedAt: true,
-        branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true } },
-        assignedService: { select: { id: true, fullName: true } },
-        assignedTech: { select: { id: true, fullName: true } },
-        resolver: { select: { id: true, fullName: true } },
-        order: { select: { id: true, status: true } },
-        posOrder: { select: { id: true, status: true } },
-        product: { select: { id: true, name: true, sku: true } },
-      },
+      select: CUSTOMER_TICKET_WORKBENCH_SELECT,
     });
 
     if (status === "ESCALATED_TO_TECH" || status === "TECH_REVIEWING") {
@@ -2139,7 +1916,7 @@ async function updateCustomerTicketStatus(id, { status, actorId, resolution }) {
       });
     }
 
-    return updated;
+    return normalizeTicketCustomer(updated);
   });
 }
 
@@ -2149,24 +1926,7 @@ async function listProcurementRequests({ branchIds, status }) {
       ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}),
       ...(status ? { status } : {}),
     },
-    select: {
-      id: true,
-      status: true,
-      note: true,
-      createdAt: true,
-      supervisorApprovedAt: true,
-      opsReviewedAt: true,
-      bodApprovedAt: true,
-      completedAt: true,
-      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-      supplier: { select: { id: true, name: true } },
-      requester: { select: { id: true, fullName: true } },
-      supervisorApprover: { select: { id: true, fullName: true } },
-      opsReviewer: { select: { id: true, fullName: true } },
-      bodApprover: { select: { id: true, fullName: true } },
-      importReceipt: { select: { id: true, createdAt: true } },
-      items: { select: { id: true, quantity: true, estimatedImportPrice: true, product: { select: { id: true, name: true, sku: true } } } },
-    },
+    select: PROCUREMENT_REQUEST_WORKBENCH_SELECT,
     orderBy: { createdAt: "desc" },
     take: 100,
   });
@@ -2198,10 +1958,10 @@ async function createProcurementRequest({ warehouseId, supplierId, requestedBy, 
         status: true,
         note: true,
         createdAt: true,
-        warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-        supplier: { select: { id: true, name: true } },
+        warehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+        supplier: { select: SUPPLIER_BASIC_SELECT },
         requester: { select: { id: true, fullName: true } },
-        items: { select: { id: true, quantity: true, estimatedImportPrice: true, product: { select: { id: true, name: true, sku: true } } } },
+        items: { select: PROCUREMENT_ITEM_SELECT },
       },
     });
 
@@ -2373,24 +2133,7 @@ async function updateProcurementRequestStatus(id, { status, actorId, items }) {
     const updated = await tx.procurementRequest.update({
       where: { id: current.id },
       data,
-      select: {
-        id: true,
-        status: true,
-        note: true,
-        createdAt: true,
-        supervisorApprovedAt: true,
-        opsReviewedAt: true,
-        bodApprovedAt: true,
-        completedAt: true,
-        warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-        supplier: { select: { id: true, name: true } },
-        requester: { select: { id: true, fullName: true } },
-        supervisorApprover: { select: { id: true, fullName: true } },
-        opsReviewer: { select: { id: true, fullName: true } },
-        bodApprover: { select: { id: true, fullName: true } },
-        importReceipt: { select: { id: true, createdAt: true } },
-        items: { select: { id: true, quantity: true, estimatedImportPrice: true, product: { select: { id: true, name: true, sku: true } } } },
-      },
+      select: PROCUREMENT_REQUEST_WORKBENCH_SELECT,
     });
 
     if (status === "SUPERVISOR_APPROVED") {
@@ -2696,7 +2439,7 @@ async function getStaffSalesReport({ branchIds, branchId, limit = 20 }) {
   const orders = await prisma.posOrder.findMany({
     where: {
       ...(effectiveBranchIds ? { branchId: { in: effectiveBranchIds } } : {}),
-      status: { in: ["PAID", "COMPLETED"] },
+      status: { in: POS_REVENUE_STATUSES },
     },
     select: {
       id: true,
@@ -2752,7 +2495,7 @@ async function getBranchPerformanceReport({ branchIds, limit = 20 }) {
       city: true,
       district: true,
       posOrders: {
-        where: { status: { in: ["PAID", "COMPLETED"] } },
+        where: { status: { in: POS_REVENUE_STATUSES } },
         select: { id: true, totalAmount: true },
       },
       orders: {
@@ -2788,9 +2531,9 @@ async function getBranchPerformanceReport({ branchIds, limit = 20 }) {
     onlineRevenue: branch.orders.reduce((sum, order) => sum + decimalToNumber(order.totalAmount), 0),
     posOrders: branch.posOrders.length,
     onlineOrders: branch.orders.length,
-    pendingOnlineOrders: branch.orders.filter((order) => ["PENDING_CONFIRMATION", "CONFIRMED", "PREPARING", "READY_TO_SHIP", "SHIPPING"].includes(order.status)).length,
+    pendingOnlineOrders: branch.orders.filter((order) => ACTIVE_ONLINE_ORDER_STATUSES.includes(order.status)).length,
     faultyCases: branch.warehouses.flatMap((warehouse) => warehouse.faultyProducts).length,
-    openFaultyCases: branch.warehouses.flatMap((warehouse) => warehouse.faultyProducts).filter((item) => ["PENDING", "REPAIRING", "WARRANTY"].includes(item.status)).length,
+    openFaultyCases: branch.warehouses.flatMap((warehouse) => warehouse.faultyProducts).filter((item) => ACTIVE_FAULTY_STATUSES.includes(item.status)).length,
     availableUnits: branch.warehouses.flatMap((warehouse) => warehouse.inventories).reduce((sum, inventory) => sum + Number(inventory.availableQuantity || 0), 0),
     faultyUnits: branch.warehouses.flatMap((warehouse) => warehouse.inventories).reduce((sum, inventory) => sum + Number(inventory.faultyQuantity || 0), 0),
   })).sort((a, b) => (b.posRevenue + b.onlineRevenue) - (a.posRevenue + a.onlineRevenue));
@@ -3028,7 +2771,7 @@ async function getBodSummary({ branchIds }) {
         status: true,
         totalAmount: true,
         createdAt: true,
-        customer: { select: { id: true, fullName: true, email: true } },
+        customer: { select: CUSTOMER_CONTACT_SELECT },
         branch: { select: { id: true, name: true } },
       },
       orderBy: { createdAt: "desc" },
@@ -3041,10 +2784,10 @@ async function getBodSummary({ branchIds }) {
     leads,
     revenue: decimalToNumber(revenue._sum.totalAmount),
     cancelled,
-    latestOrders: latestOrders.map((order) => ({
-      ...order,
-      totalAmount: decimalToNumber(order.totalAmount),
-    })),
+      latestOrders: latestOrders.map((order) => ({
+        ...normalizeOrderCustomer(order),
+        totalAmount: decimalToNumber(order.totalAmount),
+      })),
   };
 }
 

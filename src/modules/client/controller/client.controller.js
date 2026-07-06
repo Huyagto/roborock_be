@@ -139,7 +139,7 @@ async function listOnlineOrders(req, res, next) {
       res,
       200,
       "Online orders retrieved successfully",
-      await service.listOnlineOrders(req.user.id, req.query)
+      await service.listOnlineOrders(req.user.id, req.validated)
     );
   } catch (err) {
     next(err);
