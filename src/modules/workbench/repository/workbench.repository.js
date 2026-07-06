@@ -1340,14 +1340,47 @@ async function assignShiftStaff(id, { staffId }) {
   });
 }
 
+const completeOnlinePickOrderSelect = {
+  id: true,
+  status: true,
+  paymentMethod: true,
+  totalAmount: true,
+  shippingFee: true,
+  shippingProvider: true,
+  shippingOrderCode: true,
+  trackingUrl: true,
+  shippingAddress: true,
+  trackingNumber: true,
+  note: true,
+  createdAt: true,
+  branchId: true,
+  customerId: true,
+  branch: { select: { id: true, name: true } },
+  customer: { select: CUSTOMER_CONTACT_SELECT },
+  assignedStaff: { select: { id: true, fullName: true } },
+  items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
+  payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
+  statusHistories: {
+    select: {
+      id: true,
+      oldStatus: true,
+      newStatus: true,
+      changedAt: true,
+      changer: { select: { id: true, fullName: true } },
+    },
+    orderBy: { changedAt: "desc" },
+    take: 12,
+  },
+};
+
 async function completeOnlinePickRequest(id, { actorId }) {
   return prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({
       where: { id: Number(id) },
-      include: { branch: true, customer: true, items: true },
+      select: completeOnlinePickOrderSelect,
     });
     if (!order) return null;
-    if (order.status === "READY_TO_SHIP") return updateOnlineOrderStatus(id, { status: "READY_TO_SHIP", actorId });
+    if (order.status === "SHIPPING") return normalizeOrderCustomer(order);
     if (order.status !== "PREPARING") {
       throw { status: 400, message: "Warehouse chỉ được xử lý đơn PREPARING", code: "INVALID_WORKFLOW_TRANSITION" };
     }
@@ -1362,60 +1395,44 @@ async function completeOnlinePickRequest(id, { actorId }) {
       });
     }
 
+    const shippingOrderCode = `GHN-MOCK-${order.id}-${Date.now()}`;
+    const trackingUrl = `/shipper?code=${encodeURIComponent(shippingOrderCode)}`;
+    const shippedAt = new Date();
+
     await tx.orderStatusHistory.create({
       data: {
         orderId: Number(id),
         oldStatus: order.status,
-        newStatus: "READY_TO_SHIP",
+        newStatus: "SHIPPING",
         changedBy: Number(actorId),
       },
     });
 
     const updated = await tx.order.update({
       where: { id: Number(id) },
-      data: { status: "READY_TO_SHIP", packedAt: new Date(), assignedStaffId: Number(actorId) },
-      select: {
-        id: true,
-        status: true,
-        paymentMethod: true,
-        totalAmount: true,
-        shippingFee: true,
-        shippingProvider: true,
-        shippingOrderCode: true,
-        trackingUrl: true,
-        shippingAddress: true,
-        trackingNumber: true,
-        note: true,
-        createdAt: true,
-        branch: { select: { id: true, name: true } },
-        customer: { select: CUSTOMER_CONTACT_SELECT },
-        assignedStaff: { select: { id: true, fullName: true } },
-        items: { select: { id: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-        payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
-        statusHistories: {
-          select: {
-            id: true,
-            oldStatus: true,
-            newStatus: true,
-            changedAt: true,
-            changer: { select: { id: true, fullName: true } },
-          },
-          orderBy: { changedAt: "desc" },
-          take: 12,
-        },
+      data: {
+        status: "SHIPPING",
+        packedAt: shippedAt,
+        shippedAt,
+        assignedStaffId: Number(actorId),
+        shippingProvider: "MOCK_GHN",
+        shippingOrderCode,
+        trackingUrl,
+        trackingNumber: shippingOrderCode,
       },
+      select: completeOnlinePickOrderSelect,
     });
 
     await notifyRole(tx, {
       roleName: ROLES.CUSTOMER_SERVICE_STAFF,
       branchId: order.branchId,
-      title: `Đơn online #${order.id} đã sẵn sàng giao`,
-      message: `Warehouse đã xác nhận xuất hàng tại ${order.branch?.name || "chi nhánh"}. Service tiếp tục giao hàng/cập nhật khách.`,
+      title: `Đơn online #${order.id} đang giao`,
+      message: `Warehouse đã xuất hàng tại ${order.branch?.name || "chi nhánh"} và bàn giao cho shipper mock.`,
     });
 
     await notifyUsers(tx, [{ id: order.customerId }], {
-      title: `Đơn hàng #${order.id} đã sẵn sàng giao`,
-      message: "Chi nhánh đã chuẩn bị xong hàng. Nhân viên sẽ tiếp tục cập nhật trạng thái giao hàng.",
+      title: `Đơn hàng #${order.id} đang được giao`,
+      message: "Đơn hàng đang được giao.",
     });
 
     return normalizeOrderCustomer(updated);
@@ -1463,6 +1480,19 @@ async function updateOnlineOrderDetails(id, payload = {}) {
           ...(payload.customerEmail !== undefined ? { email: payload.customerEmail || null } : {}),
         },
       });
+      if (payload.customerPhone !== undefined) {
+        const defaultProfile = current.customer?.profiles?.[0];
+        if (defaultProfile?.id) {
+          await tx.profile.update({
+            where: { id: defaultProfile.id },
+            data: { phone: payload.customerPhone || null },
+          });
+        } else {
+          await tx.profile.create({
+            data: { userId: current.customerId, phone: payload.customerPhone || null, isDefault: true },
+          });
+        }
+      }
     }
 
     if (current.customerId && payload.customerPhone !== undefined) {
@@ -1492,7 +1522,7 @@ async function updateOnlineOrderDetails(id, payload = {}) {
       },
     });
 
-    return tx.order.findUnique({
+    const updated = await tx.order.findUnique({
       where: { id: Number(id) },
       select: ONLINE_ORDER_WORKBENCH_SELECT,
       }).then(normalizeOrderCustomer);
@@ -1810,7 +1840,7 @@ async function getCustomerCareHistory(customerId) {
 }
 
 async function listCustomerTickets({ branchIds, status, type }) {
-  return prisma.customerTicket.findMany({
+  const tickets = await prisma.customerTicket.findMany({
     where: {
       ...(branchIds ? { branchId: { in: branchIds } } : {}),
       ...(status ? { status } : {}),
