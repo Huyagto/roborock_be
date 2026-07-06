@@ -1028,6 +1028,26 @@ async function markNotificationRead(customerId, id) {
 
 async function createCustomerTicket(customerId, payload) {
   return prisma.$transaction(async (tx) => {
+    const isTechnicalTicket = ["PRODUCT_FAULT", "WARRANTY"].includes(
+      String(payload.type || "").toUpperCase(),
+    );
+
+    if (isTechnicalTicket && !payload.orderId) {
+      throw {
+        status: 400,
+        code: "ORDER_REQUIRED",
+        message: "Vui lòng chọn đơn hàng đã mua để tạo báo lỗi hoặc yêu cầu bảo hành.",
+      };
+    }
+
+    if (isTechnicalTicket && !payload.productId) {
+      throw {
+        status: 400,
+        code: "PRODUCT_REQUIRED",
+        message: "Vui lòng chọn sản phẩm cần báo lỗi hoặc yêu cầu bảo hành.",
+      };
+    }
+
     let branchId = payload.branchId ? Number(payload.branchId) : null;
     let linkedOrder = null;
     let linkedProduct = null;
@@ -1042,6 +1062,7 @@ async function createCustomerTicket(customerId, payload) {
           id: true,
           code: true,
           branchId: true,
+          status: true,
           items: {
             select: {
               productId: true,
@@ -1059,18 +1080,17 @@ async function createCustomerTicket(customerId, payload) {
         };
       }
       branchId = linkedOrder.branchId;
-    }
 
-    if (payload.productId) {
-      linkedProduct = await tx.product.findUnique({
-        where: { id: Number(payload.productId) },
-        select: { id: true, name: true, sku: true },
-      });
-      if (!linkedProduct) {
+      if (
+        isTechnicalTicket &&
+        !["DELIVERED", "COMPLETED", "RECEIVED"].includes(
+          String(linkedOrder.status || "").toUpperCase(),
+        )
+      ) {
         throw {
-          status: 404,
-          code: "PRODUCT_NOT_FOUND",
-          message: "Product not found",
+          status: 400,
+          code: "ORDER_NOT_DELIVERED",
+          message: "Chỉ có thể báo lỗi hoặc yêu cầu bảo hành sau khi đơn hàng đã giao thành công.",
         };
       }
     }
@@ -1086,15 +1106,21 @@ async function createCustomerTicket(customerId, payload) {
           message: "Selected product does not belong to this order",
         };
       }
-      linkedProduct = purchasedProduct.product || linkedProduct;
+      linkedProduct = purchasedProduct.product;
+    } else if (payload.productId) {
+      linkedProduct = await tx.product.findUnique({
+        where: { id: Number(payload.productId) },
+        select: { id: true, name: true, sku: true },
+      });
+      if (!linkedProduct) {
+        throw {
+          status: 404,
+          code: "PRODUCT_NOT_FOUND",
+          message: "Product not found",
+        };
+      }
     }
 
-    const isTechnicalTicket =
-      ["PRODUCT_FAULT", "WARRANTY"].includes(
-        String(payload.type || "").toUpperCase(),
-      ) &&
-      Boolean(linkedOrder?.id) &&
-      Boolean(linkedProduct?.id);
     const initialStatus = isTechnicalTicket ? "ESCALATED_TO_TECH" : "OPEN";
 
     const ticket = await tx.customerTicket.create({
