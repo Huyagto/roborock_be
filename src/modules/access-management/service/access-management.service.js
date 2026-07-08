@@ -69,13 +69,85 @@ function roleDto(role) {
 }
 
 function userDto(user) {
+  const assignedBranches = (user.branchStaffs || []).map((item) => branchLiteDto(item.branch)).filter(Boolean);
   return {
     id: user.id,
     fullName: user.fullName,
     email: user.email,
     status: user.status,
     role: user.role,
-    branches: (user.branchStaffs || []).map((item) => item.branch),
+    branches: isBranchScopedStaffRole(user.role?.name) ? assignedBranches.slice(0, 1) : assignedBranches,
+  };
+}
+
+function isBranchScopedStaffRole(roleName) {
+  return [...LEVEL_1_ROLE_VALUES, ROLES.STORE_SUPERVISOR].includes(roleName);
+}
+
+async function validateSingleBranchAssignmentForRole(roleName, branchIds = []) {
+  const uniqueBranchIds = [...new Set((branchIds || []).map(Number).filter(Boolean))];
+
+  if (!isBranchScopedStaffRole(roleName)) {
+    if (uniqueBranchIds.length) {
+      throw {
+        status: 400,
+        message: "Only staff or supervisor roles can be assigned to branches",
+        code: "VALIDATION_ERROR",
+        details: { allowedRoles: [...LEVEL_1_ROLE_VALUES, ROLES.STORE_SUPERVISOR] },
+      };
+    }
+
+    return [];
+  }
+
+  if (uniqueBranchIds.length !== 1) {
+    throw {
+      status: 400,
+      message: "Staff and store supervisor must be assigned to exactly one branch",
+      code: "VALIDATION_ERROR",
+      details: { requiredCount: 1, roleName },
+    };
+  }
+
+  const foundBranches = await repo.findBranchesByIds(uniqueBranchIds);
+  const foundBranchIds = new Set(foundBranches.map((branch) => branch.id));
+  const missing = uniqueBranchIds.filter((branchId) => !foundBranchIds.has(branchId));
+  if (missing.length) {
+    throw {
+      status: 400,
+      message: "Some branches do not exist or are inactive",
+      code: "VALIDATION_ERROR",
+      details: { missing },
+    };
+  }
+
+  return uniqueBranchIds;
+}
+
+function normalizeBranchText(value) {
+  if (typeof value !== "string") return value;
+
+  return value
+    .replaceAll("Chi Nh?nh", "Chi Nhánh")
+    .replaceAll("Kho Chi Nh?nh", "Kho Chi Nhánh")
+    .replaceAll("T?n H?ng", "Tân Hưng")
+    .replaceAll("B?n Nghé", "Bến Nghé")
+    .replaceAll("Ph??ng", "Phường")
+    .replaceAll("Th?nh ph?", "Thành phố")
+    .replaceAll("H? Ch? Minh", "Hồ Chí Minh")
+    .replaceAll("Nguy?n", "Nguyễn")
+    .replaceAll("Th?", "Thị");
+}
+
+function branchLiteDto(branch) {
+  if (!branch) return null;
+
+  return {
+    ...branch,
+    name: normalizeBranchText(branch.name),
+    address: normalizeBranchText(branch.address),
+    city: normalizeBranchText(branch.city),
+    district: normalizeBranchText(branch.district),
   };
 }
 
@@ -117,36 +189,38 @@ function auditLogDto(log) {
 }
 
 function branchDto(branch) {
+  const normalizedBranch = branchLiteDto(branch);
+
   return {
-    id: branch.id,
-    name: branch.name,
-    address: branch.address,
-    city: branch.city,
-    district: branch.district,
-    phone: branch.phone,
-    email: branch.email,
-    openingHours: branch.openingHours,
-    zaloUrl: branch.zaloUrl,
-    mapEmbedUrl: branch.mapEmbedUrl,
-    storeType: branch.storeType,
-    sortOrder: branch.sortOrder,
-    status: branch.status,
-    latitude: branch.latitude == null ? null : Number(branch.latitude),
-    longitude: branch.longitude == null ? null : Number(branch.longitude),
-    manager: branch.manager
+    id: normalizedBranch.id,
+    name: normalizedBranch.name,
+    address: normalizedBranch.address,
+    city: normalizedBranch.city,
+    district: normalizedBranch.district,
+    phone: normalizedBranch.phone,
+    email: normalizedBranch.email,
+    openingHours: normalizedBranch.openingHours,
+    zaloUrl: normalizedBranch.zaloUrl,
+    mapEmbedUrl: normalizedBranch.mapEmbedUrl,
+    storeType: normalizedBranch.storeType,
+    sortOrder: normalizedBranch.sortOrder,
+    status: normalizedBranch.status,
+    latitude: normalizedBranch.latitude == null ? null : Number(normalizedBranch.latitude),
+    longitude: normalizedBranch.longitude == null ? null : Number(normalizedBranch.longitude),
+    manager: normalizedBranch.manager
       ? {
-          id: branch.manager.id,
-          fullName: branch.manager.fullName,
-          email: branch.manager.email,
+          id: normalizedBranch.manager.id,
+          fullName: normalizedBranch.manager.fullName,
+          email: normalizedBranch.manager.email,
         }
       : null,
-    warehouses: (branch.warehouses || []).map((warehouse) => ({
+    warehouses: (normalizedBranch.warehouses || []).map((warehouse) => ({
       id: warehouse.id,
-      name: warehouse.name,
+      name: normalizeBranchText(warehouse.name),
       type: warehouse.type,
     })),
-    createdAt: branch.createdAt,
-    updatedAt: branch.updatedAt,
+    createdAt: normalizedBranch.createdAt,
+    updatedAt: normalizedBranch.updatedAt,
   };
 }
 
@@ -659,6 +733,7 @@ async function createUser(payload, actor) {
     throw { status: 409, message: "Email already exists", code: "CONFLICT" };
   }
 
+  const validatedBranchIds = await validateSingleBranchAssignmentForRole(role.name, payload.branchIds || []);
   const hashedPassword = await bcrypt.hash(payload.password, Number(env.BCRYPT_SALT_ROUNDS));
   let createdUser = await repo.createUser({
     fullName: payload.fullName.trim(),
@@ -668,31 +743,8 @@ async function createUser(payload, actor) {
     status: payload.status,
   });
 
-  if (payload.branchIds?.length) {
-    const allowedRoles = [...LEVEL_1_ROLE_VALUES, ROLES.STORE_SUPERVISOR];
-    if (!allowedRoles.includes(createdUser.role?.name)) {
-      throw {
-        status: 400,
-        message: "Only staff or supervisor roles can be assigned to branches",
-        code: "VALIDATION_ERROR",
-        details: { allowedRoles },
-      };
-    }
-
-    const uniqueBranchIds = [...new Set((payload.branchIds || []).map(Number))];
-    const foundBranches = await repo.findBranchesByIds(uniqueBranchIds);
-    const foundBranchIds = new Set(foundBranches.map((branch) => branch.id));
-    const missing = uniqueBranchIds.filter((branchId) => !foundBranchIds.has(branchId));
-    if (missing.length) {
-      throw {
-        status: 400,
-        message: "Some branches do not exist or are inactive",
-        code: "VALIDATION_ERROR",
-        details: { missing },
-      };
-    }
-
-    createdUser = await repo.replaceUserBranches(createdUser.id, uniqueBranchIds);
+  if (validatedBranchIds.length) {
+    createdUser = await repo.replaceUserBranches(createdUser.id, validatedBranchIds);
   }
 
   await recordAudit({
@@ -752,32 +804,8 @@ async function replaceUserBranches(userId, { branchIds }, actor) {
   const user = await repo.getUserWithRole(userId);
   if (!user) throw { status: 404, message: "User not found", code: "RESOURCE_NOT_FOUND" };
   ensureActorCanManageUser(actor, user);
-
-  const allowedRoles = [...LEVEL_1_ROLE_VALUES, ROLES.STORE_SUPERVISOR];
-  if (!allowedRoles.includes(user.role?.name)) {
-    throw {
-      status: 400,
-      message: "Only staff or supervisor roles can be assigned to branches",
-      code: "VALIDATION_ERROR",
-      details: { allowedRoles },
-    };
-  }
-
-  const uniqueBranchIds = [...new Set((branchIds || []).map(Number))];
-  const foundBranches = await repo.findBranchesByIds(uniqueBranchIds);
-  const foundBranchIds = new Set(foundBranches.map((branch) => branch.id));
-  const missing = uniqueBranchIds.filter((branchId) => !foundBranchIds.has(branchId));
-
-  if (missing.length) {
-    throw {
-      status: 400,
-      message: "Some branches do not exist or are inactive",
-      code: "VALIDATION_ERROR",
-      details: { missing },
-    };
-  }
-
-  const updatedUser = await repo.replaceUserBranches(userId, uniqueBranchIds);
+  const validatedBranchIds = await validateSingleBranchAssignmentForRole(user.role?.name, branchIds || []);
+  const updatedUser = await repo.replaceUserBranches(userId, validatedBranchIds);
   await recordAudit({
     userId: actor?.userId,
     module: "access-management",
@@ -791,7 +819,7 @@ async function replaceUserBranches(userId, { branchIds }, actor) {
   publishToUser(
     updatedUser.id,
     "branch.assignment.changed",
-    { userId: updatedUser.id, branchIds: uniqueBranchIds },
+    { userId: updatedUser.id, branchIds: validatedBranchIds },
     actor,
   );
 

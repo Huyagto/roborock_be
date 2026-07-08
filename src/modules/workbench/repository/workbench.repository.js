@@ -125,7 +125,10 @@ async function findUserScope(userId) {
     select: {
       id: true,
       role: { select: { name: true } },
-      branchStaffs: { select: { branchId: true } },
+      branchStaffs: {
+        select: { branchId: true, assignedAt: true },
+        orderBy: { assignedAt: "desc" },
+      },
       managedBranches: { select: { id: true } },
     },
   });
@@ -296,7 +299,7 @@ async function listTransfers({ branchIds, status }) {
 }
 
 async function createTransferRequest({ requestedBy, fromWarehouseId, toWarehouseId, note, items }) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const created = await tx.transferRequest.create({
       data: {
         fromWarehouseId: Number(fromWarehouseId),
@@ -370,7 +373,7 @@ async function listInventoryTransactions({ branchIds, warehouseId, search, type 
 }
 
 async function updateTransferRequestStatus(id, { status, actorId }) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const request = await tx.transferRequest.findUnique({
       where: { id: Number(id) },
       include: {
@@ -510,7 +513,7 @@ async function listSuppliers() {
 }
 
 async function createImportReceipt({ warehouseId, supplierId, createdBy, note, items }) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const receipt = await tx.importReceipt.create({
       data: {
         warehouseId: Number(warehouseId),
@@ -600,7 +603,7 @@ async function listStocktakings({ branchIds, status }) {
 }
 
 async function createStocktaking({ warehouseId, createdBy, note, items }) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const normalizedItems = [];
 
     for (const item of items) {
@@ -1215,7 +1218,17 @@ async function completePosPickRequest(id, { actorId }) {
       include: { branch: true, items: true, staff: true },
     });
     if (!order) return null;
-    if (order.status === "COMPLETED") return updatePosOrderStatus(id, { status: "COMPLETED" });
+    if (order.status === "COMPLETED") {
+      return {
+        updated: await tx.posOrder.findUnique({
+          where: { id: Number(id) },
+          select: POS_ORDER_PICK_REQUEST_SELECT,
+        }),
+        notifyStaffId: null,
+        branchName: order.branch?.name || "chi nhÃ¡nh",
+        orderId: order.id,
+      };
+    }
     if (order.status === "CANCELLED") {
       throw {
         status: 400,
@@ -1240,15 +1253,36 @@ async function completePosPickRequest(id, { actorId }) {
       select: POS_ORDER_PICK_REQUEST_SELECT,
     });
 
+    return {
+      updated,
+      notifyStaffId: order.staffId,
+      branchName: order.branch?.name || "chi nhÃƒÂ¡nh",
+      orderId: order.id,
+    };
+
     await notifyUsers(tx, [{ id: order.staffId }], {
       title: `POS order #${order.id} đã xuất hàng`,
       message: `Warehouse đã xác nhận xuất hàng cho đơn POS tại ${order.branch?.name || "chi nhánh"}. POS có thể bàn giao cho khách.`,
     });
 
-    return updated;
-  });
+    return {
+      updated,
+      notifyStaffId: order.staffId,
+      branchName: order.branch?.name || "chi nhÃ¡nh",
+      orderId: order.id,
+    };
+  }, { timeout: 20000, maxWait: 10000 });
 
-  return orders.map(normalizePosOrder);
+  if (!result) return null;
+
+  if (result.notifyStaffId) {
+    await notifyUsers(prisma, [{ id: result.notifyStaffId }], {
+      title: `POS order #${result.orderId} Ä‘Ã£ xuáº¥t hÃ ng`,
+      message: `Warehouse Ä‘Ã£ xÃ¡c nháº­n xuáº¥t hÃ ng cho Ä‘Æ¡n POS táº¡i ${result.branchName}. POS cÃ³ thá»ƒ bÃ n giao cho khÃ¡ch.`,
+    });
+  }
+
+  return result.updated;
 }
 
 async function updateShift(id, { branchId, name, status, actorId }) {
@@ -1423,6 +1457,14 @@ async function completeOnlinePickRequest(id, { actorId }) {
       select: completeOnlinePickOrderSelect,
     });
 
+    return {
+      updated,
+      branchId: order.branchId,
+      branchName: order.branch?.name || "chi nhÃ¡nh",
+      customerId: order.customerId,
+      orderId: order.id,
+    };
+
     await notifyRole(tx, {
       roleName: ROLES.CUSTOMER_SERVICE_STAFF,
       branchId: order.branchId,
@@ -1436,7 +1478,23 @@ async function completeOnlinePickRequest(id, { actorId }) {
     });
 
     return normalizeOrderCustomer(updated);
+  }, { timeout: 20000, maxWait: 10000 });
+
+  if (!result) return null;
+
+  await notifyRole(prisma, {
+    roleName: ROLES.CUSTOMER_SERVICE_STAFF,
+    branchId: result.branchId,
+    title: `ÄÆ¡n online #${result.orderId} Ä‘ang giao`,
+    message: `Warehouse Ä‘Ã£ xuáº¥t hÃ ng táº¡i ${result.branchName} vÃ  bÃ n giao cho shipper mock.`,
   });
+
+  await notifyUsers(prisma, [{ id: result.customerId }], {
+    title: `ÄÆ¡n hÃ ng #${result.orderId} Ä‘ang Ä‘Æ°á»£c giao`,
+    message: "ÄÆ¡n hÃ ng Ä‘ang Ä‘Æ°á»£c giao.",
+  });
+
+  return normalizeOrderCustomer(result.updated);
 }
 
 async function listOnlineOrders({ branchIds, status }) {
@@ -2833,6 +2891,10 @@ function roleHasGlobalScope(roleName) {
 function deriveBranchIds(userScope) {
   if (!userScope) return [];
   if (roleHasGlobalScope(userScope.role?.name)) return null;
+
+   if ([ROLES.POS_STAFF, ROLES.CUSTOMER_SERVICE_STAFF, ROLES.WAREHOUSE_STAFF, ROLES.TECHNICAL_STAFF, ROLES.STORE_SUPERVISOR].includes(userScope.role?.name)) {
+    return userScope.branchStaffs?.[0]?.branchId ? [userScope.branchStaffs[0].branchId] : [];
+  }
 
   const ids = new Set([
     ...(userScope.branchStaffs || []).map((item) => item.branchId),

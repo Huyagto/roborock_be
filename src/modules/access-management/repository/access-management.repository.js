@@ -111,6 +111,7 @@ function listUsers({ search, status, roleName, scope = "backoffice" } = {}) {
       role: { select: { id: true, name: true } },
       branchStaffs: {
         select: {
+          assignedAt: true,
           branch: {
             select: {
               id: true,
@@ -121,7 +122,7 @@ function listUsers({ search, status, roleName, scope = "backoffice" } = {}) {
             },
           },
         },
-        orderBy: { branch: { name: "asc" } },
+        orderBy: { assignedAt: "desc" },
       },
     },
     orderBy: { createdAt: "desc" },
@@ -140,6 +141,7 @@ function updateUserRole(userId, roleId) {
       role: { select: { id: true, name: true } },
       branchStaffs: {
         select: {
+          assignedAt: true,
           branch: {
             select: {
               id: true,
@@ -150,7 +152,7 @@ function updateUserRole(userId, roleId) {
             },
           },
         },
-        orderBy: { branch: { name: "asc" } },
+        orderBy: { assignedAt: "desc" },
       },
     },
   });
@@ -173,6 +175,7 @@ function createUser({ fullName, email, password, roleId, status }) {
       role: { select: { id: true, name: true } },
       branchStaffs: {
         select: {
+          assignedAt: true,
           branch: {
             select: {
               id: true,
@@ -183,7 +186,7 @@ function createUser({ fullName, email, password, roleId, status }) {
             },
           },
         },
-        orderBy: { branch: { name: "asc" } },
+        orderBy: { assignedAt: "desc" },
       },
     },
   });
@@ -201,6 +204,7 @@ function updateUserProfile(userId, data) {
       role: { select: { id: true, name: true } },
       branchStaffs: {
         select: {
+          assignedAt: true,
           branch: {
             select: {
               id: true,
@@ -211,7 +215,7 @@ function updateUserProfile(userId, data) {
             },
           },
         },
-        orderBy: { branch: { name: "asc" } },
+        orderBy: { assignedAt: "desc" },
       },
     },
   });
