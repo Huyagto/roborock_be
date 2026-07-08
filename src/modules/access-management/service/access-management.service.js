@@ -8,7 +8,6 @@ import { recordAudit } from "@/shared/audit/audit.service.js";
 import { readErrorLogs } from "@/shared/system/error-log.service.js";
 import {
   LEVEL_1_ROLE_VALUES,
-  LEVEL_2_ROLE_VALUES,
   ROLE_VALUES,
   ROLES,
   STANDARD_ROLE_ORDER,
@@ -17,7 +16,6 @@ import {
 const ROLE_META = {
   [ROLES.SYSTEM_ADMIN]: { category: "system", label: "System", level: 5 },
   [ROLES.BOD]: { category: "executive", label: "Executive", level: 4 },
-  [ROLES.HR_MANAGER]: { category: "manager", label: "Manager", level: 3 },
   [ROLES.PRODUCT_MANAGER]: { category: "manager", label: "Manager", level: 3 },
   [ROLES.OPERATIONS_MANAGER]: { category: "manager", label: "Manager", level: 3 },
   [ROLES.STORE_SUPERVISOR]: { category: "supervisor", label: "Supervisor", level: 2 },
@@ -35,10 +33,8 @@ const ROLE_ORDER_MAP = STANDARD_ROLE_ORDER.reduce((map, roleName, index) => {
   return map;
 }, {});
 
-const HR_MANAGEABLE_ROLE_VALUES = [
-  ...LEVEL_1_ROLE_VALUES,
-  ...LEVEL_2_ROLE_VALUES,
-];
+const REMOVED_ROLE_NAMES = new Set(["HR_MANAGER"]);
+const REMOVED_PERMISSION_PREFIXES = ["hr."];
 
 function permissionDto(permission) {
   const [resource, action = "manage"] = permission.key.split(".");
@@ -81,6 +77,14 @@ function userDto(user) {
     role: user.role,
     branches: (user.branchStaffs || []).map((item) => item.branch),
   };
+}
+
+function isRemovedRole(roleName) {
+  return REMOVED_ROLE_NAMES.has(String(roleName || "").trim().toUpperCase());
+}
+
+function isRemovedPermission(key) {
+  return REMOVED_PERMISSION_PREFIXES.some((prefix) => String(key || "").startsWith(prefix));
 }
 
 function pagination(page, limit, total) {
@@ -198,14 +202,12 @@ function branchPayloadDto(payload = {}) {
 
 function ensureActorCanManageRole(actor, roleName) {
   if (!roleName) return;
-  if (actor?.roleCode !== ROLES.HR_MANAGER) return;
-
-  if (!HR_MANAGEABLE_ROLE_VALUES.includes(roleName)) {
+  if (isRemovedRole(roleName)) {
     throw {
-      status: 403,
-      message: "HR can only manage supervisor and staff roles",
-      code: "FORBIDDEN",
-      details: { allowedRoles: HR_MANAGEABLE_ROLE_VALUES },
+      status: 400,
+      message: "Role is no longer supported",
+      code: "VALIDATION_ERROR",
+      details: { roleName },
     };
   }
 }
@@ -252,6 +254,7 @@ async function ensureBackupDir() {
 async function listRoles() {
   const roles = await repo.listRoles();
   return roles
+    .filter((role) => !isRemovedRole(role.name))
     .map(roleDto)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 }
@@ -315,7 +318,9 @@ async function updateRole(id, { name }) {
 
 async function listPermissions() {
   const permissions = await repo.listPermissions();
-  return permissions.map(permissionDto);
+  return permissions
+    .filter((permission) => !isRemovedPermission(permission.key))
+    .map(permissionDto);
 }
 
 async function listPermissionTree() {
@@ -351,8 +356,25 @@ async function listPermissionTree() {
 async function replaceRolePermissions(roleId, { permissions }, actor) {
   const role = await repo.getRole(roleId);
   if (!role) throw { status: 404, message: "Role not found", code: "RESOURCE_NOT_FOUND" };
+  if (isRemovedRole(role.name)) {
+    throw {
+      status: 400,
+      message: "Role is no longer supported",
+      code: "VALIDATION_ERROR",
+      details: { roleName: role.name },
+    };
+  }
 
   const uniqueKeys = [...new Set(permissions)];
+  const removedKeys = uniqueKeys.filter((permission) => isRemovedPermission(permission));
+  if (removedKeys.length) {
+    throw {
+      status: 400,
+      message: "Some permissions are no longer supported",
+      code: "VALIDATION_ERROR",
+      details: { removedKeys },
+    };
+  }
   const foundPermissions = await repo.findPermissionsByKeys(uniqueKeys);
   const foundKeys = new Set(foundPermissions.map((permission) => permission.key));
   const missing = uniqueKeys.filter((permission) => !foundKeys.has(permission));

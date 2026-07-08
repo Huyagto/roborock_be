@@ -1,7 +1,8 @@
 import express from "express";
 import * as controller from "@/modules/access-management/controller/access-management.controller.js";
 import * as validation from "@/modules/access-management/validation/access-management.validation.js";
-import { authMiddleware, requireAnyPermission, requirePermission, validate } from "@/middleware/index.js";
+import { authMiddleware, requireAnyPermission, requirePermission, requireRole, validate } from "@/middleware/index.js";
+import { ROLES } from "@/shared/constants/roles.js";
 
 const router = express.Router();
 const can = (...permissions) => requirePermission(...permissions);
@@ -28,10 +29,10 @@ router.post("/branches", can("branch.create"), validate(validation.branchUpsertS
 router.patch("/branches/:id", can("branch.update"), validate(validation.branchUpdateSchema), controller.updateBranch);
 
 router.get("/users", can("user.read"), validate(validation.usersQuerySchema, "query"), controller.listUsers);
-router.post("/users", can("user.update"), validate(validation.userCreateSchema), controller.createUser);
-router.patch("/users/:id", can("user.update"), validate(validation.userUpdateSchema), controller.updateUserProfile);
-router.patch("/users/:id/role", can("user.update"), validate(validation.userRoleSchema), controller.updateUserRole);
-router.put("/users/:id/branches", can("user.update"), validate(validation.userBranchesSchema), controller.replaceUserBranches);
+router.post("/users", requireRole(ROLES.SYSTEM_ADMIN), validate(validation.userCreateSchema), controller.createUser);
+router.patch("/users/:id", requireRole(ROLES.SYSTEM_ADMIN), validate(validation.userUpdateSchema), controller.updateUserProfile);
+router.patch("/users/:id/role", requireRole(ROLES.SYSTEM_ADMIN), validate(validation.userRoleSchema), controller.updateUserRole);
+router.put("/users/:id/branches", requireRole(ROLES.SYSTEM_ADMIN), validate(validation.userBranchesSchema), controller.replaceUserBranches);
 router.get("/audit-logs", can("audit_log.read"), validate(validation.auditLogQuerySchema, "query"), controller.listAuditLogs);
 router.get("/activity-logs", can("audit_log.read"), validate(validation.auditLogQuerySchema, "query"), controller.listActivityLogs);
 router.get("/staff-change-history", can("audit_log.read"), validate(validation.auditLogQuerySchema, "query"), controller.listStaffChangeHistory);

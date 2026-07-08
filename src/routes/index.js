@@ -8,7 +8,6 @@ import {
   usersRouter,
   cartRouter,
   workbenchRouter,
-  hrRouter,
   bodRouter,
   techRouter,
   profilesRouter,
@@ -32,7 +31,6 @@ router.use("/access-management", accessManagementRouter);
 router.use("/cart", cartRouter);
 
 router.use("/workbench", workbenchRouter);
-router.use("/hr", hrRouter);
 router.use("/bod", bodRouter);
 router.use("/tech", techRouter);
 router.use("/profiles", profilesRouter);

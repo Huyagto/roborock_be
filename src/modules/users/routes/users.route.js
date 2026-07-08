@@ -51,7 +51,7 @@ router.patch("/:id/reset-password",
 // Kích hoạt / vô hiệu hoá tài khoản
 router.patch("/:id/status",
   authMiddleware,
-  requireRole(...STORE_MANAGEMENT_ROLE_VALUES),
+  requireRole(ROLES.SYSTEM_ADMIN),
   validate(validation.toggleStatusSchema),
   controller.toggleStatus
 );

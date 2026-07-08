@@ -550,7 +550,7 @@ async function updateShift(userId, id, payload) {
     throw { status: 404, message: "Shift not found", code: "RESOURCE_NOT_FOUND" };
   }
 
-  assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.HR_MANAGER], "Only supervisor or HR can update shifts");
+  assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.SYSTEM_ADMIN], "Only supervisor or system admin can update shifts");
   if (payload.branchId && branchIds !== null && !branchIds.includes(Number(payload.branchId))) {
     throw { status: 403, message: "Branch is outside your scope", code: "PERMISSION_DENIED" };
   }
@@ -589,7 +589,7 @@ async function closeShift(userId, id) {
 async function assignShiftStaff(userId, id, payload) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
-  assertRole(getRoleName(scope), [ROLES.STORE_SUPERVISOR, ROLES.HR_MANAGER], "Only store supervisor or HR can assign staff into shifts");
+  assertRole(getRoleName(scope), [ROLES.STORE_SUPERVISOR, ROLES.SYSTEM_ADMIN], "Only store supervisor or system admin can assign staff into shifts");
 
   const shifts = await repo.listShifts({ branchIds, status: undefined });
   const existed = shifts.find((item) => Number(item.id) === Number(id));

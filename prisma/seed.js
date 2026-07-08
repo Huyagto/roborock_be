@@ -77,8 +77,7 @@ const PERMISSION_MODULES = {
   appointment: ["service", "Service", 30],
   handover: ["service", "Service", 40],
   quality: ["service", "Service", 50],
-  hr: ["hr", "HR", 10],
-  shift: ["hr", "HR", 20],
+  shift: ["operations", "Operations", 22],
   partner: ["business-development", "Business development", 10],
   marketing: ["business-development", "Business development", 20],
   contract: ["business-development", "Business development", 30],
@@ -325,15 +324,6 @@ const PERMISSIONS = [
   ["appointment.read", "View service appointments"],
   ["handover.read", "View device handovers"],
   ["quality.read", "View quality checks"],
-  ["hr.attendance.read", "View attendance"],
-  ["hr.attendance.create", "Create attendance"],
-  ["hr.attendance.update", "Update attendance"],
-  ["hr.payroll.read", "View payroll"],
-  ["hr.payroll.create", "Create payroll"],
-  ["hr.payroll.update", "Update payroll"],
-  ["hr.recruitment.read", "View recruitment"],
-  ["hr.recruitment.create", "Create candidates"],
-  ["hr.recruitment.update", "Update candidates"],
   ["shift.read", "View shifts"],
   ["shift.create", "Create shifts"],
   ["shift.update", "Update shifts"],
@@ -379,7 +369,6 @@ const STANDARD_ROLE_NAMES = [
   "STORE_SUPERVISOR",
   "OPERATIONS_MANAGER",
   "PRODUCT_MANAGER",
-  "HR_MANAGER",
   "BOD",
   "SYSTEM_ADMIN",
 ];
@@ -1032,29 +1021,6 @@ const ROLE_PERMISSION_KEYS = {
     "transfer.update",
     "workflow.approve",
   ],
-  HR_MANAGER: [
-    "audit_log.read",
-    "branch.read",
-    "hr.attendance.read",
-    "hr.attendance.create",
-    "hr.attendance.update",
-    "hr.payroll.read",
-    "hr.payroll.create",
-    "hr.payroll.update",
-    "hr.recruitment.read",
-    "hr.recruitment.create",
-    "hr.recruitment.update",
-    "activity_log.read",
-    "role.read",
-    "shift.assign",
-    "shift.create",
-    "shift.read",
-    "shift.update",
-    "user.create",
-    "user.read",
-    "user.status.update",
-    "user.update",
-  ],
   BOD: [
     "analytics.read",
     "audit_log.read",
@@ -1245,7 +1211,6 @@ async function main() {
     { fullName: "System Admin", email: "admin@roborock.com", roleId: roleMap.SYSTEM_ADMIN },
     { fullName: "Product Manager", email: "pm@roborock.com", roleId: roleMap.PRODUCT_MANAGER },
     { fullName: "Operations Manager", email: "ops@roborock.com", roleId: roleMap.OPERATIONS_MANAGER },
-    { fullName: "HR Manager", email: "hr@roborock.com", roleId: roleMap.HR_MANAGER },
     { fullName: "BOD Executive", email: "bod@roborock.com", roleId: roleMap.BOD },
     { fullName: "Store Supervisor Quan 1", email: "supervisor.q1@roborock.com", roleId: roleMap.STORE_SUPERVISOR },
     { fullName: "Store Supervisor Quan 7", email: "supervisor.q7@roborock.com", roleId: roleMap.STORE_SUPERVISOR },
@@ -1974,7 +1939,6 @@ async function main() {
   console.log("   admin@roborock.com      -> SYSTEM_ADMIN");
   console.log("   pm@roborock.com         -> PRODUCT_MANAGER");
   console.log("   ops@roborock.com        -> OPERATIONS_MANAGER");
-  console.log("   hr@roborock.com         -> HR_MANAGER");
   console.log("   bod@roborock.com        -> BOD");
   console.log("   supervisor.q1@roborock.com -> STORE_SUPERVISOR");
   console.log("   supervisor.q7@roborock.com -> STORE_SUPERVISOR");

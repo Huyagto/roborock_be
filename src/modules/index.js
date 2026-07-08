@@ -5,10 +5,9 @@ export { default as contentManagementRouter } from "@/modules/content-management
 export { default as clientRouter } from "@/modules/client/index.js";
 export { default as accessManagementRouter } from "@/modules/access-management/index.js";
 
-export { default as cartRouter } from "@/modules/cart/index.js"
+export { default as cartRouter } from "@/modules/cart/index.js";
 
 export { default as workbenchRouter } from "@/modules/workbench/index.js";
-export { default as hrRouter } from "@/modules/hr/index.js";
 export { default as bodRouter } from "@/modules/bod/index.js";
 export { default as techRouter } from "@/modules/tech/index.js";
 export { default as profilesRouter } from "@/modules/profiles/index.js";

@@ -2825,7 +2825,6 @@ function roleHasGlobalScope(roleName) {
   return [
     ROLES.SYSTEM_ADMIN,
     ROLES.OPERATIONS_MANAGER,
-    ROLES.HR_MANAGER,
     ROLES.BOD,
     ROLES.PRODUCT_MANAGER,
   ].includes(roleName);
