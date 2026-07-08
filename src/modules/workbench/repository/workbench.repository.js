@@ -1212,7 +1212,7 @@ async function listWarehousePickRequests({ branchIds }) {
 }
 
 async function completePosPickRequest(id, { actorId }) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const order = await tx.posOrder.findUnique({
       where: { id: Number(id) },
       include: { branch: true, items: true, staff: true },
@@ -1225,7 +1225,7 @@ async function completePosPickRequest(id, { actorId }) {
           select: POS_ORDER_PICK_REQUEST_SELECT,
         }),
         notifyStaffId: null,
-        branchName: order.branch?.name || "chi nhÃ¡nh",
+        branchName: order.branch?.name || "chi nh?nh",
         orderId: order.id,
       };
     }
@@ -1256,19 +1256,7 @@ async function completePosPickRequest(id, { actorId }) {
     return {
       updated,
       notifyStaffId: order.staffId,
-      branchName: order.branch?.name || "chi nhÃƒÂ¡nh",
-      orderId: order.id,
-    };
-
-    await notifyUsers(tx, [{ id: order.staffId }], {
-      title: `POS order #${order.id} đã xuất hàng`,
-      message: `Warehouse đã xác nhận xuất hàng cho đơn POS tại ${order.branch?.name || "chi nhánh"}. POS có thể bàn giao cho khách.`,
-    });
-
-    return {
-      updated,
-      notifyStaffId: order.staffId,
-      branchName: order.branch?.name || "chi nhÃ¡nh",
+      branchName: order.branch?.name || "chi nh?nh",
       orderId: order.id,
     };
   }, { timeout: 20000, maxWait: 10000 });
@@ -1277,8 +1265,8 @@ async function completePosPickRequest(id, { actorId }) {
 
   if (result.notifyStaffId) {
     await notifyUsers(prisma, [{ id: result.notifyStaffId }], {
-      title: `POS order #${result.orderId} Ä‘Ã£ xuáº¥t hÃ ng`,
-      message: `Warehouse Ä‘Ã£ xÃ¡c nháº­n xuáº¥t hÃ ng cho Ä‘Æ¡n POS táº¡i ${result.branchName}. POS cÃ³ thá»ƒ bÃ n giao cho khÃ¡ch.`,
+      title: `POS order #${result.orderId} ?? xu?t h?ng`,
+      message: `Warehouse ?? x?c nh?n xu?t h?ng cho ??n POS t?i ${result.branchName}. POS c? th? b?n giao cho kh?ch.`,
     });
   }
 
@@ -1408,7 +1396,7 @@ const completeOnlinePickOrderSelect = {
 };
 
 async function completeOnlinePickRequest(id, { actorId }) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({
       where: { id: Number(id) },
       select: completeOnlinePickOrderSelect,
@@ -1416,7 +1404,7 @@ async function completeOnlinePickRequest(id, { actorId }) {
     if (!order) return null;
     if (order.status === "SHIPPING") return normalizeOrderCustomer(order);
     if (order.status !== "PREPARING") {
-      throw { status: 400, message: "Warehouse chỉ được xử lý đơn PREPARING", code: "INVALID_WORKFLOW_TRANSITION" };
+      throw { status: 400, message: "Warehouse ch? ???c x? l? ??n PREPARING", code: "INVALID_WORKFLOW_TRANSITION" };
     }
 
     for (const item of order.items) {
@@ -1460,24 +1448,10 @@ async function completeOnlinePickRequest(id, { actorId }) {
     return {
       updated,
       branchId: order.branchId,
-      branchName: order.branch?.name || "chi nhÃ¡nh",
+      branchName: order.branch?.name || "chi nh?nh",
       customerId: order.customerId,
       orderId: order.id,
     };
-
-    await notifyRole(tx, {
-      roleName: ROLES.CUSTOMER_SERVICE_STAFF,
-      branchId: order.branchId,
-      title: `Đơn online #${order.id} đang giao`,
-      message: `Warehouse đã xuất hàng tại ${order.branch?.name || "chi nhánh"} và bàn giao cho shipper mock.`,
-    });
-
-    await notifyUsers(tx, [{ id: order.customerId }], {
-      title: `Đơn hàng #${order.id} đang được giao`,
-      message: "Đơn hàng đang được giao.",
-    });
-
-    return normalizeOrderCustomer(updated);
   }, { timeout: 20000, maxWait: 10000 });
 
   if (!result) return null;
@@ -1485,13 +1459,13 @@ async function completeOnlinePickRequest(id, { actorId }) {
   await notifyRole(prisma, {
     roleName: ROLES.CUSTOMER_SERVICE_STAFF,
     branchId: result.branchId,
-    title: `ÄÆ¡n online #${result.orderId} Ä‘ang giao`,
-    message: `Warehouse Ä‘Ã£ xuáº¥t hÃ ng táº¡i ${result.branchName} vÃ  bÃ n giao cho shipper mock.`,
+    title: `??n online #${result.orderId} ?ang giao`,
+    message: `Warehouse ?? xu?t h?ng t?i ${result.branchName} v? b?n giao cho shipper mock.`,
   });
 
   await notifyUsers(prisma, [{ id: result.customerId }], {
-    title: `ÄÆ¡n hÃ ng #${result.orderId} Ä‘ang Ä‘Æ°á»£c giao`,
-    message: "ÄÆ¡n hÃ ng Ä‘ang Ä‘Æ°á»£c giao.",
+    title: `??n h?ng #${result.orderId} ?ang ???c giao`,
+    message: "??n h?ng ?ang ???c giao.",
   });
 
   return normalizeOrderCustomer(result.updated);
@@ -1897,10 +1871,21 @@ async function getCustomerCareHistory(customerId) {
   });
 }
 
-async function listCustomerTickets({ branchIds, status, type }) {
+async function listCustomerTickets({ branchIds, status, type, includeUnassigned = false }) {
+  const branchScopeWhere = branchIds
+    ? includeUnassigned
+      ? {
+          OR: [
+            { branchId: { in: branchIds } },
+            { branchId: null },
+          ],
+        }
+      : { branchId: { in: branchIds } }
+    : {};
+
   const tickets = await prisma.customerTicket.findMany({
     where: {
-      ...(branchIds ? { branchId: { in: branchIds } } : {}),
+      ...branchScopeWhere,
       ...(status ? { status } : {}),
       ...(type ? { type } : {}),
     },
@@ -1908,6 +1893,8 @@ async function listCustomerTickets({ branchIds, status, type }) {
     orderBy: { createdAt: "desc" },
     take: 100,
   }).then((tickets) => tickets.map(normalizeTicketCustomer));
+
+  return tickets;
 }
 
 async function createCustomerTicket({ customerId, branchId, orderId, posOrderId, productId, type, subject, message }) {

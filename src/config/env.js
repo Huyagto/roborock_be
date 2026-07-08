@@ -27,6 +27,9 @@ const env = {
   SMTP_USER: process.env.SMTP_USER,
   SMTP_PASS: process.env.SMTP_PASS,
   MAIL_FROM: process.env.MAIL_FROM,
+  OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+  SUPPORT_ASSISTANT_OPENAI_MODEL:
+    process.env.SUPPORT_ASSISTANT_OPENAI_MODEL || "gpt-5.5",
 
   ZALOPAY_APP_ID: process.env.ZALOPAY_APP_ID,
   ZALOPAY_KEY1: process.env.ZALOPAY_KEY1,

@@ -126,6 +126,14 @@ async function createCustomerTicket(req, res, next) {
   }
 }
 
+async function analyzeSupportAssistant(req, res, next) {
+  try {
+    return success(res, 200, "Support assistant analyzed successfully", await service.analyzeSupportAssistant(req.user.id, req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function listCustomerTickets(req, res, next) {
   try {
     return success(res, 200, "Customer tickets retrieved successfully", await service.listCustomerTickets(req.user.id, req.validated));
@@ -133,6 +141,33 @@ async function listCustomerTickets(req, res, next) {
     next(err);
   }
 }
+
+async function listCustomerTicketAttachments(req, res, next) {
+  try {
+    return success(
+      res,
+      200,
+      "Customer ticket attachments retrieved successfully",
+      await service.listCustomerTicketAttachments(req.user.id, req.params.id),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function uploadCustomerTicketAttachments(req, res, next) {
+  try {
+    return success(
+      res,
+      201,
+      "Customer ticket attachments uploaded successfully",
+      await service.uploadCustomerTicketAttachments(req.user.id, req.params.id, req.files),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function listOnlineOrders(req, res, next) {
   try {
     return success(
@@ -155,7 +190,10 @@ export {
   listNotifications,
   markNotificationRead,
   createCustomerTicket,
+  analyzeSupportAssistant,
   listCustomerTickets,
+  listCustomerTicketAttachments,
+  uploadCustomerTicketAttachments,
   getCategoryBySlug,
   listProducts,
   getProductBySlug,

@@ -1,7 +1,7 @@
 import express from "express";
 import * as controller from "@/modules/client/controller/client.controller.js";
 import * as validation from "@/modules/client/validation/client.validation.js";
-import { authMiddleware, validate } from "@/middleware/index.js";
+import { authMiddleware, mediaUpload, validate } from "@/middleware/index.js";
 
 const router = express.Router();
 
@@ -17,6 +17,9 @@ router.get("/page-sections/:key", controller.getPageSection);
 router.get("/notifications", authMiddleware, controller.listNotifications);
 router.patch("/notifications/:id/read", authMiddleware, controller.markNotificationRead);
 router.get("/tickets", authMiddleware, validate(validation.customerTicketQuerySchema, "query"), controller.listCustomerTickets);
+router.get("/tickets/:id/attachments", authMiddleware, controller.listCustomerTicketAttachments);
+router.post("/tickets/:id/attachments", authMiddleware, mediaUpload.array("files", 5), controller.uploadCustomerTicketAttachments);
+router.post("/support-assistant/analyze", authMiddleware, validate(validation.supportAssistantAnalyzeSchema), controller.analyzeSupportAssistant);
 router.post("/tickets", authMiddleware, validate(validation.customerTicketCreateSchema), controller.createCustomerTicket);
 router.post("/orders", authMiddleware, validate(validation.onlineOrderCreateSchema), controller.createOnlineOrder);
 router.get("/orders", authMiddleware, validate(validation.onlineOrderQuerySchema, "query"), controller.listOnlineOrders);

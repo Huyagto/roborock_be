@@ -947,11 +947,14 @@ async function getCustomerCareHistory(userId, customerId) {
 }
 
 async function listCustomerTickets(userId, query = {}) {
-  const { branchIds } = await getScope(userId);
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  const roleName = getRoleName(scope);
   const items = await repo.listCustomerTickets({
     branchIds,
     status: query.status,
     type: query.type === "RETURN" ? "ORDER_SUPPORT" : query.type,
+    includeUnassigned: [ROLES.CUSTOMER_SERVICE_STAFF, ROLES.STORE_SUPERVISOR].includes(roleName),
   });
   return items.map(normalizeTicket);
 }
@@ -1005,7 +1008,12 @@ async function updateCustomerTicketStatus(userId, id, payload) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
   const roleName = getRoleName(scope);
-  const tickets = await repo.listCustomerTickets({ branchIds, status: undefined, type: undefined });
+  const tickets = await repo.listCustomerTickets({
+    branchIds,
+    status: undefined,
+    type: undefined,
+    includeUnassigned: [ROLES.CUSTOMER_SERVICE_STAFF, ROLES.STORE_SUPERVISOR].includes(roleName),
+  });
   const existed = tickets.find((item) => Number(item.id) === Number(id));
 
   if (!existed) throw { status: 404, message: "Customer ticket not found", code: "RESOURCE_NOT_FOUND" };

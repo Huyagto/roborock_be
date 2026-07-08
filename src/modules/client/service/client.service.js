@@ -1,11 +1,13 @@
 import * as repo from "@/modules/content-management/repository/content-management.repository.js";
 import prisma from "@/config/prisma.js";
+import { uploadImage, uploadVideo } from "@/config/cloudinary.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { remember } from "@/shared/cache/memory-cache.js";
 import { estimateShippingFee } from "@/shared/services/shipping.service.js";
 import { calculateFee as calculateGhnFee } from "@/modules/shipping/service/ghn.service.js";
 import { getGhnShopId } from "@/modules/shipping/service/shipping.service.js";
 import { resolveAdministrativeAddressToGhn } from "@/modules/shipping/service/admin-address-mapper.service.js";
+import { analyzeSupportMessageWithOpenAI } from "@/shared/services/openai.service.js";
 
 const PUBLIC_CONTENT_CACHE_TTL_MS = 60_000;
 const BRANCH_DISPLAY_OVERRIDES = {
@@ -473,6 +475,375 @@ async function resolveNearestBranchForOrder({ items, shipping, db = prisma }) {
   }
 
   return sortedBranches[0];
+}
+
+async function resolveNearestBranchForCustomerTicket(customerId, db = prisma) {
+  const customer = await db.user.findUnique({
+    where: { id: Number(customerId) },
+    select: {
+      profiles: {
+        select: { address: true, isDefault: true },
+        orderBy: { isDefault: "desc" },
+        take: 1,
+      },
+    },
+  });
+
+  const address = String(customer?.profiles?.[0]?.address || "").trim();
+  if (!address) return null;
+
+  try {
+    return await resolveNearestBranchForOrder({
+      items: [],
+      shipping: { address },
+      db,
+    });
+  } catch {
+    return null;
+  }
+}
+
+const REQUEST_TYPE_VALUES = new Set([
+  "GENERAL",
+  "ORDER_SUPPORT",
+  "PRODUCT_FAULT",
+  "WARRANTY",
+  "FEEDBACK",
+]);
+
+const SUPPORT_INTENT_RULES = [
+  { type: "WARRANTY", keywords: ["bao hanh", "warranty", "yeu cau bao hanh"] },
+  { type: "PRODUCT_FAULT", keywords: ["bao loi", "loi", "hong", "khong hoat dong", "khong chay", "khong sac"] },
+  { type: "ORDER_SUPPORT", keywords: ["don hang", "giao hang", "ship", "thanh toan", "huy don", "chua nhan"] },
+  { type: "FEEDBACK", keywords: ["gop y", "phan hoi", "danh gia", "feedback"] },
+];
+
+function inferSupportIntent(message) {
+  const normalizedMessage = normalizeText(message);
+  let bestType = "GENERAL";
+  let bestScore = 0;
+
+  SUPPORT_INTENT_RULES.forEach((rule) => {
+    const score = rule.keywords.reduce(
+      (total, keyword) => total + (normalizedMessage.includes(keyword) ? 1 : 0),
+      0,
+    );
+    if (score > bestScore) {
+      bestType = rule.type;
+      bestScore = score;
+    }
+  });
+
+  return bestType;
+}
+
+function normalizeAssistantIntent(value) {
+  const normalizedValue = String(value || "").trim().toUpperCase();
+  return REQUEST_TYPE_VALUES.has(normalizedValue) ? normalizedValue : null;
+}
+
+function deriveTargetDepartment(type, { orderId = null, productId = null } = {}) {
+  if (type === "PRODUCT_FAULT") return ROLES.TECHNICAL_STAFF;
+  if (type === "WARRANTY" && orderId && productId) return ROLES.TECHNICAL_STAFF;
+  return ROLES.CUSTOMER_SERVICE_STAFF;
+}
+
+function buildAssistantSubject({ type, matchedProduct, matchedOrder, message }) {
+  const shortMessage = String(message || "").trim().replace(/\s+/g, " ");
+  const shortSnippet = shortMessage.length > 90 ? `${shortMessage.slice(0, 87)}...` : shortMessage;
+  const productName = matchedProduct?.name || "sản phẩm";
+
+  switch (type) {
+    case "WARRANTY":
+      return `Yêu cầu bảo hành ${productName}`;
+    case "PRODUCT_FAULT":
+      return `Báo lỗi ${productName}`;
+    case "ORDER_SUPPORT":
+      return matchedOrder?.code ? `Hỗ trợ đơn hàng ${matchedOrder.code}` : "Hỗ trợ đơn hàng";
+    case "FEEDBACK":
+      return "Góp ý dịch vụ";
+    default:
+      return shortSnippet || "Yêu cầu hỗ trợ khách hàng";
+  }
+}
+
+function scoreProductMatch(product, normalizedMessage) {
+  const productName = normalizeText(product?.name);
+  const productSku = normalizeText(product?.sku);
+  let score = 0;
+
+  if (productSku && normalizedMessage.includes(productSku)) score += 5;
+  if (productName && normalizedMessage.includes(productName)) score += 4;
+
+  productName
+    .split(/\s+/)
+    .filter((token) => token.length >= 4)
+    .forEach((token) => {
+      if (normalizedMessage.includes(token)) score += 1;
+    });
+
+  return score;
+}
+
+function extractOrderCodeCandidates(message) {
+  return [...String(message || "").matchAll(/RBV-[A-Z0-9-]+/gi)].map((match) =>
+    String(match[0] || "").toUpperCase(),
+  );
+}
+
+function chooseBestOrderMatch(orders, message, hints = {}) {
+  const normalizedMessage = normalizeText(message);
+  const orderCodes = [
+    ...new Set([
+      ...extractOrderCodeCandidates(message),
+      ...[]
+        .concat(hints?.mentionedOrderCode || [])
+        .filter(Boolean)
+        .map((item) => String(item).trim().toUpperCase()),
+    ]),
+  ];
+  const normalizedProductHints = []
+    .concat(hints?.mentionedProductHints || [])
+    .map((item) => normalizeText(item))
+    .filter(Boolean);
+
+  const ranked = orders
+    .map((order) => {
+      let score = 0;
+      let matchedProduct = null;
+      let matchedProductScore = 0;
+
+      if (orderCodes.includes(String(order.code || "").toUpperCase())) {
+        score += 8;
+      }
+
+      if (normalizedMessage.includes(String(order.code || "").toLowerCase())) {
+        score += 6;
+      }
+
+      (order.items || []).forEach((item) => {
+        const productScore = scoreProductMatch(
+          item.product || {},
+          normalizedMessage,
+        );
+        const hintedScore = normalizedProductHints.reduce((total, hint) => {
+          const productName = normalizeText(item.product?.name);
+          const productSku = normalizeText(item.product?.sku);
+
+          if (
+            (productName && hint.includes(productName)) ||
+            (productSku && hint.includes(productSku))
+          ) {
+            return total + 4;
+          }
+
+          return total;
+        }, 0);
+        const totalProductScore = productScore + hintedScore;
+
+        if (totalProductScore > matchedProductScore) {
+          matchedProductScore = totalProductScore;
+          matchedProduct = item.product || null;
+        }
+      });
+
+      score += matchedProductScore;
+
+      return {
+        order,
+        score,
+        matchedProduct,
+      };
+    })
+    .sort((left, right) => right.score - left.score);
+
+  const best = ranked[0];
+  if (!best || best.score <= 0) {
+    return { matchedOrder: null, matchedProduct: null };
+  }
+
+  return {
+    matchedOrder: best.order,
+    matchedProduct: best.matchedProduct,
+  };
+}
+
+async function listCustomerOrdersForAssistant(customerId, db = prisma) {
+  return db.order.findMany({
+    where: { customerId: Number(customerId) },
+    orderBy: { createdAt: "desc" },
+    take: 12,
+    select: {
+      id: true,
+      code: true,
+      status: true,
+      createdAt: true,
+      branchId: true,
+      branch: { select: { id: true, name: true } },
+      items: {
+        select: {
+          productId: true,
+          quantity: true,
+          product: {
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+function buildAssistantReply({
+  type,
+  matchedOrder,
+  matchedProduct,
+  targetDepartment,
+  eligibleForTechnical,
+  customerSummary,
+}) {
+  const parts = [];
+
+  if (customerSummary) {
+    parts.push(customerSummary);
+  }
+
+  if (matchedOrder) {
+    parts.push(`Tôi đã tìm thấy đơn phù hợp ${matchedOrder.code || `#${matchedOrder.id}`}.`);
+  } else {
+    parts.push("Tôi chưa tìm được đơn hàng khớp hoàn toàn từ mô tả của bạn.");
+  }
+
+  if (matchedProduct) {
+    parts.push(`Sản phẩm liên quan có khả năng là ${matchedProduct.name}${matchedProduct.sku ? ` (${matchedProduct.sku})` : ""}.`);
+  }
+
+  if (["PRODUCT_FAULT", "WARRANTY"].includes(type)) {
+    if (eligibleForTechnical && matchedOrder && matchedProduct) {
+      parts.push("Trường hợp này có thể chuyển thẳng cho kỹ thuật xử lý.");
+    } else {
+      parts.push("Tôi sẽ để service tiếp nhận trước để kiểm tra thêm thông tin đơn hoặc sản phẩm.");
+    }
+  } else if (targetDepartment === ROLES.CUSTOMER_SERVICE_STAFF) {
+    parts.push("Trường hợp này phù hợp để service tiếp nhận.");
+  }
+
+  return parts.join(" ");
+}
+
+async function analyzeSupportAssistant(customerId, payload) {
+  const message = String(payload.message || "").trim();
+  const orders = await listCustomerOrdersForAssistant(customerId);
+  let aiAnalysis = null;
+
+  try {
+    aiAnalysis = await analyzeSupportMessageWithOpenAI({
+      message,
+      orders,
+    });
+  } catch (error) {
+    console.error("OpenAI support assistant fallback:", error?.message || error);
+  }
+
+  const inferredType =
+    normalizeAssistantIntent(aiAnalysis?.intent) || inferSupportIntent(message);
+  const { matchedOrder, matchedProduct } = chooseBestOrderMatch(orders, message, {
+    mentionedOrderCode: aiAnalysis?.mentionedOrderCode,
+    mentionedProductHints: aiAnalysis?.mentionedProductHints,
+  });
+  const technicalEligibleStatuses = new Set([
+    "SHIPPING",
+    "DELIVERED",
+    "COMPLETED",
+    "RECEIVED",
+  ]);
+  const isTechnicalIntent = ["PRODUCT_FAULT", "WARRANTY"].includes(inferredType);
+  const eligibleForTechnical =
+    !!matchedOrder &&
+    !!matchedProduct &&
+    technicalEligibleStatuses.has(String(matchedOrder.status || "").toUpperCase());
+
+  const draftType =
+    isTechnicalIntent && !eligibleForTechnical ? "ORDER_SUPPORT" : inferredType;
+  const draftOrderId = matchedOrder?.id ? Number(matchedOrder.id) : null;
+  const draftProductId =
+    draftType === "PRODUCT_FAULT" || draftType === "WARRANTY"
+      ? matchedProduct?.id
+        ? Number(matchedProduct.id)
+        : null
+      : null;
+  const branchId = matchedOrder?.branchId ? Number(matchedOrder.branchId) : null;
+  const subject = buildAssistantSubject({
+    type: draftType,
+    matchedProduct,
+    matchedOrder,
+    message,
+  });
+  const targetDepartment = deriveTargetDepartment(draftType, {
+    orderId: draftOrderId,
+    productId: draftProductId,
+  });
+  const fallbackConfidence = matchedOrder && matchedProduct
+    ? 0.94
+    : matchedOrder
+      ? 0.84
+      : inferredType !== "GENERAL"
+        ? 0.72
+        : 0.58;
+  const aiConfidence = Number(aiAnalysis?.confidence);
+  const confidence =
+    Number.isFinite(aiConfidence) && aiConfidence >= 0 && aiConfidence <= 1
+      ? Math.max(
+          fallbackConfidence,
+          Math.min(0.98, Math.round(aiConfidence * 100) / 100),
+        )
+      : fallbackConfidence;
+
+  return {
+    reply: buildAssistantReply({
+      type: draftType,
+      matchedOrder,
+      matchedProduct,
+      targetDepartment,
+      eligibleForTechnical,
+      customerSummary: aiAnalysis?.customerSummary,
+    }),
+    intent: inferredType,
+    confidence,
+    targetDepartment,
+    analysisSource: aiAnalysis ? "openai+db" : "rules+db",
+    verification: {
+      matchedOrder: matchedOrder
+        ? {
+            id: matchedOrder.id,
+            code: matchedOrder.code,
+            status: matchedOrder.status,
+            branchId: matchedOrder.branch?.id || matchedOrder.branchId || null,
+            branchName: matchedOrder.branch?.name || null,
+          }
+        : null,
+      matchedProduct: matchedProduct
+        ? {
+            id: matchedProduct.id,
+            name: matchedProduct.name,
+            sku: matchedProduct.sku,
+          }
+        : null,
+      eligibleForTechnical,
+      aiReason: aiAnalysis?.reason || null,
+    },
+    suggestedTicket: {
+      type: draftType,
+      subject,
+      message,
+      orderId: draftOrderId,
+      productId: draftProductId,
+      branchId,
+    },
+  };
 }
 
 async function getBranchStockSummary(branchId, items, db = prisma) {
@@ -1134,7 +1505,7 @@ async function createCustomerTicket(customerId, payload) {
 
       if (
         isTechnicalTicket &&
-        !["DELIVERED", "COMPLETED", "RECEIVED"].includes(
+        !["SHIPPING", "DELIVERED", "COMPLETED", "RECEIVED"].includes(
           String(linkedOrder.status || "").toUpperCase(),
         )
       ) {
@@ -1144,6 +1515,21 @@ async function createCustomerTicket(customerId, payload) {
           message: "Chỉ có thể báo lỗi hoặc yêu cầu bảo hành sau khi đơn hàng đã giao thành công.",
         };
       }
+    }
+
+    const shouldInferNearestBranch =
+      !branchId &&
+      !linkedOrder &&
+      !payload.orderId &&
+      !payload.productId &&
+      !isTechnicalTicket;
+
+    if (shouldInferNearestBranch) {
+      const nearestBranch = await resolveNearestBranchForCustomerTicket(
+        customerId,
+        tx,
+      );
+      branchId = nearestBranch?.id ? Number(nearestBranch.id) : null;
     }
 
     if (linkedOrder && payload.productId) {
@@ -1199,9 +1585,18 @@ async function createCustomerTicket(customerId, payload) {
       },
     });
 
-    const recipients = isTechnicalTicket
+    const technicalRecipients = isTechnicalTicket
       ? await findTechnicalStaffRecipients(tx, branchId)
-      : await findServiceStaffRecipients(tx, branchId);
+      : [];
+    const serviceRecipients =
+      !isTechnicalTicket || String(payload.type || "").toUpperCase() === "WARRANTY"
+        ? await findServiceStaffRecipients(tx, branchId)
+        : [];
+    const recipients = [...technicalRecipients, ...serviceRecipients].filter(
+      (recipient, index, array) =>
+        array.findIndex((item) => Number(item.id) === Number(recipient.id)) === index,
+    );
+
     if (recipients.length) {
       await tx.notification.createMany({
         data: recipients.map((recipient) => ({
@@ -1223,7 +1618,7 @@ async function createCustomerTicket(customerId, payload) {
 async function listCustomerTickets(customerId, query = {}) {
   const limit = Math.min(50, Math.max(1, Number(query.limit || 20)));
 
-  return prisma.customerTicket.findMany({
+  const tickets = await prisma.customerTicket.findMany({
     where: {
       customerId: Number(customerId),
     },
@@ -1244,6 +1639,163 @@ async function listCustomerTickets(customerId, query = {}) {
     orderBy: { createdAt: "desc" },
     take: limit,
   });
+
+  if (!tickets.length) return tickets;
+
+  const attachments = await prisma.mediaAsset.findMany({
+    where: {
+      OR: tickets.map((ticket) => ({
+        sourceRefs: {
+          path: ["ticketId"],
+          equals: Number(ticket.id),
+        },
+      })),
+    },
+    select: {
+      id: true,
+      fileName: true,
+      mediaType: true,
+      mimeType: true,
+      sizeBytes: true,
+      cloudinaryUrl: true,
+      publicPath: true,
+      createdAt: true,
+      sourceRefs: true,
+    },
+    orderBy: [{ createdAt: "desc" }],
+  });
+
+  const attachmentsByTicketId = new Map();
+  attachments.forEach((attachment) => {
+    const ticketId = Number(attachment?.sourceRefs?.ticketId);
+    if (!Number.isFinite(ticketId)) return;
+
+    const current = attachmentsByTicketId.get(ticketId) || [];
+    current.push({
+      id: attachment.id,
+      fileName: attachment.fileName,
+      mediaType: attachment.mediaType,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+      cloudinaryUrl: attachment.cloudinaryUrl,
+      publicPath: attachment.publicPath,
+      createdAt: attachment.createdAt,
+    });
+    attachmentsByTicketId.set(ticketId, current);
+  });
+
+  return tickets.map((ticket) => ({
+    ...ticket,
+    attachments: attachmentsByTicketId.get(Number(ticket.id)) || [],
+  }));
+}
+
+async function findScopedCustomerTicket(customerId, ticketId, db = prisma) {
+  const ticket = await db.customerTicket.findFirst({
+    where: {
+      id: Number(ticketId),
+      customerId: Number(customerId),
+    },
+    select: {
+      id: true,
+      customerId: true,
+      branchId: true,
+      orderId: true,
+      productId: true,
+      type: true,
+      status: true,
+      subject: true,
+    },
+  });
+
+  if (!ticket) {
+    throw {
+      status: 404,
+      code: "TICKET_NOT_FOUND",
+      message: "Customer ticket not found",
+    };
+  }
+
+  return ticket;
+}
+
+async function listCustomerTicketAttachments(customerId, ticketId) {
+  const ticket = await findScopedCustomerTicket(customerId, ticketId);
+  return prisma.mediaAsset.findMany({
+    where: {
+      sourceRefs: {
+        path: ["ticketId"],
+        equals: Number(ticket.id),
+      },
+    },
+    select: {
+      id: true,
+      fileName: true,
+      mediaType: true,
+      mimeType: true,
+      sizeBytes: true,
+      cloudinaryUrl: true,
+      publicPath: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+}
+
+async function uploadCustomerTicketAttachments(customerId, ticketId, files = []) {
+  const ticket = await findScopedCustomerTicket(customerId, ticketId);
+  const normalizedFiles = Array.isArray(files) ? files.slice(0, 5) : [];
+
+  if (!normalizedFiles.length) {
+    throw {
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: "At least one attachment is required",
+    };
+  }
+
+  const uploadedAssets = [];
+  for (const file of normalizedFiles) {
+    const isVideo = file.mimetype?.startsWith("video/");
+    const cloudinaryUrl = isVideo
+      ? await uploadVideo(file.buffer, "roborock/customer-ticket-attachments")
+      : await uploadImage(file.buffer, "roborock/customer-ticket-attachments");
+
+    const created = await prisma.mediaAsset.create({
+      data: {
+        publicPath: cloudinaryUrl,
+        localPath: null,
+        fileName: file.originalname,
+        mediaType: isVideo ? "VIDEO" : "IMAGE",
+        mimeType: file.mimetype,
+        sizeBytes: file.size,
+        cloudinaryUrl,
+        sourceRefs: {
+          ticketId: Number(ticket.id),
+          customerId: Number(customerId),
+          branchId: ticket.branchId ? Number(ticket.branchId) : null,
+          orderId: ticket.orderId ? Number(ticket.orderId) : null,
+          productId: ticket.productId ? Number(ticket.productId) : null,
+          ticketType: ticket.type,
+        },
+      },
+      select: {
+        id: true,
+        fileName: true,
+        mediaType: true,
+        mimeType: true,
+        sizeBytes: true,
+        cloudinaryUrl: true,
+        publicPath: true,
+        createdAt: true,
+      },
+    });
+
+    uploadedAssets.push(created);
+  }
+
+  return uploadedAssets;
 }
 
 async function getCategoryBySlug(slug) {
@@ -1441,8 +1993,12 @@ export {
   getOnlineOrder,
   listNotifications,
   markNotificationRead,
+  analyzeSupportAssistant,
   createCustomerTicket,
   listCustomerTickets,
+  findScopedCustomerTicket,
+  listCustomerTicketAttachments,
+  uploadCustomerTicketAttachments,
   getCategoryBySlug,
   listProducts,
   getProductBySlug,
