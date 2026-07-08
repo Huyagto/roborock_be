@@ -4,13 +4,18 @@ const positiveInt = z.coerce.number().int().positive();
 
 const ghnFeeSchema = z.object({
   branchId: positiveInt,
-  toDistrictId: positiveInt,
-  toWardCode: z.string().trim().min(1),
-  serviceId: positiveInt,
-  weight: positiveInt,
-  length: positiveInt,
-  width: positiveInt,
-  height: positiveInt,
+  toDistrictId: positiveInt.optional(),
+  toWardCode: z.string().trim().min(1).optional(),
+  provinceId: positiveInt.optional(),
+  provinceName: z.string().trim().max(120).optional(),
+  wardCode: z.string().trim().min(1).optional(),
+  wardName: z.string().trim().max(120).optional(),
+  serviceId: positiveInt.optional(),
+  serviceTypeId: positiveInt.optional(),
+  weight: positiveInt.optional(),
+  length: positiveInt.optional(),
+  width: positiveInt.optional(),
+  height: positiveInt.optional(),
   insuranceValue: z.coerce.number().nonnegative(),
 });
 

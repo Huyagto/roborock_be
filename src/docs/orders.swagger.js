@@ -36,7 +36,7 @@
  *             $ref: '#/components/schemas/OrderItemRequest'
  *         shippingAddress:
  *           type: string
- *           example: "123 Đường ABC, Quận 1, TP.HCM"
+ *           example: "123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh"
  *         paymentMethod:
  *           type: string
  *           enum: [COD, CARD, BANK_TRANSFER, MOMO, VNPAY]

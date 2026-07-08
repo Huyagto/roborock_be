@@ -5,8 +5,23 @@ import { remember } from "@/shared/cache/memory-cache.js";
 import { estimateShippingFee } from "@/shared/services/shipping.service.js";
 import { calculateFee as calculateGhnFee } from "@/modules/shipping/service/ghn.service.js";
 import { getGhnShopId } from "@/modules/shipping/service/shipping.service.js";
+import { resolveAdministrativeAddressToGhn } from "@/modules/shipping/service/admin-address-mapper.service.js";
 
 const PUBLIC_CONTENT_CACHE_TTL_MS = 60_000;
+const BRANCH_DISPLAY_OVERRIDES = {
+  "q1@roborock.com": {
+    name: "Chi Nhánh Bến Nghé",
+    address: "123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh",
+    city: "Thành phố Hồ Chí Minh",
+    district: "Phường Bến Nghé",
+  },
+  "q7@roborock.com": {
+    name: "Chi Nhánh Tân Hưng",
+    address: "456 Nguyễn Thị Thập, Phường Tân Hưng, Thành phố Hồ Chí Minh",
+    city: "Thành phố Hồ Chí Minh",
+    district: "Phường Tân Hưng",
+  },
+};
 
 function pagination(page, limit, total) {
   return {
@@ -19,6 +34,12 @@ function pagination(page, limit, total) {
 
 function toNumber(value) {
   return value == null ? 0 : Number(value);
+}
+
+function applyBranchDisplayOverride(branch) {
+  const email = String(branch?.email || "").trim().toLowerCase();
+  const override = BRANCH_DISPLAY_OVERRIDES[email];
+  return override ? { ...branch, ...override } : branch;
 }
 
 function parseCartItems(value) {
@@ -336,7 +357,8 @@ async function loadActiveBranchesWithStock(items, db = prisma) {
   });
 
   if (!items.length) {
-    return branches.map((branch) => {
+    return branches.map((rawBranch) => {
+      const branch = applyBranchDisplayOverride(rawBranch);
       const primaryImage = branch.images[0] || null;
 
       return {
@@ -385,7 +407,8 @@ async function loadActiveBranchesWithStock(items, db = prisma) {
     );
   });
 
-  return branches.map((branch) => {
+  return branches.map((rawBranch) => {
+    const branch = applyBranchDisplayOverride(rawBranch);
     const primaryImage = branch.images[0] || null;
     const requestedQuantity = items.reduce(
       (sum, item) => sum + item.quantity,
@@ -424,10 +447,19 @@ async function loadActiveBranchesWithStock(items, db = prisma) {
 async function resolveNearestBranchForOrder({ items, shipping, db = prisma }) {
   const branches = await loadActiveBranchesWithStock(items, db);
   console.log("Shipping received:", shipping);
+  const mappedAddress =
+    shipping?.districtId && shipping?.wardCode
+      ? null
+      : await resolveAdministrativeAddressToGhn({
+          provinceCode: shipping?.provinceId,
+          provinceName: shipping?.provinceName,
+          wardCode: shipping?.wardCode,
+          wardName: shipping?.wardName,
+        }).catch(() => null);
   const sortedBranches = sortBranchesForCustomer(branches, {
     address: shipping?.address,
-    districtName: shipping?.districtName,
-    wardName: shipping?.wardName,
+    districtName: shipping?.districtName || mappedAddress?.ghnDistrictName,
+    wardName: shipping?.wardName || mappedAddress?.ghnWardName,
     latitude: toCoordinate(shipping?.latitude),
     longitude: toCoordinate(shipping?.longitude),
   });
@@ -534,6 +566,8 @@ async function listBranches(query = {}) {
     address: query.address || "",
     latitude: query.latitude || "",
     longitude: query.longitude || "",
+    provinceId: query.provinceId || "",
+    provinceName: query.provinceName || "",
     districtId: query.districtId || "",
     wardCode: query.wardCode || "",
     districtName: query.districtName || "",
@@ -543,19 +577,24 @@ async function listBranches(query = {}) {
   const computeBranches = async () => {
       const cartItems = parseCartItems(query.items);
       const branches = await loadActiveBranchesWithStock(cartItems);
-      const sortedBranches = sortBranchesForCustomer(branches, {
-        address: query.address,
-        districtName: query.districtName,
-        wardName: query.wardName,
-        latitude: toCoordinate(query.latitude),
-        longitude: toCoordinate(query.longitude),
-      });
       const districtId = Number(query.districtId);
       const wardCode = String(query.wardCode || "").trim();
       const mappedAddress =
         Number.isInteger(districtId) && districtId > 0 && wardCode
           ? { toDistrictId: districtId, toWardCode: wardCode }
-          : null;
+          : await resolveAdministrativeAddressToGhn({
+              provinceCode: query.provinceId,
+              provinceName: query.provinceName,
+              wardCode,
+              wardName: query.wardName,
+            }).catch(() => null);
+      const sortedBranches = sortBranchesForCustomer(branches, {
+        address: query.address,
+        districtName: query.districtName || mappedAddress?.ghnDistrictName,
+        wardName: query.wardName || mappedAddress?.ghnWardName,
+        latitude: toCoordinate(query.latitude),
+        longitude: toCoordinate(query.longitude),
+      });
       const productIds = [...new Set(cartItems.map((item) => item.productId))];
       const products = productIds.length
         ? await prisma.product.findMany({
@@ -606,7 +645,7 @@ async function listBranches(query = {}) {
               branchEmail: branch.email,
               mappedDistrict: null,
               mappedWard: null,
-              reason: "Checkout did not provide districtId/wardCode",
+              reason: "Checkout address could not be mapped to GHN",
             });
             return { ...branch, isRecommended, estimatedShippingFee: localFee };
           }
@@ -782,7 +821,20 @@ async function createOnlineOrder(customerId, payload) {
       branch: selectedBranch,
       destination: payload.shipping,
     });
-    if (payload.shipping.districtId && payload.shipping.wardCode) {
+    const resolvedShippingAddress =
+      payload.shipping.districtId && payload.shipping.wardCode
+        ? {
+            toDistrictId: payload.shipping.districtId,
+            toWardCode: payload.shipping.wardCode,
+          }
+        : await resolveAdministrativeAddressToGhn({
+            provinceCode: payload.shipping.provinceId,
+            provinceName: payload.shipping.provinceName,
+            wardCode: payload.shipping.wardCode,
+            wardName: payload.shipping.wardName,
+          }).catch(() => null);
+
+    if (resolvedShippingAddress) {
       try {
         const weight = orderItems.reduce((sum, item) => {
           const productWeight = Number(
@@ -794,8 +846,7 @@ async function createOnlineOrder(customerId, payload) {
           );
         }, 0);
         const feeResult = await calculateGhnFee(getGhnShopId(selectedBranch), {
-          toDistrictId: payload.shipping.districtId,
-          toWardCode: payload.shipping.wardCode,
+          ...resolvedShippingAddress,
           serviceTypeId: 2,
           insuranceValue: Math.max(0, Math.round(subtotal)),
           weight: weight > 0 ? Math.ceil(weight) : 3000,

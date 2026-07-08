@@ -21,7 +21,7 @@
  *           example: "0123456789"
  *         address:
  *           type: string
- *           example: "123 Đường Nguyễn Trãi, Quận 1, TP.HCM"
+ *           example: "123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh"
  *         isDefault:
  *           type: boolean
  *           example: true

@@ -9,34 +9,34 @@ function normalizeAddress(value) {
 }
 
 const GHN_ADDRESS_PRESETS = {
-  q1: {
+  benNghe: {
     districtId: 1442,
-    wardCode: "20308",
+    wardCode: "20101",
   },
-  q7: {
+  tanHung: {
     districtId: 1449,
-    wardCode: "20710",
+    wardCode: "20704",
   },
 };
 
 function mapAddressToGhn(address) {
   const normalized = normalizeAddress(address);
 
-  const isQ1 = /(?:^|[^a-z0-9])(?:quan\s*1|q\.?\s*1)(?:[^0-9]|$)/.test(normalized)
+  const isBenNghe = /(?:^|[^a-z0-9])(?:quan\s*1|q\.?\s*1)(?:[^0-9]|$)/.test(normalized)
     || normalized.includes("ben nghe");
-  if (isQ1) {
+  if (isBenNghe) {
     return {
-      toDistrictId: GHN_ADDRESS_PRESETS.q1.districtId,
-      toWardCode: GHN_ADDRESS_PRESETS.q1.wardCode,
+      toDistrictId: GHN_ADDRESS_PRESETS.benNghe.districtId,
+      toWardCode: GHN_ADDRESS_PRESETS.benNghe.wardCode,
     };
   }
 
-  const isQ7 = /(?:^|[^a-z0-9])(?:quan\s*7|q\.?\s*7)(?:[^0-9]|$)/.test(normalized)
+  const isTanHung = /(?:^|[^a-z0-9])(?:quan\s*7|q\.?\s*7)(?:[^0-9]|$)/.test(normalized)
     || ["tan hung", "nguyen thi thap"].some((keyword) => normalized.includes(keyword));
-  if (isQ7) {
+  if (isTanHung) {
     return {
-      toDistrictId: GHN_ADDRESS_PRESETS.q7.districtId,
-      toWardCode: GHN_ADDRESS_PRESETS.q7.wardCode,
+      toDistrictId: GHN_ADDRESS_PRESETS.tanHung.districtId,
+      toWardCode: GHN_ADDRESS_PRESETS.tanHung.wardCode,
     };
   }
 

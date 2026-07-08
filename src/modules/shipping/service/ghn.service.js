@@ -85,8 +85,12 @@ async function calculateFee(shopId, payload) {
   };
 }
 
+async function listProvincesRaw() {
+  return getGhn("/master-data/province");
+}
+
 async function listProvinces() {
-  const rows = await getGhn("/master-data/province");
+  const rows = await listProvincesRaw();
   return rows.map((row) => ({
     code: String(row.ProvinceID),
     name: row.ProvinceName,
@@ -95,10 +99,14 @@ async function listProvinces() {
   }));
 }
 
-async function listDistricts(provinceId) {
-  const rows = await getGhn(
+async function listDistrictsRaw(provinceId) {
+  return getGhn(
     `/master-data/district?province_id=${Number(provinceId)}`,
   );
+}
+
+async function listDistricts(provinceId) {
+  const rows = await listDistrictsRaw(provinceId);
   return rows.map((row) => ({
     code: String(row.DistrictID),
     name: row.DistrictName,
@@ -108,10 +116,14 @@ async function listDistricts(provinceId) {
   }));
 }
 
-async function listWards(districtId) {
-  const rows = await getGhn(
+async function listWardsRaw(districtId) {
+  return getGhn(
     `/master-data/ward?district_id=${Number(districtId)}`,
   );
+}
+
+async function listWards(districtId) {
+  const rows = await listWardsRaw(districtId);
   return rows.map((row) => ({
     code: String(row.WardCode),
     name: row.WardName,
@@ -121,4 +133,12 @@ async function listWards(districtId) {
   }));
 }
 
-export { calculateFee, listDistricts, listProvinces, listWards };
+export {
+  calculateFee,
+  listDistricts,
+  listDistrictsRaw,
+  listProvinces,
+  listProvincesRaw,
+  listWards,
+  listWardsRaw,
+};

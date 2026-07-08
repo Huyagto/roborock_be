@@ -1250,10 +1250,10 @@ async function main() {
     skipDuplicates: true,
     data: [
       {
-        name: "Chi Nhánh Quận 1",
-        address: "123 Nguyễn Huệ, Q1, HCM",
-        city: "Hồ Chí Minh",
-        district: "Quận 1",
+        name: "Chi Nhánh Bến Nghé",
+        address: "123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh",
+        city: "Thành phố Hồ Chí Minh",
+        district: "Phường Bến Nghé",
         latitude: 10.773615,
         longitude: 106.703051,
         phone: "0901234567",
@@ -1262,10 +1262,10 @@ async function main() {
         status: "ACTIVE",
       },
       {
-        name: "Chi Nhánh Quận 7",
-        address: "456 Nguyễn Thị Thập, Q7, HCM",
-        city: "Hồ Chí Minh",
-        district: "Quận 7",
+        name: "Chi Nhánh Tân Hưng",
+        address: "456 Nguyễn Thị Thập, Phường Tân Hưng, Thành phố Hồ Chí Minh",
+        city: "Thành phố Hồ Chí Minh",
+        district: "Phường Tân Hưng",
         latitude: 10.738021,
         longitude: 106.713173,
         phone: "0907654321",
@@ -1280,11 +1280,25 @@ async function main() {
   await Promise.all([
     prisma.branch.updateMany({
       where: { email: "q1@roborock.com" },
-      data: { city: "Hồ Chí Minh", district: "Quận 1", latitude: 10.773615, longitude: 106.703051 },
+      data: {
+        name: "Chi Nhánh Bến Nghé",
+        address: "123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh",
+        city: "Thành phố Hồ Chí Minh",
+        district: "Phường Bến Nghé",
+        latitude: 10.773615,
+        longitude: 106.703051,
+      },
     }),
     prisma.branch.updateMany({
       where: { email: "q7@roborock.com" },
-      data: { city: "Hồ Chí Minh", district: "Quận 7", latitude: 10.738021, longitude: 106.713173 },
+      data: {
+        name: "Chi Nhánh Tân Hưng",
+        address: "456 Nguyễn Thị Thập, Phường Tân Hưng, Thành phố Hồ Chí Minh",
+        city: "Thành phố Hồ Chí Minh",
+        district: "Phường Tân Hưng",
+        latitude: 10.738021,
+        longitude: 106.713173,
+      },
     }),
   ]);
 
@@ -1317,14 +1331,14 @@ async function main() {
     skipDuplicates: true,
     data: [
       {
-        name: "Kho Chi Nhánh Quận 1",
+        name: "Kho Chi Nhánh Bến Nghé",
         type: "BRANCH",
-        branchId: branchMap["Chi Nhánh Quận 1"],
+        branchId: branchMap["Chi Nhánh Bến Nghé"],
       },
       {
-        name: "Kho Chi Nhánh Quận 7",
+        name: "Kho Chi Nhánh Tân Hưng",
         type: "BRANCH",
-        branchId: branchMap["Chi Nhánh Quận 7"],
+        branchId: branchMap["Chi Nhánh Tân Hưng"],
       },
     ],
   });
@@ -1644,13 +1658,13 @@ async function main() {
   const demoOnlineOrders = [
     {
       customerEmail: "customer1@gmail.com",
-      branchName: "Chi Nhánh Quận 1",
+      branchName: "Chi Nhánh Bến Nghé",
       status: "PENDING_CONFIRMATION",
       paymentMethod: "COD",
       paymentStatus: "PENDING",
       shippingFee: 30000,
       shippingAddress:
-        "Nguyen Van A | 0901111222 | Chung cư Landmark | 123 Nguyễn Huệ, Quận 1, Hồ Chí Minh",
+        "Nguyen Van A | 0901111222 | Chung cư Landmark | 123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh",
       note: "[seed-online-order] Đơn chờ xác nhận cho customer1",
       createdAt: orderDateOffset(4),
       items: [
@@ -1660,7 +1674,7 @@ async function main() {
     },
     {
       customerEmail: "customer1@gmail.com",
-      branchName: "Chi Nhánh Quận 7",
+      branchName: "Chi Nhánh Tân Hưng",
       status: "SHIPPING",
       paymentMethod: "VNPAY",
       paymentStatus: "SUCCEEDED",
@@ -1670,7 +1684,7 @@ async function main() {
       trackingNumber: "GHN1002",
       trackingUrl: "https://roborock.com.vn/orders/1002",
       shippingAddress:
-        "Nguyen Van A | 0901111222 | Nhà riêng | 88 Nguyễn Thị Thập, Quận 7, Hồ Chí Minh",
+        "Nguyen Van A | 0901111222 | Nhà riêng | 88 Nguyễn Thị Thập, Phường Tân Hưng, Thành phố Hồ Chí Minh",
       note: "[seed-online-order] Đơn đang giao cho customer1",
       createdAt: orderDateOffset(2),
       shippedAt: orderDateOffset(1),
@@ -1678,7 +1692,7 @@ async function main() {
     },
     {
       customerEmail: "customer2@gmail.com",
-      branchName: "Chi Nhánh Quận 1",
+      branchName: "Chi Nhánh Bến Nghé",
       status: "DELIVERED",
       paymentMethod: "BANK_TRANSFER",
       paymentStatus: "SUCCEEDED",
@@ -1688,7 +1702,7 @@ async function main() {
       trackingNumber: "GHTK2001",
       trackingUrl: "https://roborock.com.vn/orders/2001",
       shippingAddress:
-        "Tran Thi B | 0903333444 | Văn phòng | 12 Lê Lợi, Quận 1, Hồ Chí Minh",
+        "Tran Thi B | 0903333444 | Văn phòng | 12 Lê Lợi, Phường Bến Nghé, Thành phố Hồ Chí Minh",
       note: "[seed-online-order] Đơn hoàn tất cho customer2",
       createdAt: orderDateOffset(8),
       deliveredAt: orderDateOffset(5),
@@ -1822,7 +1836,7 @@ async function main() {
 
   const importReceipt = await prisma.importReceipt.create({
     data: {
-      warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+      warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
       supplierId: supplierMap["Roborock Vietnam"],
       createdBy: userMap["warehouse@roborock.com"],
       note: "Nhập hàng đợt 1",
@@ -1840,13 +1854,13 @@ async function main() {
     await prisma.inventory.upsert({
       where: {
         uq_inventories_wh_prod: {
-          warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+          warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
           productId: item.productId,
         },
       },
       update: { availableQuantity: { increment: item.quantity } },
       create: {
-        warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+        warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
         productId: item.productId,
         availableQuantity: item.quantity,
       },
@@ -1854,7 +1868,7 @@ async function main() {
 
     await prisma.inventoryTransaction.create({
       data: {
-        warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+        warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
         productId: item.productId,
         type: "GOODS_RECEIPT",
         quantity: item.quantity,
@@ -1864,19 +1878,19 @@ async function main() {
     });
   }
 
-  // ── Transfer (chuyển chi nhánh Q1 → chi nhánh Q7) ─────────
+  // ── Transfer (chuyển chi nhánh Bến Nghé → chi nhánh Tân Hưng) ─────────
   const transferItems = importItems.slice(0, 20);
 
   const transfer = await prisma.transferRequest.create({
     data: {
-      fromWarehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
-      toWarehouseId: warehouseMap["Kho Chi Nhánh Quận 7"],
+      fromWarehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
+      toWarehouseId: warehouseMap["Kho Chi Nhánh Tân Hưng"],
       requestedBy: userMap["warehouse@roborock.com"],
       approvedBy: userMap["ops@roborock.com"],
       receivedBy: userMap["supervisor.q7@roborock.com"],
       status: "COMPLETED",
       completedAt: new Date(),
-      note: "Chuyển hàng từ chi nhánh Q1 sang chi nhánh Q7",
+      note: "Chuyển hàng từ chi nhánh Bến Nghé sang chi nhánh Tân Hưng",
       items: {
         create: transferItems.map((item) => ({
           productId: item.productId,
@@ -1890,7 +1904,7 @@ async function main() {
     await prisma.inventory.update({
       where: {
         uq_inventories_wh_prod: {
-          warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+          warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
           productId: item.productId,
         },
       },
@@ -1900,13 +1914,13 @@ async function main() {
     await prisma.inventory.upsert({
       where: {
         uq_inventories_wh_prod: {
-          warehouseId: warehouseMap["Kho Chi Nhánh Quận 7"],
+          warehouseId: warehouseMap["Kho Chi Nhánh Tân Hưng"],
           productId: item.productId,
         },
       },
       update: { availableQuantity: { increment: item.quantity } },
       create: {
-        warehouseId: warehouseMap["Kho Chi Nhánh Quận 7"],
+        warehouseId: warehouseMap["Kho Chi Nhánh Tân Hưng"],
         productId: item.productId,
         availableQuantity: item.quantity,
       },
@@ -1915,7 +1929,7 @@ async function main() {
     await prisma.inventoryTransaction.createMany({
       data: [
         {
-          warehouseId: warehouseMap["Kho Chi Nhánh Quận 1"],
+          warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
           productId: item.productId,
           type: "TRANSFER_OUT",
           quantity: item.quantity,
@@ -1923,7 +1937,7 @@ async function main() {
           createdBy: userMap["warehouse@roborock.com"],
         },
         {
-          warehouseId: warehouseMap["Kho Chi Nhánh Quận 7"],
+          warehouseId: warehouseMap["Kho Chi Nhánh Tân Hưng"],
           productId: item.productId,
           type: "TRANSFER_IN",
           quantity: item.quantity,

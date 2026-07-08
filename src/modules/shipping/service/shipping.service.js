@@ -2,6 +2,7 @@ import prisma from "@/config/prisma.js";
 import env from "@/config/env.js";
 import { calculateFee as calculateGhnFee } from "./ghn.service.js";
 import { createMockShippingOrder } from "./mock-shipping.service.js";
+import { resolveAdministrativeAddressToGhn } from "./admin-address-mapper.service.js";
 
 function getGhnShopId(branch) {
   let shopMap;
@@ -27,7 +28,29 @@ function getGhnShopId(branch) {
 async function calculateFee(payload) {
   const branch = await prisma.branch.findUnique({ where: { id: payload.branchId } });
   if (!branch) throw { status: 404, code: "BRANCH_NOT_FOUND", message: "Không tìm thấy chi nhánh" };
-  return calculateGhnFee(getGhnShopId(branch), payload);
+  const resolvedAddress =
+    payload.toDistrictId && payload.toWardCode
+      ? {
+          toDistrictId: Number(payload.toDistrictId),
+          toWardCode: String(payload.toWardCode),
+        }
+      : await resolveAdministrativeAddressToGhn({
+          provinceCode: payload.provinceId,
+          provinceName: payload.provinceName,
+          wardCode: payload.wardCode,
+          wardName: payload.wardName,
+        });
+
+  return calculateGhnFee(getGhnShopId(branch), {
+    serviceId: payload.serviceId,
+    serviceTypeId: payload.serviceTypeId || 2,
+    insuranceValue: payload.insuranceValue,
+    weight: payload.weight || 3000,
+    length: payload.length || 30,
+    width: payload.width || 30,
+    height: payload.height || 30,
+    ...resolvedAddress,
+  });
 }
 
 const orderSelect = {
