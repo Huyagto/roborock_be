@@ -1221,7 +1221,7 @@ async function createCustomerTicket(customerId, payload) {
 }
 
 async function listCustomerTickets(customerId, query = {}) {
-  const limit = Math.min(20, Math.max(1, Number(query.limit || 5)));
+  const limit = Math.min(50, Math.max(1, Number(query.limit || 20)));
 
   return prisma.customerTicket.findMany({
     where: {
@@ -1341,7 +1341,7 @@ function formatPageSection(section) {
 }
 async function listOnlineOrders(customerId, query = {}) {
   const page = Number(query.page || 1);
-  const limit = Number(query.limit || 3);
+  const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
 
   const where = {
     customerId: Number(customerId),
