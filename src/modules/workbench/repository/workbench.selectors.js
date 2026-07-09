@@ -9,6 +9,11 @@ export const WAREHOUSE_WITH_BRANCH_SELECT = {
   branch: { select: BRANCH_BASIC_SELECT },
 };
 
+export const SUPPLIER_BASIC_SELECT = {
+  id: true,
+  name: true,
+};
+
 export const PRODUCT_BASIC_SELECT = {
   id: true,
   name: true,
@@ -58,11 +63,6 @@ export const USER_NAME_SELECT = {
 export const USER_NAME_EMAIL_SELECT = {
   ...USER_NAME_SELECT,
   email: true,
-};
-
-export const SUPPLIER_BASIC_SELECT = {
-  id: true,
-  name: true,
 };
 
 const SHIFT_BASIC_SELECT = {
