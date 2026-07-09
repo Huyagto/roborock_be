@@ -5,6 +5,7 @@ import env from "@/config/env.js";
 let client;
 
 function getOpenAIClient() {
+  if (env.SUPPORT_ASSISTANT_AI_MODE === "DISABLED") return null;
   if (!env.OPENAI_API_KEY) return null;
 
   if (!client) {

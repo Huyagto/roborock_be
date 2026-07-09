@@ -119,6 +119,119 @@ async function consumeBranchInventory(tx, { branchId, item, type, actorId, posOr
   }
 }
 
+async function planBranchInventoryConsumption(tx, { branchId, items }) {
+  const requestedByProduct = new Map();
+
+  for (const item of items || []) {
+    const productId = Number(item.productId);
+    const quantity = Number(item.quantity || 0);
+    if (!productId || quantity <= 0) continue;
+    requestedByProduct.set(
+      productId,
+      (requestedByProduct.get(productId) || 0) + quantity,
+    );
+  }
+
+  const productIds = [...requestedByProduct.keys()];
+  if (!productIds.length) return [];
+
+  const inventories = await tx.inventory.findMany({
+    where: {
+      warehouse: { branchId: Number(branchId) },
+      productId: { in: productIds },
+      availableQuantity: { gt: 0 },
+    },
+    select: {
+      id: true,
+      warehouseId: true,
+      productId: true,
+      availableQuantity: true,
+    },
+    orderBy: [{ productId: "asc" }, { availableQuantity: "desc" }],
+  });
+
+  const inventoriesByProduct = new Map();
+  for (const inventory of inventories) {
+    const productId = Number(inventory.productId);
+    if (!inventoriesByProduct.has(productId)) {
+      inventoriesByProduct.set(productId, []);
+    }
+    inventoriesByProduct.get(productId).push({
+      id: inventory.id,
+      warehouseId: inventory.warehouseId,
+      productId,
+      availableQuantity: Number(inventory.availableQuantity || 0),
+    });
+  }
+
+  const consumptionByInventory = new Map();
+
+  for (const [productId, requestedQuantity] of requestedByProduct.entries()) {
+    let remaining = Number(requestedQuantity);
+    const productInventories = inventoriesByProduct.get(productId) || [];
+
+    for (const inventory of productInventories) {
+      if (remaining <= 0) break;
+      if (inventory.availableQuantity <= 0) continue;
+
+      const quantity = Math.min(remaining, inventory.availableQuantity);
+      inventory.availableQuantity -= quantity;
+      remaining -= quantity;
+
+      const current = consumptionByInventory.get(inventory.id);
+      if (current) {
+        current.quantity += quantity;
+      } else {
+        consumptionByInventory.set(inventory.id, {
+          inventoryId: inventory.id,
+          warehouseId: inventory.warehouseId,
+          productId,
+          quantity,
+        });
+      }
+    }
+
+    if (remaining > 0) {
+      throw {
+        status: 400,
+        message: "Insufficient branch inventory",
+        code: "INSUFFICIENT_INVENTORY",
+      };
+    }
+  }
+
+  return [...consumptionByInventory.values()];
+}
+
+async function applyBranchInventoryConsumption(tx, {
+  plan,
+  type,
+  actorId,
+  posOrderId,
+  onlineOrderId,
+}) {
+  if (!plan?.length) return;
+
+  await Promise.all(
+    plan.map((entry) => tx.inventory.update({
+      where: { id: Number(entry.inventoryId) },
+      data: { availableQuantity: { decrement: Number(entry.quantity) } },
+    })),
+  );
+
+  await tx.inventoryTransaction.createMany({
+    data: plan.map((entry) => ({
+      warehouseId: Number(entry.warehouseId),
+      productId: Number(entry.productId),
+      type,
+      quantity: Number(entry.quantity),
+      posOrderId,
+      onlineOrderId,
+      createdBy: Number(actorId),
+    })),
+  });
+}
+
 async function findUserScope(userId) {
   return prisma.user.findUnique({
     where: { id: Number(userId) },
@@ -1237,15 +1350,16 @@ async function completePosPickRequest(id, { actorId }) {
       };
     }
 
-    for (const item of order.items) {
-      await consumeBranchInventory(tx, {
-        branchId: order.branchId,
-        item,
-        type: "POS_SALE",
-        actorId,
-        posOrderId: order.id,
-      });
-    }
+    const consumptionPlan = await planBranchInventoryConsumption(tx, {
+      branchId: order.branchId,
+      items: order.items,
+    });
+    await applyBranchInventoryConsumption(tx, {
+      plan: consumptionPlan,
+      type: "POS_SALE",
+      actorId,
+      posOrderId: order.id,
+    });
 
     const updated = await tx.posOrder.update({
       where: { id: Number(id) },
@@ -1259,7 +1373,7 @@ async function completePosPickRequest(id, { actorId }) {
       branchName: order.branch?.name || "chi nh?nh",
       orderId: order.id,
     };
-  }, { timeout: 20000, maxWait: 10000 });
+  }, { timeout: 60000, maxWait: 10000 });
 
   if (!result) return null;
 
@@ -1407,15 +1521,16 @@ async function completeOnlinePickRequest(id, { actorId }) {
       throw { status: 400, message: "Warehouse ch? ???c x? l? ??n PREPARING", code: "INVALID_WORKFLOW_TRANSITION" };
     }
 
-    for (const item of order.items) {
-      await consumeBranchInventory(tx, {
-        branchId: order.branchId,
-        item,
-        type: "ONLINE_SALE",
-        actorId,
-        onlineOrderId: order.id,
-      });
-    }
+    const consumptionPlan = await planBranchInventoryConsumption(tx, {
+      branchId: order.branchId,
+      items: order.items,
+    });
+    await applyBranchInventoryConsumption(tx, {
+      plan: consumptionPlan,
+      type: "ONLINE_SALE",
+      actorId,
+      onlineOrderId: order.id,
+    });
 
     const shippingOrderCode = `GHN-MOCK-${order.id}-${Date.now()}`;
     const trackingUrl = `/shipper?code=${encodeURIComponent(shippingOrderCode)}`;
@@ -1452,7 +1567,7 @@ async function completeOnlinePickRequest(id, { actorId }) {
       customerId: order.customerId,
       orderId: order.id,
     };
-  }, { timeout: 20000, maxWait: 10000 });
+  }, { timeout: 60000, maxWait: 10000 });
 
   if (!result) return null;
 

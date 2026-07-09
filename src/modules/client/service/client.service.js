@@ -1,5 +1,6 @@
 import * as repo from "@/modules/content-management/repository/content-management.repository.js";
 import prisma from "@/config/prisma.js";
+import env from "@/config/env.js";
 import { uploadImage, uploadVideo } from "@/config/cloudinary.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { remember } from "@/shared/cache/memory-cache.js";
@@ -532,6 +533,15 @@ const SUPPORT_INTENT_RULES = [
   { type: "FEEDBACK", keywords: ["gop y", "phan hoi", "danh gia", "feedback"] },
 ];
 
+const ASSISTANT_KNOWLEDGE_TOPICS = {
+  GENERAL_HELP: "GENERAL_HELP",
+  PRODUCT_ADVICE: "PRODUCT_ADVICE",
+  WARRANTY_POLICY: "WARRANTY_POLICY",
+  ORDER_GUIDANCE: "ORDER_GUIDANCE",
+};
+
+const SUPPORT_ASSISTANT_AI_MODES = new Set(["DISABLED", "ON_DEMAND", "ALWAYS"]);
+
 function inferSupportIntent(message) {
   const normalizedMessage = normalizeText(message);
   let bestType = "GENERAL";
@@ -549,6 +559,224 @@ function inferSupportIntent(message) {
   });
 
   return bestType;
+}
+
+function getSupportAssistantAiMode() {
+  const mode = String(env.SUPPORT_ASSISTANT_AI_MODE || "ON_DEMAND").trim().toUpperCase();
+  return SUPPORT_ASSISTANT_AI_MODES.has(mode) ? mode : "ON_DEMAND";
+}
+
+function scoreIntentStrength(message, type) {
+  const normalizedMessage = normalizeText(message);
+  const rule = SUPPORT_INTENT_RULES.find((item) => item.type === type);
+  if (!rule) return 0;
+
+  return rule.keywords.reduce(
+    (total, keyword) => total + (normalizedMessage.includes(keyword) ? 1 : 0),
+    0,
+  );
+}
+
+function detectRuleBasedMissingFields({
+  type,
+  message,
+  matchedOrder,
+  matchedProduct,
+}) {
+  const normalizedMessage = normalizeText(message);
+  const missingFields = [];
+
+  const hasPurchaseTimeHint =
+    /\b(ngay|thang|nam|tuan|hom qua|hom nay|vua mua|moi mua|\d{1,2}\/\d{1,2}|\d{4})\b/i.test(normalizedMessage);
+  const hasIssueDetailsHint =
+    normalizedMessage.length >= 18
+    && /(?:loi|hong|khong|bao|on|sac|hut|giao|thanh toan|bao hanh|tu van|phan anh)/.test(normalizedMessage);
+  const hasProductHint =
+    /(?:robot|dock|phu kien|model|qrevo|saros|q7|maxv|h5|s8|s7|dyad)/.test(normalizedMessage);
+
+  if (type === "ORDER_SUPPORT" && !matchedOrder) {
+    if (!extractOrderCodeCandidates(message).length) missingFields.push("ORDER_REFERENCE");
+    if (!hasPurchaseTimeHint) missingFields.push("PURCHASE_TIME");
+  }
+
+  if (type === "PRODUCT_FAULT" || type === "WARRANTY") {
+    if (!matchedOrder) {
+      missingFields.push("ORDER_REFERENCE");
+      if (!hasPurchaseTimeHint) missingFields.push("PURCHASE_TIME");
+    }
+
+    if (!matchedProduct && !hasProductHint) {
+      missingFields.push("PRODUCT_NAME");
+    }
+
+    if (!hasIssueDetailsHint) {
+      missingFields.push("ISSUE_DETAILS");
+    }
+  }
+
+  return [...new Set(missingFields)];
+}
+
+function buildRuleBasedFollowUpQuestion(type, missingFields = []) {
+  if (missingFields.includes("ORDER_REFERENCE")) {
+    if (type === "ORDER_SUPPORT") {
+      return "Bạn gửi thêm giúp mình mã đơn, thời gian mua gần đúng hoặc tên sản phẩm trong đơn để mình tra nhanh hơn nhé.";
+    }
+
+    return "Bạn gửi thêm giúp mình mã đơn, thời gian mua gần đúng hoặc tên sản phẩm/model để mình kiểm tra đúng thiết bị nhé.";
+  }
+
+  if (missingFields.includes("PRODUCT_NAME")) {
+    return "Bạn cho mình biết cụ thể sản phẩm nào đang cần hỗ trợ nhé: robot, dock hay phụ kiện?";
+  }
+
+  if (missingFields.includes("ISSUE_DETAILS")) {
+    return "Bạn mô tả rõ hơn giúp mình lỗi đang gặp hoặc tình trạng cần hỗ trợ nhé.";
+  }
+
+  if (missingFields.includes("PURCHASE_TIME")) {
+    return "Bạn nhớ giúp mình thời gian mua gần đúng để mình đối chiếu đơn hàng nhanh hơn nhé.";
+  }
+
+  return "";
+}
+
+function detectAssistantKnowledgeTopic(message, type) {
+  const normalizedMessage = normalizeText(message);
+
+  if (
+    /^(?:ban la ai|ai vay|gioi thieu|ban lam duoc gi|co the lam gi|ho tro duoc gi)\b/.test(normalizedMessage)
+  ) {
+    return ASSISTANT_KNOWLEDGE_TOPICS.GENERAL_HELP;
+  }
+
+  if (
+    /(?:san pham|model|mau nao|tu van|goi y|so sanh|chon mua|phu hop|robot hut bui|may hut bui|dock|phu kien)/.test(normalizedMessage)
+    && type === "GENERAL"
+  ) {
+    return ASSISTANT_KNOWLEDGE_TOPICS.PRODUCT_ADVICE;
+  }
+
+  if (
+    /(?:chinh sach bao hanh|dieu kien bao hanh|thoi han bao hanh|bao hanh bao lau|duoc bao hanh)/.test(normalizedMessage)
+    && type === "GENERAL"
+  ) {
+    return ASSISTANT_KNOWLEDGE_TOPICS.WARRANTY_POLICY;
+  }
+
+  if (
+    /(?:kiem tra don|tra cuu don|ma don|giao hang khi nao|thanh toan the nao)/.test(normalizedMessage)
+    && type === "GENERAL"
+  ) {
+    return ASSISTANT_KNOWLEDGE_TOPICS.ORDER_GUIDANCE;
+  }
+
+  return ASSISTANT_KNOWLEDGE_TOPICS.GENERAL_HELP;
+}
+
+function shouldAutoCreateTicket({
+  type,
+  knowledgeTopic,
+  needsMoreInfo,
+  matchedOrder,
+  matchedProduct,
+  message,
+}) {
+  if (needsMoreInfo) return false;
+
+  if (type === "ORDER_SUPPORT") return true;
+  if (type === "FEEDBACK") return true;
+  if (type === "PRODUCT_FAULT") return true;
+  if (type === "WARRANTY" && matchedOrder && matchedProduct) return true;
+
+  const normalizedMessage = normalizeText(message);
+  const explicitEscalation =
+    /(?:tao ticket|mo ticket|gui yeu cau|khieu nai|phan anh|bao loi|can nhan vien|can ho tro truc tiep)/.test(normalizedMessage);
+
+  if (explicitEscalation) return true;
+
+  if (
+    type === "GENERAL"
+    && [
+      ASSISTANT_KNOWLEDGE_TOPICS.PRODUCT_ADVICE,
+      ASSISTANT_KNOWLEDGE_TOPICS.WARRANTY_POLICY,
+      ASSISTANT_KNOWLEDGE_TOPICS.ORDER_GUIDANCE,
+      ASSISTANT_KNOWLEDGE_TOPICS.GENERAL_HELP,
+    ].includes(knowledgeTopic)
+  ) {
+    return false;
+  }
+
+  return false;
+}
+
+function buildKnowledgeAssistantReply({
+  knowledgeTopic,
+  message,
+  matchedOrder,
+}) {
+  const normalizedMessage = normalizeText(message);
+
+  if (/^(?:ban la ai|ai vay|gioi thieu|ban lam duoc gi|co the lam gi|ho tro duoc gi)\b/.test(normalizedMessage)) {
+    return "Mình là trợ lý AI của hệ thống Roborock. Mình có thể tư vấn sản phẩm, gợi ý model phù hợp theo nhu cầu, giải thích chính sách bảo hành, hướng dẫn kiểm tra đơn hàng và khi cần thì tạo ticket để service tiếp nhận. Bạn cứ hỏi tự nhiên, mình sẽ trả lời hoặc chuyển đúng luồng hỗ trợ cho bạn.";
+  }
+
+  if (knowledgeTopic === ASSISTANT_KNOWLEDGE_TOPICS.PRODUCT_ADVICE) {
+    if (/(?:thu cung|long thu|meo|cho)/.test(normalizedMessage)) {
+      return "Mình tư vấn sản phẩm được nhé. Nếu nhà bạn có thú cưng, bạn có thể ưu tiên dòng robot hút bụi có lực hút mạnh, chống rối tóc tốt và dock tự động làm sạch. Bạn muốn mình gợi ý theo diện tích nhà, có thú cưng hay nhu cầu lau sàn kỹ hơn?";
+    }
+
+    if (/(?:can ho|chung cu|nha pho|biet thu|dien tich)/.test(normalizedMessage)) {
+      return "Mình tư vấn sản phẩm được nhé. Bạn cho mình biết thêm loại nhà, diện tích, có mấy tầng và bạn ưu tiên hút bụi mạnh, lau sạch hay dock tự động để mình gợi ý đúng dòng phù hợp hơn.";
+    }
+
+    return "Có nhé, mình có thể tư vấn sản phẩm của hệ thống. Bạn đang muốn tìm robot hút bụi, máy hút bụi lau nhà, dock hay phụ kiện? Nếu có thể, bạn nói thêm nhu cầu như diện tích nhà, có thú cưng, nhiều tóc/rác mịn hay muốn dock tự giặt giẻ để mình gợi ý sát hơn.";
+  }
+
+  if (knowledgeTopic === ASSISTANT_KNOWLEDGE_TOPICS.WARRANTY_POLICY) {
+    return "Mình có thể tư vấn chính sách bảo hành cho bạn. Bạn muốn hỏi về thời hạn bảo hành, điều kiện được bảo hành, trường hợp từ chối bảo hành hay cần kiểm tra cho một sản phẩm cụ thể?";
+  }
+
+  if (knowledgeTopic === ASSISTANT_KNOWLEDGE_TOPICS.ORDER_GUIDANCE) {
+    if (matchedOrder?.code) {
+      return `Mình thấy bạn có thể đang nói tới đơn ${matchedOrder.code}. Nếu bạn muốn mình hỗ trợ xử lý trực tiếp cho đơn này thì mình có thể tiếp tục hỏi thêm để tạo yêu cầu luôn.`;
+    }
+
+    return "Mình có thể hỗ trợ phần đơn hàng nhé. Nếu bạn muốn tra cứu chính xác hơn, bạn gửi thêm mã đơn, thời gian mua hoặc tên sản phẩm trong đơn để mình hướng dẫn đúng hơn.";
+  }
+
+  return "Mình có thể hỗ trợ theo nhiều hướng trong hệ thống như tư vấn sản phẩm, hướng dẫn bảo hành, kiểm tra đơn hàng hoặc tạo yêu cầu cho service. Bạn cứ hỏi tự nhiên, mình sẽ nhận diện đúng ngữ cảnh rồi hỗ trợ tiếp.";
+}
+
+function shouldUseOpenAIForSupport({
+  message,
+  type,
+  matchedOrder,
+  matchedProduct,
+  missingFields,
+}) {
+  const mode = getSupportAssistantAiMode();
+  if (mode === "DISABLED") return false;
+  if (mode === "ALWAYS") return true;
+
+  const normalizedMessage = normalizeText(message);
+  const messageLength = normalizedMessage.length;
+  const triggerLength = Math.max(120, Number(env.SUPPORT_ASSISTANT_OPENAI_TRIGGER_CHARS || 220));
+  const intentStrength = scoreIntentStrength(message, type);
+  const hasMultipleOrderCodes = extractOrderCodeCandidates(message).length > 1;
+  const hasManyLines = String(message || "").split("\n").filter(Boolean).length >= 5;
+  const unresolvedTechnical = (type === "PRODUCT_FAULT" || type === "WARRANTY")
+    && (!matchedOrder || !matchedProduct);
+  const broadGeneralRequest = type === "GENERAL" && messageLength >= 80;
+
+  return (
+    hasMultipleOrderCodes
+    || hasManyLines
+    || messageLength >= triggerLength
+    || (missingFields.length >= 2 && unresolvedTechnical && messageLength >= 90)
+    || (intentStrength === 0 && messageLength >= 60)
+    || broadGeneralRequest
+  );
 }
 
 function normalizeAssistantIntent(value) {
@@ -787,24 +1015,50 @@ function buildAssistantReply({
 async function analyzeSupportAssistant(customerId, payload) {
   const message = String(payload.message || "").trim();
   const orders = await listCustomerOrdersForAssistant(customerId);
-  let aiAnalysis = null;
+  const ruleBasedType = inferSupportIntent(message);
+  const initialMatch = chooseBestOrderMatch(orders, message);
+  const ruleBasedMissingFields = detectRuleBasedMissingFields({
+    type: ruleBasedType,
+    message,
+    matchedOrder: initialMatch.matchedOrder,
+    matchedProduct: initialMatch.matchedProduct,
+  });
+  const preferOpenAI = shouldUseOpenAIForSupport({
+    message,
+    type: ruleBasedType,
+    matchedOrder: initialMatch.matchedOrder,
+    matchedProduct: initialMatch.matchedProduct,
+    missingFields: ruleBasedMissingFields,
+  });
 
-  try {
-    aiAnalysis = await analyzeSupportMessageWithOpenAI({
-      message,
-      orders,
-    });
-  } catch (error) {
-    console.error("OpenAI support assistant fallback:", error?.message || error);
+  let aiAnalysis = null;
+  if (preferOpenAI) {
+    try {
+      aiAnalysis = await analyzeSupportMessageWithOpenAI({
+        message,
+        orders,
+      });
+    } catch (error) {
+      console.error("OpenAI support assistant fallback:", error?.message || error);
+    }
   }
 
   const inferredType =
-    normalizeAssistantIntent(aiAnalysis?.intent) || inferSupportIntent(message);
+    normalizeAssistantIntent(aiAnalysis?.intent) || ruleBasedType;
   const { matchedOrder, matchedProduct } = chooseBestOrderMatch(orders, message, {
     mentionedOrderCode: aiAnalysis?.mentionedOrderCode,
     mentionedProductHints: aiAnalysis?.mentionedProductHints,
   });
-  const isTechnicalIntent = TECHNICAL_TICKET_TYPES.has(inferredType);
+  const effectiveMissingFields = aiAnalysis
+    ? Array.isArray(aiAnalysis?.missingFields)
+      ? aiAnalysis.missingFields
+      : []
+    : detectRuleBasedMissingFields({
+        type: inferredType,
+        message,
+        matchedOrder,
+        matchedProduct,
+      });
   const eligibleForTechnical =
     !!matchedOrder &&
     !!matchedProduct &&
@@ -846,31 +1100,76 @@ async function analyzeSupportAssistant(customerId, payload) {
           Math.min(0.98, Math.round(aiConfidence * 100) / 100),
         )
       : fallbackConfidence;
-  const aiNeedsMoreInfo = Boolean(aiAnalysis?.needsMoreInfo);
-  const followUpQuestion = String(aiAnalysis?.followUpQuestion || "").trim();
-  const missingFields = Array.isArray(aiAnalysis?.missingFields) ? aiAnalysis.missingFields : [];
+  const ruleBasedNeedsMoreInfo = effectiveMissingFields.length > 0;
+  const aiNeedsMoreInfo = aiAnalysis ? Boolean(aiAnalysis?.needsMoreInfo) : ruleBasedNeedsMoreInfo;
+  const followUpQuestion = String(
+    aiAnalysis?.followUpQuestion
+      || buildRuleBasedFollowUpQuestion(inferredType, effectiveMissingFields)
+      || "",
+  ).trim();
+  const missingFields = effectiveMissingFields;
+  const knowledgeTopic = detectAssistantKnowledgeTopic(message, inferredType);
+  const shouldCreateTicket = shouldAutoCreateTicket({
+    type: inferredType,
+    knowledgeTopic,
+    needsMoreInfo: aiNeedsMoreInfo,
+    matchedOrder,
+    matchedProduct,
+    message,
+  });
+  const analysisSource = aiAnalysis
+    ? "openai+db"
+    : preferOpenAI
+      ? "openai-fallback-rules+db"
+      : "rules+db";
+  const assistantReply = aiNeedsMoreInfo
+    ? buildAssistantReply({
+        type: draftType,
+        matchedOrder,
+        matchedProduct,
+        targetDepartment: aiSuggestedDepartment || targetDepartment,
+        eligibleForTechnical,
+        customerSummary: sanitizedCustomerSummary,
+        needsMoreInfo: aiNeedsMoreInfo,
+        followUpQuestion,
+      })
+    : shouldCreateTicket
+      ? buildAssistantReply({
+          type: draftType,
+          matchedOrder,
+          matchedProduct,
+          targetDepartment: aiSuggestedDepartment || targetDepartment,
+          eligibleForTechnical,
+          customerSummary: sanitizedCustomerSummary,
+          needsMoreInfo: false,
+          followUpQuestion: "",
+        })
+      : buildKnowledgeAssistantReply({
+          knowledgeTopic,
+          message,
+          matchedOrder,
+          matchedProduct,
+        });
 
   return {
-    reply: buildAssistantReply({
-      type: draftType,
-      matchedOrder,
-      matchedProduct,
-      targetDepartment: aiSuggestedDepartment || targetDepartment,
-      eligibleForTechnical,
-      customerSummary: sanitizedCustomerSummary,
-      needsMoreInfo: aiNeedsMoreInfo,
-      followUpQuestion,
-    }),
+    reply: assistantReply,
     intent: inferredType,
     confidence,
     customerSummary: sanitizedCustomerSummary || message,
     targetDepartment,
-    analysisSource: aiAnalysis ? "openai+db" : "rules+db",
+    analysisSource,
     mentionedOrderCode: aiAnalysis?.mentionedOrderCode || null,
     mentionedProductHints: Array.isArray(aiAnalysis?.mentionedProductHints) ? aiAnalysis.mentionedProductHints : [],
     needsMoreInfo: aiNeedsMoreInfo,
     followUpQuestion: followUpQuestion || null,
     missingFields,
+    knowledgeTopic,
+    shouldCreateTicket,
+    recommendedAction: aiNeedsMoreInfo
+      ? "ASK_FOLLOW_UP"
+      : shouldCreateTicket
+        ? "CREATE_TICKET"
+        : "RESPOND_ONLY",
     verification: {
       matchedOrder: matchedOrder
         ? {
@@ -890,7 +1189,9 @@ async function analyzeSupportAssistant(customerId, payload) {
         : null,
       eligibleForTechnical,
       aiSuggestedDepartment,
-      aiReason: aiAnalysis?.reason || null,
+      aiReason: aiAnalysis?.reason || (preferOpenAI
+        ? "OpenAI không khả dụng hoặc không cần thiết, dùng rule-based + DB"
+        : "Rule-based + DB"),
     },
     suggestedTicket: {
       type: draftType,
@@ -1198,107 +1499,109 @@ function generateOrderCode(id, createdAt = new Date()) {
 }
 
 async function createOnlineOrder(customerId, payload) {
+  const products = await prisma.product.findMany({
+    where: {
+      id: { in: payload.items.map((item) => Number(item.productId)) },
+      status: "ACTIVE",
+      displayStatus: "ACTIVE",
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      name: true,
+      sku: true,
+      priceOnline: true,
+      weight: true,
+    },
+  });
+  const productMap = new Map(
+    products.map((product) => [product.id, product]),
+  );
+
+  if (productMap.size !== payload.items.length) {
+    throw {
+      status: 400,
+      code: "PRODUCT_NOT_AVAILABLE",
+      message: "Some products are not available",
+    };
+  }
+
+  const orderItems = payload.items.map((item) => {
+    const product = productMap.get(Number(item.productId));
+    return {
+      productId: Number(item.productId),
+      quantity: Number(item.quantity),
+      price: toNumber(product.priceOnline),
+    };
+  });
+
+  const selectedBranch = await resolveNearestBranchForOrder({
+    items: orderItems,
+    shipping: payload.shipping,
+    db: prisma,
+  });
+
+  const subtotal = orderItems.reduce(
+    (sum, item) => sum + item.quantity * item.price,
+    0,
+  );
+  let shippingFee = estimateShippingFee({
+    branch: selectedBranch,
+    destination: payload.shipping,
+  });
+  const resolvedShippingAddress =
+    payload.shipping.districtId && payload.shipping.wardCode
+      ? {
+          toDistrictId: payload.shipping.districtId,
+          toWardCode: payload.shipping.wardCode,
+        }
+      : await resolveAdministrativeAddressToGhn({
+          provinceCode: payload.shipping.provinceId,
+          provinceName: payload.shipping.provinceName,
+          wardCode: payload.shipping.wardCode,
+          wardName: payload.shipping.wardName,
+        }).catch(() => null);
+
+  if (resolvedShippingAddress) {
+    try {
+      const weight = orderItems.reduce((sum, item) => {
+        const productWeight = Number(
+          productMap.get(item.productId)?.weight || 0,
+        );
+        return (
+          sum +
+          (Number.isFinite(productWeight) ? productWeight * item.quantity : 0)
+        );
+      }, 0);
+      const feeResult = await calculateGhnFee(getGhnShopId(selectedBranch), {
+        ...resolvedShippingAddress,
+        serviceTypeId: 2,
+        insuranceValue: Math.max(0, Math.round(subtotal)),
+        weight: weight > 0 ? Math.ceil(weight) : 3000,
+        length: 30,
+        width: 30,
+        height: 30,
+      });
+      shippingFee = Number(feeResult.fee);
+    } catch (error) {
+      console.warn("GHN order fee failed, fallback to local estimate", {
+        branchEmail: selectedBranch.email,
+        reason: error?.message || String(error),
+      });
+    }
+  }
+
+  const totalAmount = subtotal + shippingFee;
+  const shippingAddress = [
+    payload.shipping.name,
+    payload.shipping.phone,
+    payload.shipping.email,
+    payload.shipping.address,
+  ]
+    .filter(Boolean)
+    .join(" | ");
+
   return prisma.$transaction(async (tx) => {
-    const products = await tx.product.findMany({
-      where: {
-        id: { in: payload.items.map((item) => Number(item.productId)) },
-        status: "ACTIVE",
-        displayStatus: "ACTIVE",
-        deletedAt: null,
-      },
-      select: {
-        id: true,
-        name: true,
-        sku: true,
-        priceOnline: true,
-        weight: true,
-      },
-    });
-    const productMap = new Map(
-      products.map((product) => [product.id, product]),
-    );
-
-    if (productMap.size !== payload.items.length) {
-      throw {
-        status: 400,
-        code: "PRODUCT_NOT_AVAILABLE",
-        message: "Some products are not available",
-      };
-    }
-
-    const orderItems = payload.items.map((item) => {
-      const product = productMap.get(Number(item.productId));
-      return {
-        productId: Number(item.productId),
-        quantity: Number(item.quantity),
-        price: toNumber(product.priceOnline),
-      };
-    });
-
-    const selectedBranch = await resolveNearestBranchForOrder({
-      items: orderItems,
-      shipping: payload.shipping,
-      db: tx,
-    });
-
-    const subtotal = orderItems.reduce(
-      (sum, item) => sum + item.quantity * item.price,
-      0,
-    );
-    let shippingFee = estimateShippingFee({
-      branch: selectedBranch,
-      destination: payload.shipping,
-    });
-    const resolvedShippingAddress =
-      payload.shipping.districtId && payload.shipping.wardCode
-        ? {
-            toDistrictId: payload.shipping.districtId,
-            toWardCode: payload.shipping.wardCode,
-          }
-        : await resolveAdministrativeAddressToGhn({
-            provinceCode: payload.shipping.provinceId,
-            provinceName: payload.shipping.provinceName,
-            wardCode: payload.shipping.wardCode,
-            wardName: payload.shipping.wardName,
-          }).catch(() => null);
-
-    if (resolvedShippingAddress) {
-      try {
-        const weight = orderItems.reduce((sum, item) => {
-          const productWeight = Number(
-            productMap.get(item.productId)?.weight || 0,
-          );
-          return (
-            sum +
-            (Number.isFinite(productWeight) ? productWeight * item.quantity : 0)
-          );
-        }, 0);
-        const feeResult = await calculateGhnFee(getGhnShopId(selectedBranch), {
-          ...resolvedShippingAddress,
-          serviceTypeId: 2,
-          insuranceValue: Math.max(0, Math.round(subtotal)),
-          weight: weight > 0 ? Math.ceil(weight) : 3000,
-          length: 30,
-          width: 30,
-          height: 30,
-        });
-        shippingFee = Number(feeResult.fee);
-      } catch (error) {
-        console.warn("GHN order fee failed, fallback to local estimate", {
-          branchEmail: selectedBranch.email,
-          reason: error?.message || String(error),
-        });
-      }
-    }
-    const totalAmount = subtotal + shippingFee;
-    const shippingAddress = [
-      payload.shipping.name,
-      payload.shipping.phone,
-      payload.shipping.email,
-      payload.shipping.address,
-    ]
-      .filter(Boolean)
-      .join(" | ");
 
     const temporaryOrderCode = `TMP-${customerId}-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
     const createdOrder = await tx.order.create({
@@ -1385,7 +1688,7 @@ async function createOnlineOrder(customerId, payload) {
         amount: toNumber(payment.amount),
       })),
     };
-  });
+  }, { timeout: 15000, maxWait: 10000 });
 }
 
 async function getOnlineOrder(customerId, orderId) {
@@ -1739,6 +2042,29 @@ async function createCustomerTicketWithAssistant(customerId, payload) {
 
   try {
     analysis = await analyzeSupportAssistant(customerId, { message });
+    if (analysis?.recommendedAction === "RESPOND_ONLY" && !analysis?.shouldCreateTicket) {
+      return {
+        reply: String(analysis?.reply || "").trim() || "Mình đã trả lời theo thông tin hiện có cho bạn rồi nhé.",
+        createdTicket: null,
+        suggestedTicket: null,
+        analysis: {
+          intent: analysis?.intent || "GENERAL",
+          confidence: Number.isFinite(Number(analysis?.confidence))
+            ? Number(analysis.confidence)
+            : 0,
+          customerSummary: analysis?.customerSummary || message,
+          reason: analysis?.verification?.aiReason || "Assistant chose to respond without creating a ticket",
+          mentionedOrderCode: analysis?.mentionedOrderCode || null,
+          mentionedProductHints: analysis?.mentionedProductHints || [],
+          suggestedSubject: null,
+          suggestedMessage: null,
+          knowledgeTopic: analysis?.knowledgeTopic || null,
+          recommendedAction: analysis?.recommendedAction || "RESPOND_ONLY",
+        },
+        verification: analysis?.verification || verification,
+      };
+    }
+
     const draft = analysis?.suggestedTicket || {};
     verification = {
       matchedOrder: analysis?.verification?.matchedOrder || null,
