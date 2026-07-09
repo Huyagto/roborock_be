@@ -685,6 +685,8 @@ model CustomerTicket {
   subject           String        @db.VarChar(200)
   message           String
   resolution        String?
+  source            String?       @db.VarChar(100)
+  metadata          Json?
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
   resolvedAt        DateTime?     @map("resolved_at")

@@ -20,6 +20,7 @@ router.get("/tickets", authMiddleware, validate(validation.customerTicketQuerySc
 router.get("/tickets/:id/attachments", authMiddleware, controller.listCustomerTicketAttachments);
 router.post("/tickets/:id/attachments", authMiddleware, mediaUpload.array("files", 5), controller.uploadCustomerTicketAttachments);
 router.post("/support-assistant/analyze", authMiddleware, validate(validation.supportAssistantAnalyzeSchema), controller.analyzeSupportAssistant);
+router.post("/support-assistant/tickets", authMiddleware, validate(validation.supportAssistantTicketCreateSchema), controller.createCustomerTicketWithAssistant);
 router.post("/tickets", authMiddleware, validate(validation.customerTicketCreateSchema), controller.createCustomerTicket);
 router.post("/orders", authMiddleware, validate(validation.onlineOrderCreateSchema), controller.createOnlineOrder);
 router.get("/orders", authMiddleware, validate(validation.onlineOrderQuerySchema, "query"), controller.listOnlineOrders);

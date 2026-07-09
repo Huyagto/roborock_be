@@ -511,6 +511,20 @@ const REQUEST_TYPE_VALUES = new Set([
   "FEEDBACK",
 ]);
 
+const TECHNICAL_TICKET_TYPES = new Set(["PRODUCT_FAULT", "WARRANTY"]);
+const TECHNICAL_ELIGIBLE_STATUSES = new Set([
+  "SHIPPING",
+  "DELIVERED",
+  "COMPLETED",
+  "RECEIVED",
+]);
+
+const CUSTOMER_TICKET_SOURCES = {
+  AI_ASSISTANT: "AI_ASSISTANT",
+  CUSTOMER_FORM: "CUSTOMER_FORM",
+  AI_ASSISTANT_FALLBACK: "AI_ASSISTANT_FALLBACK",
+};
+
 const SUPPORT_INTENT_RULES = [
   { type: "WARRANTY", keywords: ["bao hanh", "warranty", "yeu cau bao hanh"] },
   { type: "PRODUCT_FAULT", keywords: ["bao loi", "loi", "hong", "khong hoat dong", "khong chay", "khong sac"] },
@@ -546,6 +560,36 @@ function deriveTargetDepartment(type, { orderId = null, productId = null } = {})
   if (type === "PRODUCT_FAULT") return ROLES.TECHNICAL_STAFF;
   if (type === "WARRANTY" && orderId && productId) return ROLES.TECHNICAL_STAFF;
   return ROLES.CUSTOMER_SERVICE_STAFF;
+}
+
+function deriveAiSuggestedDepartment(type, { orderId = null, productId = null } = {}) {
+  return deriveTargetDepartment(type, { orderId, productId }) === ROLES.TECHNICAL_STAFF
+    ? ROLES.TECHNICAL_STAFF
+    : null;
+}
+
+function sanitizeAssistantCustomerSummary(value) {
+  const summary = String(value || "").trim();
+  if (!summary) return "";
+
+  const normalized = summary.toLowerCase();
+  const thirdPersonPrefixes = [
+    "khach can",
+    "khach dang",
+    "khach muon",
+    "khách cần",
+    "khách đang",
+    "khách muốn",
+    "customer needs",
+    "customer wants",
+    "the customer",
+  ];
+
+  if (thirdPersonPrefixes.some((prefix) => normalized.startsWith(prefix))) {
+    return "";
+  }
+
+  return summary;
 }
 
 function buildAssistantSubject({ type, matchedProduct, matchedOrder, message }) {
@@ -704,31 +748,37 @@ function buildAssistantReply({
   targetDepartment,
   eligibleForTechnical,
   customerSummary,
+  needsMoreInfo = false,
+  followUpQuestion = "",
 }) {
   const parts = [];
 
-  if (customerSummary) {
-    parts.push(customerSummary);
+  if (needsMoreInfo) {
+    if (customerSummary) {
+      parts.push(customerSummary);
+    }
+    if (followUpQuestion) {
+      parts.push(followUpQuestion);
+    }
+    return parts.join(" ");
   }
 
   if (matchedOrder) {
     parts.push(`Tôi đã tìm thấy đơn phù hợp ${matchedOrder.code || `#${matchedOrder.id}`}.`);
-  } else {
-    parts.push("Tôi chưa tìm được đơn hàng khớp hoàn toàn từ mô tả của bạn.");
   }
 
   if (matchedProduct) {
-    parts.push(`Sản phẩm liên quan có khả năng là ${matchedProduct.name}${matchedProduct.sku ? ` (${matchedProduct.sku})` : ""}.`);
+    parts.push(`Sản phẩm liên quan có thể là ${matchedProduct.name}${matchedProduct.sku ? ` (${matchedProduct.sku})` : ""}.`);
   }
 
   if (["PRODUCT_FAULT", "WARRANTY"].includes(type)) {
     if (eligibleForTechnical && matchedOrder && matchedProduct) {
-      parts.push("Trường hợp này có thể chuyển thẳng cho kỹ thuật xử lý.");
+      parts.push("Tôi đã có đủ thông tin để tạo ticket và chuyển service tiếp nhận trước, sau đó có thể chuyển kỹ thuật nếu cần.");
     } else {
-      parts.push("Tôi sẽ để service tiếp nhận trước để kiểm tra thêm thông tin đơn hoặc sản phẩm.");
+      parts.push("Tôi đã có thể tạo ticket để service tiếp nhận trước và kiểm tra thêm nếu cần.");
     }
   } else if (targetDepartment === ROLES.CUSTOMER_SERVICE_STAFF) {
-    parts.push("Trường hợp này phù hợp để service tiếp nhận.");
+    parts.push("Tôi đã có thể tạo ticket để service tiếp nhận cho bạn.");
   }
 
   return parts.join(" ");
@@ -754,38 +804,33 @@ async function analyzeSupportAssistant(customerId, payload) {
     mentionedOrderCode: aiAnalysis?.mentionedOrderCode,
     mentionedProductHints: aiAnalysis?.mentionedProductHints,
   });
-  const technicalEligibleStatuses = new Set([
-    "SHIPPING",
-    "DELIVERED",
-    "COMPLETED",
-    "RECEIVED",
-  ]);
-  const isTechnicalIntent = ["PRODUCT_FAULT", "WARRANTY"].includes(inferredType);
+  const isTechnicalIntent = TECHNICAL_TICKET_TYPES.has(inferredType);
   const eligibleForTechnical =
     !!matchedOrder &&
     !!matchedProduct &&
-    technicalEligibleStatuses.has(String(matchedOrder.status || "").toUpperCase());
+    TECHNICAL_ELIGIBLE_STATUSES.has(String(matchedOrder.status || "").toUpperCase());
 
-  const draftType =
-    isTechnicalIntent && !eligibleForTechnical ? "ORDER_SUPPORT" : inferredType;
+  const draftType = inferredType;
   const draftOrderId = matchedOrder?.id ? Number(matchedOrder.id) : null;
-  const draftProductId =
-    draftType === "PRODUCT_FAULT" || draftType === "WARRANTY"
-      ? matchedProduct?.id
-        ? Number(matchedProduct.id)
-        : null
-      : null;
+  const draftProductId = matchedProduct?.id ? Number(matchedProduct.id) : null;
   const branchId = matchedOrder?.branchId ? Number(matchedOrder.branchId) : null;
-  const subject = buildAssistantSubject({
+  const aiSuggestedDepartment = eligibleForTechnical
+    ? deriveAiSuggestedDepartment(draftType, {
+        orderId: draftOrderId,
+        productId: draftProductId,
+      })
+    : null;
+  const sanitizedCustomerSummary = sanitizeAssistantCustomerSummary(
+    aiAnalysis?.customerSummary,
+  );
+  const subject = String(aiAnalysis?.suggestedSubject || "").trim() || buildAssistantSubject({
     type: draftType,
     matchedProduct,
     matchedOrder,
     message,
   });
-  const targetDepartment = deriveTargetDepartment(draftType, {
-    orderId: draftOrderId,
-    productId: draftProductId,
-  });
+  const normalizedSuggestedMessage = String(aiAnalysis?.suggestedMessage || "").trim();
+  const targetDepartment = ROLES.CUSTOMER_SERVICE_STAFF;
   const fallbackConfidence = matchedOrder && matchedProduct
     ? 0.94
     : matchedOrder
@@ -801,20 +846,31 @@ async function analyzeSupportAssistant(customerId, payload) {
           Math.min(0.98, Math.round(aiConfidence * 100) / 100),
         )
       : fallbackConfidence;
+  const aiNeedsMoreInfo = Boolean(aiAnalysis?.needsMoreInfo);
+  const followUpQuestion = String(aiAnalysis?.followUpQuestion || "").trim();
+  const missingFields = Array.isArray(aiAnalysis?.missingFields) ? aiAnalysis.missingFields : [];
 
   return {
     reply: buildAssistantReply({
       type: draftType,
       matchedOrder,
       matchedProduct,
-      targetDepartment,
+      targetDepartment: aiSuggestedDepartment || targetDepartment,
       eligibleForTechnical,
-      customerSummary: aiAnalysis?.customerSummary,
+      customerSummary: sanitizedCustomerSummary,
+      needsMoreInfo: aiNeedsMoreInfo,
+      followUpQuestion,
     }),
     intent: inferredType,
     confidence,
+    customerSummary: sanitizedCustomerSummary || message,
     targetDepartment,
     analysisSource: aiAnalysis ? "openai+db" : "rules+db",
+    mentionedOrderCode: aiAnalysis?.mentionedOrderCode || null,
+    mentionedProductHints: Array.isArray(aiAnalysis?.mentionedProductHints) ? aiAnalysis.mentionedProductHints : [],
+    needsMoreInfo: aiNeedsMoreInfo,
+    followUpQuestion: followUpQuestion || null,
+    missingFields,
     verification: {
       matchedOrder: matchedOrder
         ? {
@@ -833,12 +889,13 @@ async function analyzeSupportAssistant(customerId, payload) {
           }
         : null,
       eligibleForTechnical,
+      aiSuggestedDepartment,
       aiReason: aiAnalysis?.reason || null,
     },
     suggestedTicket: {
       type: draftType,
       subject,
-      message,
+      message: normalizedSuggestedMessage || message,
       orderId: draftOrderId,
       productId: draftProductId,
       branchId,
@@ -1448,128 +1505,345 @@ async function markNotificationRead(customerId, id) {
   });
 }
 
-async function createCustomerTicket(customerId, payload) {
-  return prisma.$transaction(async (tx) => {
-    const isTechnicalTicket = ["PRODUCT_FAULT", "WARRANTY"].includes(
-      String(payload.type || "").toUpperCase(),
-    );
+function buildCustomerTicketSelect() {
+  return {
+    id: true,
+    type: true,
+    status: true,
+    subject: true,
+    message: true,
+    createdAt: true,
+    updatedAt: true,
+    branch: { select: { id: true, name: true } },
+    customer: { select: { id: true, fullName: true, email: true } },
+    product: { select: { id: true, name: true, sku: true } },
+    order: { select: { id: true, code: true, status: true } },
+  };
+}
 
-    if (isTechnicalTicket && !payload.orderId) {
-      throw {
-        status: 400,
-        code: "ORDER_REQUIRED",
-        message: "Vui lòng chọn đơn hàng đã mua để tạo báo lỗi hoặc yêu cầu bảo hành.",
-      };
-    }
+function buildCustomerTicketSelectWithAiFields() {
+  return {
+    ...buildCustomerTicketSelect(),
+    source: true,
+    metadata: true,
+  };
+}
 
-    if (isTechnicalTicket && !payload.productId) {
-      throw {
-        status: 400,
-        code: "PRODUCT_REQUIRED",
-        message: "Vui lòng chọn sản phẩm cần báo lỗi hoặc yêu cầu bảo hành.",
-      };
-    }
+function isMissingCustomerTicketAiColumnError(error) {
+  const message = String(error?.message || "");
+  return message.includes("customer_tickets")
+    && (message.includes("column `source") || message.includes("column `metadata"));
+}
 
-    let branchId = payload.branchId ? Number(payload.branchId) : null;
-    let linkedOrder = null;
-    let linkedProduct = null;
+async function createCustomerTicketRecord(customerId, payload, options = {}) {
+  const type = String(payload.type || "GENERAL").toUpperCase();
+  const isTechnicalTicket = TECHNICAL_TICKET_TYPES.has(type);
+  const source = String(options.source || CUSTOMER_TICKET_SOURCES.CUSTOMER_FORM).trim();
 
-    if (payload.orderId) {
-      linkedOrder = await tx.order.findFirst({
-        where: {
-          id: Number(payload.orderId),
-          customerId: Number(customerId),
-        },
-        select: {
-          id: true,
-          code: true,
-          branchId: true,
-          status: true,
-          items: {
-            select: {
-              productId: true,
-              product: { select: { id: true, name: true, sku: true } },
-            },
+  if (isTechnicalTicket && !payload.orderId) {
+    throw {
+      status: 400,
+      code: "ORDER_REQUIRED",
+      message: "Vui lòng chọn đơn hàng đã mua để tạo báo lỗi hoặc yêu cầu bảo hành.",
+    };
+  }
+
+  if (isTechnicalTicket && !payload.productId) {
+    throw {
+      status: 400,
+      code: "PRODUCT_REQUIRED",
+      message: "Vui lòng chọn sản phẩm cần báo lỗi hoặc yêu cầu bảo hành.",
+    };
+  }
+
+  let branchId = payload.branchId ? Number(payload.branchId) : null;
+  let linkedOrder = null;
+  let linkedProduct = null;
+
+  if (payload.orderId) {
+    linkedOrder = await prisma.order.findFirst({
+      where: {
+        id: Number(payload.orderId),
+        customerId: Number(customerId),
+      },
+      select: {
+        id: true,
+        code: true,
+        branchId: true,
+        status: true,
+        items: {
+          select: {
+            productId: true,
+            product: { select: { id: true, name: true, sku: true } },
           },
         },
-      });
+      },
+    });
 
-      if (!linkedOrder) {
-        throw {
-          status: 404,
-          code: "ORDER_NOT_FOUND",
-          message: "Order not found",
-        };
-      }
-      branchId = linkedOrder.branchId;
-
-      if (
-        isTechnicalTicket &&
-        !["SHIPPING", "DELIVERED", "COMPLETED", "RECEIVED"].includes(
-          String(linkedOrder.status || "").toUpperCase(),
-        )
-      ) {
-        throw {
-          status: 400,
-          code: "ORDER_NOT_DELIVERED",
-          message: "Chỉ có thể báo lỗi hoặc yêu cầu bảo hành sau khi đơn hàng đã giao thành công.",
-        };
-      }
+    if (!linkedOrder) {
+      throw {
+        status: 404,
+        code: "ORDER_NOT_FOUND",
+        message: "Order not found",
+      };
     }
+    branchId = linkedOrder.branchId;
 
-    const shouldInferNearestBranch =
-      !branchId &&
-      !linkedOrder &&
-      !payload.orderId &&
-      !payload.productId &&
-      !isTechnicalTicket;
-
-    if (shouldInferNearestBranch) {
-      const nearestBranch = await resolveNearestBranchForCustomerTicket(
-        customerId,
-        tx,
-      );
-      branchId = nearestBranch?.id ? Number(nearestBranch.id) : null;
+    if (
+      isTechnicalTicket &&
+      !TECHNICAL_ELIGIBLE_STATUSES.has(String(linkedOrder.status || "").toUpperCase())
+    ) {
+      throw {
+        status: 400,
+        code: "ORDER_NOT_DELIVERED",
+        message: "Chỉ có thể báo lỗi hoặc yêu cầu bảo hành sau khi đơn hàng đã giao thành công.",
+      };
     }
+  }
 
-    if (linkedOrder && payload.productId) {
-      const purchasedProduct = linkedOrder.items.find(
-        (item) => Number(item.productId) === Number(payload.productId),
-      );
-      if (!purchasedProduct) {
-        throw {
-          status: 400,
-          code: "PRODUCT_NOT_IN_ORDER",
-          message: "Selected product does not belong to this order",
-        };
-      }
-      linkedProduct = purchasedProduct.product;
-    } else if (payload.productId) {
-      linkedProduct = await tx.product.findUnique({
-        where: { id: Number(payload.productId) },
-        select: { id: true, name: true, sku: true },
-      });
-      if (!linkedProduct) {
-        throw {
-          status: 404,
-          code: "PRODUCT_NOT_FOUND",
-          message: "Product not found",
-        };
-      }
+  const shouldInferNearestBranch =
+    !branchId &&
+    !linkedOrder &&
+    !payload.orderId &&
+    !payload.productId &&
+    !isTechnicalTicket;
+
+  if (shouldInferNearestBranch) {
+    const nearestBranch = await resolveNearestBranchForCustomerTicket(customerId);
+    branchId = nearestBranch?.id ? Number(nearestBranch.id) : null;
+  }
+
+  if (linkedOrder && payload.productId) {
+    const purchasedProduct = linkedOrder.items.find(
+      (item) => Number(item.productId) === Number(payload.productId),
+    );
+    if (!purchasedProduct) {
+      throw {
+        status: 400,
+        code: "PRODUCT_NOT_IN_ORDER",
+        message: "Selected product does not belong to this order",
+      };
     }
+    linkedProduct = purchasedProduct.product;
+  } else if (payload.productId) {
+    linkedProduct = await prisma.product.findUnique({
+      where: { id: Number(payload.productId) },
+      select: { id: true, name: true, sku: true },
+    });
+    if (!linkedProduct) {
+      throw {
+        status: 404,
+        code: "PRODUCT_NOT_FOUND",
+        message: "Product not found",
+      };
+    }
+  }
 
-    const initialStatus = isTechnicalTicket ? "ESCALATED_TO_TECH" : "OPEN";
+  const aiSuggestedDepartment =
+    options.aiSuggestedDepartment === ROLES.TECHNICAL_STAFF
+      ? ROLES.TECHNICAL_STAFF
+      : deriveAiSuggestedDepartment(type, {
+          orderId: payload.orderId ? Number(payload.orderId) : null,
+          productId: payload.productId ? Number(payload.productId) : null,
+        });
+  const metadata = {
+    ...(options.metadata && typeof options.metadata === "object" ? options.metadata : {}),
+    currentDepartment: ROLES.CUSTOMER_SERVICE_STAFF,
+    targetDepartment: ROLES.CUSTOMER_SERVICE_STAFF,
+    aiSuggestedDepartment: aiSuggestedDepartment || null,
+  };
 
-    const ticket = await tx.customerTicket.create({
+  const baseCreateData = {
+    type,
+    status: "OPEN",
+    subject: payload.subject,
+    message: payload.message,
+    customer: { connect: { id: Number(customerId) } },
+    ...(branchId ? { branch: { connect: { id: Number(branchId) } } } : {}),
+    ...(payload.orderId ? { order: { connect: { id: Number(payload.orderId) } } } : {}),
+    ...(payload.productId ? { product: { connect: { id: Number(payload.productId) } } } : {}),
+  };
+
+  let ticket;
+  try {
+    ticket = await prisma.customerTicket.create({
       data: {
+        ...baseCreateData,
+        source,
+        metadata,
+      },
+      select: buildCustomerTicketSelectWithAiFields(),
+    });
+  } catch (error) {
+    if (!isMissingCustomerTicketAiColumnError(error)) {
+      throw error;
+    }
+
+    ticket = await prisma.customerTicket.create({
+      data: baseCreateData,
+      select: buildCustomerTicketSelect(),
+    });
+  }
+
+  try {
+    const serviceRecipients = await findServiceStaffRecipients(prisma, branchId);
+    if (serviceRecipients.length) {
+      await prisma.notification.createMany({
+        data: serviceRecipients.map((recipient) => ({
+          userId: recipient.id,
+          title: `Yêu cầu hỗ trợ #${ticket.id}`,
+          message: `${ticket.customer?.fullName || ticket.customer?.email || "Khách hàng"} gửi yêu cầu ${ticket.type}: ${ticket.subject}`,
+        })),
+      });
+    }
+  } catch (notificationError) {
+    console.error("Failed to notify service staff for customer ticket:", notificationError?.message || notificationError);
+  }
+
+  return ticket;
+}
+
+async function createCustomerTicket(customerId, payload) {
+  return createCustomerTicketRecord(customerId, payload, {
+    source: CUSTOMER_TICKET_SOURCES.CUSTOMER_FORM,
+  });
+}
+
+async function createCustomerTicketWithAssistant(customerId, payload) {
+  const message = String(payload.message || "").trim();
+  if (!message) {
+    throw {
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: "Message is required",
+    };
+  }
+
+  let analysis = null;
+  let verification = {
+    matchedOrder: null,
+    matchedProduct: null,
+    aiSuggestedDepartment: null,
+  };
+  let ticketPayload = {
+    type: "GENERAL",
+    subject: "Yêu cầu hỗ trợ từ khách hàng",
+    message,
+  };
+  let reply =
+    "Tôi đã tạo phiếu hỗ trợ cho bạn. Service sẽ tiếp nhận và phản hồi sớm nhất.";
+  let source = CUSTOMER_TICKET_SOURCES.AI_ASSISTANT;
+  let metadata = {
+    assistantMode: "auto_create",
+  };
+
+  try {
+    analysis = await analyzeSupportAssistant(customerId, { message });
+    const draft = analysis?.suggestedTicket || {};
+    verification = {
+      matchedOrder: analysis?.verification?.matchedOrder || null,
+      matchedProduct: analysis?.verification?.matchedProduct || null,
+      aiSuggestedDepartment: analysis?.verification?.aiSuggestedDepartment || null,
+    };
+    ticketPayload = {
+      type: REQUEST_TYPE_VALUES.has(String(draft.type || "").toUpperCase())
+        ? String(draft.type).toUpperCase()
+        : "GENERAL",
+      subject: String(draft.subject || "").trim() || "Yêu cầu hỗ trợ từ khách hàng",
+      message: String(draft.message || "").trim() || message,
+      ...(draft.orderId ? { orderId: Number(draft.orderId) } : {}),
+      ...(draft.productId ? { productId: Number(draft.productId) } : {}),
+      ...(draft.branchId ? { branchId: Number(draft.branchId) } : {}),
+    };
+    reply = String(analysis?.reply || "").trim() || reply;
+    metadata = {
+      ...metadata,
+      analysisSource: analysis?.analysisSource || "rules+db",
+      aiConfidence: Number.isFinite(Number(analysis?.confidence))
+        ? Math.min(1, Math.max(0, Number(analysis.confidence)))
+        : null,
+      aiIntent: analysis?.intent || ticketPayload.type,
+      aiReason: analysis?.verification?.aiReason || null,
+      customerSummary: analysis?.customerSummary || null,
+      originalMessage: message,
+      matchedOrderId: verification.matchedOrder?.id || null,
+      matchedProductId: verification.matchedProduct?.id || null,
+    };
+  } catch (error) {
+    console.error("Assistant ticket creation fallback:", error?.message || error);
+    source = CUSTOMER_TICKET_SOURCES.AI_ASSISTANT_FALLBACK;
+    metadata = {
+      ...metadata,
+      fallbackReason: error?.message || "AI analysis failed",
+      originalMessage: message,
+    };
+  }
+
+  const createdTicket = await createCustomerTicketRecord(customerId, ticketPayload, {
+    source,
+    metadata,
+    aiSuggestedDepartment: verification.aiSuggestedDepartment,
+  });
+
+  return {
+    reply,
+    createdTicket,
+    suggestedTicket: ticketPayload,
+    analysis: {
+      intent: analysis?.intent || ticketPayload.type,
+      confidence: Number.isFinite(Number(analysis?.confidence))
+        ? Number(analysis.confidence)
+        : 0,
+      customerSummary: analysis?.customerSummary || message,
+      reason: analysis?.verification?.aiReason || metadata.fallbackReason || "Fallback to service ticket creation",
+      mentionedOrderCode: analysis?.mentionedOrderCode || verification.matchedOrder?.code || null,
+      mentionedProductHints: analysis?.mentionedProductHints
+        || (verification.matchedProduct?.name
+          ? [verification.matchedProduct.name, verification.matchedProduct.sku].filter(Boolean)
+          : []),
+      suggestedSubject: ticketPayload.subject,
+      suggestedMessage: ticketPayload.message,
+    },
+    verification,
+  };
+}
+
+async function listCustomerTickets(customerId, query = {}) {
+  const limit = Math.min(50, Math.max(1, Number(query.limit || 20)));
+
+  let tickets;
+  try {
+    tickets = await prisma.customerTicket.findMany({
+      where: {
         customerId: Number(customerId),
-        branchId,
-        orderId: payload.orderId ? Number(payload.orderId) : null,
-        productId: payload.productId ? Number(payload.productId) : null,
-        type: payload.type,
-        status: initialStatus,
-        subject: payload.subject,
-        message: payload.message,
+      },
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        subject: true,
+        message: true,
+        source: true,
+        metadata: true,
+        createdAt: true,
+        updatedAt: true,
+        branch: { select: { id: true, name: true } },
+        order: { select: { id: true, code: true } },
+        product: { select: { id: true, name: true, sku: true } },
+        assignedService: { select: { id: true, fullName: true } },
+        assignedTech: { select: { id: true, fullName: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
+  } catch (error) {
+    if (!isMissingCustomerTicketAiColumnError(error)) {
+      throw error;
+    }
+
+    tickets = await prisma.customerTicket.findMany({
+      where: {
+        customerId: Number(customerId),
       },
       select: {
         id: true,
@@ -1578,67 +1852,17 @@ async function createCustomerTicket(customerId, payload) {
         subject: true,
         message: true,
         createdAt: true,
+        updatedAt: true,
         branch: { select: { id: true, name: true } },
-        customer: { select: { id: true, fullName: true, email: true } },
-        product: { select: { id: true, name: true, sku: true } },
         order: { select: { id: true, code: true } },
+        product: { select: { id: true, name: true, sku: true } },
+        assignedService: { select: { id: true, fullName: true } },
+        assignedTech: { select: { id: true, fullName: true } },
       },
+      orderBy: { createdAt: "desc" },
+      take: limit,
     });
-
-    const technicalRecipients = isTechnicalTicket
-      ? await findTechnicalStaffRecipients(tx, branchId)
-      : [];
-    const serviceRecipients =
-      !isTechnicalTicket || String(payload.type || "").toUpperCase() === "WARRANTY"
-        ? await findServiceStaffRecipients(tx, branchId)
-        : [];
-    const recipients = [...technicalRecipients, ...serviceRecipients].filter(
-      (recipient, index, array) =>
-        array.findIndex((item) => Number(item.id) === Number(recipient.id)) === index,
-    );
-
-    if (recipients.length) {
-      await tx.notification.createMany({
-        data: recipients.map((recipient) => ({
-          userId: recipient.id,
-          title: isTechnicalTicket
-            ? `Case kỹ thuật #${ticket.id}`
-            : `Yêu cầu hỗ trợ #${ticket.id}`,
-          message: isTechnicalTicket
-            ? `${ticket.customer?.fullName || ticket.customer?.email || "Khách hàng"} báo lỗi ${ticket.product?.name || "sản phẩm"} từ đơn ${ticket.order?.code || `#${ticket.order?.id}`}: ${ticket.subject}`
-            : `${ticket.customer?.fullName || ticket.customer?.email || "Khách hàng"} gửi yêu cầu ${ticket.type}: ${ticket.subject}`,
-        })),
-      });
-    }
-
-    return ticket;
-  });
-}
-
-async function listCustomerTickets(customerId, query = {}) {
-  const limit = Math.min(50, Math.max(1, Number(query.limit || 20)));
-
-  const tickets = await prisma.customerTicket.findMany({
-    where: {
-      customerId: Number(customerId),
-    },
-    select: {
-      id: true,
-      type: true,
-      status: true,
-      subject: true,
-      message: true,
-      createdAt: true,
-      updatedAt: true,
-      branch: { select: { id: true, name: true } },
-      order: { select: { id: true, code: true } },
-      product: { select: { id: true, name: true, sku: true } },
-      assignedService: { select: { id: true, fullName: true } },
-      assignedTech: { select: { id: true, fullName: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-  });
+  }
 
   if (!tickets.length) return tickets;
 
@@ -1995,6 +2219,7 @@ export {
   markNotificationRead,
   analyzeSupportAssistant,
   createCustomerTicket,
+  createCustomerTicketWithAssistant,
   listCustomerTickets,
   findScopedCustomerTicket,
   listCustomerTicketAttachments,

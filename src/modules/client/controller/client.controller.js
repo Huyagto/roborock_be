@@ -134,6 +134,19 @@ async function analyzeSupportAssistant(req, res, next) {
   }
 }
 
+async function createCustomerTicketWithAssistant(req, res, next) {
+  try {
+    return success(
+      res,
+      201,
+      "Customer ticket created with assistant successfully",
+      await service.createCustomerTicketWithAssistant(req.user.id, req.validated),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function listCustomerTickets(req, res, next) {
   try {
     return success(res, 200, "Customer tickets retrieved successfully", await service.listCustomerTickets(req.user.id, req.validated));
@@ -191,6 +204,7 @@ export {
   markNotificationRead,
   createCustomerTicket,
   analyzeSupportAssistant,
+  createCustomerTicketWithAssistant,
   listCustomerTickets,
   listCustomerTicketAttachments,
   uploadCustomerTicketAttachments,

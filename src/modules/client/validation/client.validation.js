@@ -86,6 +86,10 @@ const supportAssistantAnalyzeSchema = z.object({
   message: z.string().trim().min(5).max(2000),
 });
 
+const supportAssistantTicketCreateSchema = z.object({
+  message: z.string().trim().min(5).max(2000),
+});
+
 const customerTicketQuerySchema = z.object({
   limit: numberLike(z.number().int().positive().max(20).default(5)),
 });
@@ -109,5 +113,6 @@ export {
   onlineOrderQuerySchema,
   customerTicketCreateSchema,
   supportAssistantAnalyzeSchema,
+  supportAssistantTicketCreateSchema,
   customerTicketQuerySchema,
 };
