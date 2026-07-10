@@ -4,6 +4,7 @@ export function normalizeCustomerPhone(customer) {
   return {
     ...customer,
     phone: primaryProfile?.phone || null,
+    address: primaryProfile?.address || null,
   };
 }
 

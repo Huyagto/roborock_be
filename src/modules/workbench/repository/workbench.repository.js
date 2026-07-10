@@ -1109,20 +1109,36 @@ async function listPosOrders({ branchIds, status }) {
     },
     select: {
       id: true,
+      customerId: true,
       totalAmount: true,
       paymentMethod: true,
       status: true,
       note: true,
       createdAt: true,
       branch: { select: { id: true, name: true } },
+      customer: { select: CUSTOMER_CONTACT_SELECT },
       staff: { select: { id: true, fullName: true } },
       shift: { select: { id: true, name: true, status: true } },
       items: {
         select: {
           id: true,
+          productId: true,
           quantity: true,
           price: true,
-          product: { select: { id: true, name: true, sku: true } },
+          product: {
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+              thumbnail: true,
+              images: {
+                where: { deletedAt: null },
+                select: { imageUrl: true },
+                orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { id: "asc" }],
+                take: 5,
+              },
+            },
+          },
         },
       },
     },
@@ -1133,7 +1149,7 @@ async function listPosOrders({ branchIds, status }) {
   return orders.map(normalizePosOrder);
 }
 
-async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, items, markAsPaid = true, discountCode, discountType, discountValue }) {
+async function createPosSale({ branchId, shiftId, staffId, customerId, paymentMethod, note, items, markAsPaid = true, discountCode, discountType, discountValue }) {
   return prisma.$transaction(async (tx) => {
     const products = await tx.product.findMany({
       where: { id: { in: items.map((item) => Number(item.productId)) } },
@@ -1158,6 +1174,7 @@ async function createPosSale({ branchId, shiftId, staffId, paymentMethod, note, 
         branchId: Number(branchId),
         staffId: Number(staffId),
         shiftId: Number(shiftId),
+        customerId: customerId ? Number(customerId) : null,
         paymentMethod,
         status: markAsPaid ? "PAID" : "PENDING_PAYMENT",
         totalAmount,
@@ -1930,7 +1947,7 @@ async function updateCustomer(id, payload = {}) {
 }
 
 async function getCustomerCareHistory(customerId) {
-  return prisma.user.findFirst({
+  const customer = await prisma.user.findFirst({
     where: {
       id: Number(customerId),
       role: { name: ROLES.CUSTOMER },
@@ -1984,6 +2001,168 @@ async function getCustomerCareHistory(customerId) {
       },
     },
   });
+
+  if (!customer) return null;
+
+  const customerTokens = getCustomerCareSearchTokens(customer);
+  const posOrders = await prisma.posOrder.findMany({
+    where: {
+      status: { in: POS_REVENUE_STATUSES },
+      OR: [
+        { customerId: Number(customerId) },
+        { customerId: null, note: { not: null } },
+      ],
+    },
+    select: {
+      id: true,
+      customerId: true,
+      totalAmount: true,
+      paymentMethod: true,
+      status: true,
+      createdAt: true,
+      note: true,
+      branch: { select: { id: true, name: true } },
+      items: {
+        select: {
+          id: true,
+          productId: true,
+          quantity: true,
+          price: true,
+          product: {
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+              thumbnail: true,
+              images: {
+                where: { deletedAt: null },
+                select: { imageUrl: true },
+                orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { id: "asc" }],
+                take: 5,
+              },
+            },
+          },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return {
+    ...customer,
+    posOrders: posOrders
+      .filter((order) => Number(order.customerId) === Number(customerId) || posOrderNoteMatchesCustomer(order, customerTokens))
+      .map(({ note, ...order }) => ({
+        ...order,
+        code: `POS-${order.id}`,
+      })),
+  };
+}
+
+function normalizeCareSearchValue(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function normalizeCarePhoneValue(value) {
+  return String(value || "").replace(/\D/g, "");
+}
+
+function getCustomerCareSearchTokens(customer) {
+  const profile = customer?.profiles?.[0] || {};
+  return [
+    customer?.fullName,
+    customer?.email,
+    profile?.phone,
+    normalizeCarePhoneValue(profile?.phone),
+  ]
+    .map(normalizeCareSearchValue)
+    .filter((token) => token.length >= 2);
+}
+
+function posOrderNoteMatchesCustomer(order, customerTokens = []) {
+  const normalizedNote = normalizeCareSearchValue(order?.note || "");
+  const normalizedDigits = normalizeCarePhoneValue(normalizedNote);
+  return customerTokens.some((token) => {
+    if (/^\d+$/.test(token)) return token.length >= 8 && normalizedDigits.includes(token);
+    return normalizedNote.includes(token);
+  });
+}
+
+async function getPosOrderForCustomerTicket(posOrderId, customerId) {
+  const customer = await prisma.user.findFirst({
+    where: {
+      id: Number(customerId),
+      role: { name: ROLES.CUSTOMER },
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      profiles: {
+        select: { phone: true, address: true, isDefault: true },
+        orderBy: { isDefault: "desc" },
+        take: 1,
+      },
+    },
+  });
+  if (!customer) return null;
+
+  const order = await prisma.posOrder.findFirst({
+    where: {
+      id: Number(posOrderId),
+      OR: [
+        { customerId: Number(customerId) },
+        { customerId: null, note: { not: null } },
+      ],
+    },
+    select: {
+      id: true,
+      customerId: true,
+      branchId: true,
+      totalAmount: true,
+      paymentMethod: true,
+      status: true,
+      createdAt: true,
+      note: true,
+      branch: { select: { id: true, name: true } },
+      customer: { select: CUSTOMER_CONTACT_SELECT },
+      items: {
+        select: {
+          id: true,
+          productId: true,
+          quantity: true,
+          price: true,
+          product: {
+            select: {
+              id: true,
+              name: true,
+              sku: true,
+              thumbnail: true,
+              images: {
+                where: { deletedAt: null },
+                select: { imageUrl: true },
+                orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { id: "asc" }],
+                take: 5,
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!order) return null;
+  const matched = Number(order.customerId) === Number(customerId)
+    || posOrderNoteMatchesCustomer(order, getCustomerCareSearchTokens(customer));
+  if (!matched) return null;
+
+  return {
+    ...order,
+    customerId: order.customerId || Number(customerId),
+    customer: order.customer || customer,
+    code: `POS-${order.id}`,
+  };
 }
 
 async function listCustomerTickets({ branchIds, status, type, includeUnassigned = false }) {
@@ -3026,6 +3205,7 @@ export {
   getCustomerById,
   getCustomerCareHistory,
   getFaultyProductAnalytics,
+  getPosOrderForCustomerTicket,
   listFaultyProductDecisionHistory,
   getOverview,
   getPosOrderInvoice,

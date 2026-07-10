@@ -648,6 +648,7 @@ async function createPosSale(userId, payload) {
     branchId: payload.branchId,
     shiftId: payload.shiftId,
     staffId: userId,
+    customerId: payload.customerId,
     paymentMethod: payload.paymentMethod,
     note: payload.note,
     markAsPaid: payload.markAsPaid !== false,
@@ -942,7 +943,12 @@ async function getCustomerCareHistory(userId, customerId) {
     ...history,
     phone: history.profiles?.[0]?.phone || null,
     address: history.profiles?.[0]?.address || null,
-    orders: history.orders.map((order) => ({ ...order, totalAmount: toNumber(order.totalAmount) })),
+    posOrders: (history.posOrders || []).map((order) => ({
+      ...order,
+      totalAmount: toNumber(order.totalAmount),
+      items: (order.items || []).map((item) => ({ ...item, price: toNumber(item.price) })),
+    })),
+    orders: (history.orders || []).map((order) => ({ ...order, totalAmount: toNumber(order.totalAmount) })),
   };
 }
 
@@ -972,6 +978,26 @@ async function createCustomerTicket(userId, payload) {
     throw { status: 403, message: "Branch is outside your scope", code: "PERMISSION_DENIED" };
   }
 
+  let posTicketContext = null;
+  if (payload.posOrderId) {
+    const posOrder = await repo.getPosOrderForCustomerTicket(payload.posOrderId, payload.customerId);
+    if (!posOrder) {
+      throw { status: 404, message: "Khong tim thay don POS cua khach hang nay", code: "RESOURCE_NOT_FOUND" };
+    }
+    if (posOrder.status === "CANCELLED") {
+      throw { status: 400, message: "Khong the tao yeu cau tu don POS da huy", code: "VALIDATION_ERROR" };
+    }
+    if (branchIds !== null && !branchIds.includes(Number(posOrder.branchId))) {
+      throw { status: 403, message: "POS order branch is outside your scope", code: "PERMISSION_DENIED" };
+    }
+
+    const orderItem = posOrder.items.find((item) => Number(item.id) === Number(payload.orderItemId));
+    if (!orderItem || Number(orderItem.productId) !== Number(payload.productId)) {
+      throw { status: 400, message: "San pham khong thuoc don POS da chon", code: "VALIDATION_ERROR" };
+    }
+    posTicketContext = { posOrder, orderItem };
+  }
+
   const requestedType = payload.type === "RETURN" ? "ORDER_SUPPORT" : payload.type;
   const subject = payload.subject?.trim()
     || (payload.type === "RETURN"
@@ -981,16 +1007,30 @@ async function createCustomerTicket(userId, payload) {
         : "Yêu cầu hỗ trợ khách hàng");
   const message = payload.message?.trim()
     || [payload.reason?.trim(), payload.note?.trim()].filter(Boolean).join("\n\n");
+  const effectiveSubject = posTicketContext
+    ? (payload.type === "RETURN" ? "Doi tra san pham" : "Yeu cau bao hanh")
+    : subject;
+  const effectiveMessage = posTicketContext
+    ? [
+        `Don POS: #${posTicketContext.posOrder.id}`,
+        `San pham: ${posTicketContext.orderItem.product?.name || "-"}`,
+        `SKU: ${posTicketContext.orderItem.product?.sku || "-"}`,
+        `So luong da mua: ${posTicketContext.orderItem.quantity}`,
+        "",
+        "Ly do:",
+        payload.reason?.trim() || "-",
+      ].join("\n")
+    : message;
 
   const created = await repo.createCustomerTicket({
-    customerId: payload.customerId,
-    branchId: payload.branchId,
-    orderId: payload.orderId,
-    posOrderId: payload.posOrderId,
-    productId: payload.productId,
+    customerId: posTicketContext ? posTicketContext.posOrder.customerId : payload.customerId,
+    branchId: posTicketContext ? posTicketContext.posOrder.branchId : payload.branchId,
+    orderId: posTicketContext ? undefined : payload.orderId,
+    posOrderId: posTicketContext ? posTicketContext.posOrder.id : payload.posOrderId,
+    productId: posTicketContext ? posTicketContext.orderItem.productId : payload.productId,
     type: requestedType,
-    subject,
-    message,
+    subject: effectiveSubject,
+    message: effectiveMessage,
   });
 
   await recordAudit({
