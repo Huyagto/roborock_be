@@ -1141,6 +1141,16 @@ async function listPosOrders({ branchIds, status }) {
           },
         },
       },
+      payments: {
+        select: {
+          id: true,
+          method: true,
+          amount: true,
+          status: true,
+          transactionCode: true,
+          paidAt: true,
+        },
+      },
     },
     orderBy: { createdAt: "desc" },
     take: 80,

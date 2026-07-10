@@ -182,6 +182,7 @@ export const POS_ORDER_PICK_REQUEST_SELECT = {
   customer: { select: CUSTOMER_CONTACT_SELECT },
   staff: { select: USER_NAME_SELECT },
   items: { select: POS_ORDER_ITEM_SELECT },
+  payments: { select: POS_PAYMENT_SELECT },
 };
 
 export const PROCUREMENT_REQUEST_WORKBENCH_SELECT = {
