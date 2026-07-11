@@ -38,6 +38,10 @@ function normalizeObjectShape(value) {
     return value.map((item) => normalizeObjectShape(item));
   }
 
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [key, normalizeObjectShape(item)]),

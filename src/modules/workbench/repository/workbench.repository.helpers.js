@@ -54,10 +54,14 @@ function getPosOrderActivityAt(order) {
 export function normalizePosOrder(order) {
   if (!order) return order;
   const { note, meta } = decodePosOrderNote(order.note);
+  const createdAt = order.createdAt ?? null;
+  const activityAt = getPosOrderActivityAt(order);
+
   return {
     ...order,
     note,
-    updatedAt: getPosOrderActivityAt(order),
+    createdAt,
+    updatedAt: activityAt ?? createdAt,
     pricing: {
       subtotal: decimalToNumber(meta.subtotal ?? order.totalAmount),
       discountCode: meta.discountCode || null,
