@@ -8,6 +8,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:migration": "prisma migrate dev --create-only",
     "db:seed": "node prisma/seed.js",
+    "db:seed:knowledge": "node --import ./register-alias.mjs scripts/seed-knowledge-base.mjs",
     "media:upload-seed": "node --import ./register-alias.mjs scripts/upload-seed-media-to-cloudinary.mjs",
     "media:migrate-db": "node --import ./register-alias.mjs scripts/migrate-db-media-to-cloudinary.mjs",
     "media:normalize-seed": "node scripts/normalize-seed-media-urls.mjs",

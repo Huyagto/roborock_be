@@ -132,6 +132,7 @@ model User {
   ticketsAssignedService CustomerTicket[]      @relation("TicketAssignedService")
   ticketsAssignedTech   CustomerTicket[]       @relation("TicketAssignedTech")
   ticketsResolved       CustomerTicket[]       @relation("TicketResolvedBy")
+  chatSessions          ChatSession[]
   procurementRequested  ProcurementRequest[]   @relation("ProcurementRequestedBy")
   procurementSupervisorApproved ProcurementRequest[] @relation("ProcurementSupervisorApprovedBy")
   procurementOpsReviewed ProcurementRequest[]  @relation("ProcurementOpsReviewedBy")
@@ -978,9 +979,113 @@ model Article {
   @@map("articles")
 }
 
+model ChatSession {
+  id          Int               @id @default(autoincrement())
+  publicId    String            @unique @default(uuid()) @map("public_id") @db.VarChar(50)
+  customerId  Int?              @map("customer_id")
+  title       String?           @db.VarChar(200)
+  status      ChatSessionStatus @default(ACTIVE)
+  locale      String?           @db.VarChar(20)
+  metadata    Json?
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+  customer    User?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  messages    ChatMessage[]
+
+  @@index([customerId, createdAt], map: "idx_chat_sessions_customer_date")
+  @@index([status, updatedAt], map: "idx_chat_sessions_status_updated")
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id         Int             @id @default(autoincrement())
+  publicId   String          @unique @default(uuid()) @map("public_id") @db.VarChar(50)
+  sessionId  Int             @map("session_id")
+  role       ChatMessageRole
+  content    String
+  intent     String?         @db.VarChar(80)
+  actions    Json?
+  sources    Json?
+  toolCalls  Json?           @map("tool_calls")
+  metadata   Json?
+  createdAt  DateTime        @default(now()) @map("created_at")
+  session    ChatSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt], map: "idx_chat_messages_session_date")
+  @@map("chat_messages")
+}
+
+model KnowledgeArticle {
+  id            Int               @id @default(autoincrement())
+  slug          String            @unique @db.VarChar(260)
+  title         String            @db.VarChar(240)
+  summary       String?
+  content       String
+  category      KnowledgeCategory
+  status        ContentStatus     @default(DRAFT)
+  tags          Json?
+  metadata      Json?
+  sourceUrl     String?           @map("source_url") @db.VarChar(500)
+  reindexNeeded Boolean           @default(true) @map("reindex_needed")
+  indexedAt     DateTime?         @map("indexed_at")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+  chunks        KnowledgeChunk[]
+
+  @@index([category, status], map: "idx_knowledge_articles_category_status")
+  @@index([reindexNeeded, updatedAt], map: "idx_knowledge_articles_reindex")
+  @@map("knowledge_articles")
+}
+
+model KnowledgeChunk {
+  id          Int              @id @default(autoincrement())
+  articleId   Int              @map("article_id")
+  chunkIndex  Int              @map("chunk_index")
+  heading     String?          @db.VarChar(240)
+  content     String
+  contentHash String           @map("content_hash") @db.VarChar(120)
+  tokenCount  Int              @default(0) @map("token_count")
+  embedding   Json?
+  searchText  String?          @map("search_text")
+  metadata    Json?
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  article     KnowledgeArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, chunkIndex], map: "uq_knowledge_chunks_article_index")
+  @@index([articleId], map: "idx_knowledge_chunks_article")
+  @@map("knowledge_chunks")
+}
+
 // ─────────────────────────────────────────
 // ENUMS
 // ─────────────────────────────────────────
+
+enum ChatSessionStatus {
+  ACTIVE
+  ARCHIVED
+  CLOSED
+}
+
+enum ChatMessageRole {
+  SYSTEM
+  USER
+  ASSISTANT
+  TOOL
+}
+
+enum KnowledgeCategory {
+  PRODUCT_GUIDE
+  PRODUCT_COMPARISON
+  ORDER_GUIDE
+  PAYMENT
+  SHIPPING
+  WARRANTY
+  RETURN_POLICY
+  TROUBLESHOOTING
+  WEBSITE_HELP
+  FAQ
+}
 
 enum BranchStatus {
   ACTIVE

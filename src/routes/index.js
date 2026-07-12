@@ -2,8 +2,10 @@ import { Router } from "express";
 import {
   accessManagementRouter,
   authRouter,
+  chatRouter,
   clientRouter,
   contentManagementRouter,
+  knowledgeRouter,
   productsRouter,
   usersRouter,
   cartRouter,
@@ -26,6 +28,8 @@ router.use("/users", usersRouter);
 router.use("/products", productsRouter);
 router.use("/content-management", contentManagementRouter);
 router.use("/client", clientRouter);
+router.use("/chat", chatRouter);
+router.use("/knowledge", knowledgeRouter);
 router.use("/access-management", accessManagementRouter);
 
 router.use("/cart", cartRouter);
