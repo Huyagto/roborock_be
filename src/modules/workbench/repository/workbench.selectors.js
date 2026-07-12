@@ -42,9 +42,21 @@ export const IMPORT_RECEIPT_ITEM_SELECT = {
 
 const POS_ORDER_ITEM_SELECT = {
   id: true,
+  productId: true,
   quantity: true,
   price: true,
-  product: { select: PRODUCT_BASIC_SELECT },
+  product: {
+    select: {
+      ...PRODUCT_BASIC_SELECT,
+      thumbnail: true,
+      images: {
+        where: { deletedAt: null },
+        select: { imageUrl: true },
+        orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { id: "asc" }],
+        take: 5,
+      },
+    },
+  },
 };
 
 const POS_PAYMENT_SELECT = {
@@ -91,7 +103,7 @@ export const CUSTOMER_CONTACT_SELECT = {
   fullName: true,
   email: true,
   profiles: {
-    select: { id: true, phone: true, isDefault: true },
+    select: { id: true, phone: true, address: true, isDefault: true },
     orderBy: { isDefault: "desc" },
     take: 1,
   },
@@ -144,12 +156,14 @@ export const CUSTOMER_TICKET_WORKBENCH_SELECT = {
 
 export const POS_ORDER_WORKBENCH_SELECT = {
   id: true,
+  customerId: true,
   totalAmount: true,
   paymentMethod: true,
   status: true,
   note: true,
   createdAt: true,
   branch: { select: BRANCH_BASIC_SELECT },
+  customer: { select: CUSTOMER_CONTACT_SELECT },
   staff: { select: USER_NAME_SELECT },
   shift: { select: SHIFT_BASIC_SELECT },
   items: { select: POS_ORDER_ITEM_SELECT },
@@ -158,14 +172,17 @@ export const POS_ORDER_WORKBENCH_SELECT = {
 
 export const POS_ORDER_PICK_REQUEST_SELECT = {
   id: true,
+  customerId: true,
   totalAmount: true,
   paymentMethod: true,
   status: true,
   note: true,
   createdAt: true,
   branch: { select: BRANCH_BASIC_SELECT },
+  customer: { select: CUSTOMER_CONTACT_SELECT },
   staff: { select: USER_NAME_SELECT },
   items: { select: POS_ORDER_ITEM_SELECT },
+  payments: { select: POS_PAYMENT_SELECT },
 };
 
 export const PROCUREMENT_REQUEST_WORKBENCH_SELECT = {

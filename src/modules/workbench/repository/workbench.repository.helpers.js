@@ -38,12 +38,30 @@ export function decodePosOrderNote(rawNote) {
   return { note: note || null, meta };
 }
 
+function getPosOrderActivityAt(order) {
+  const dates = [
+    order.createdAt,
+    ...(order.payments || []).map((payment) => payment.paidAt),
+  ]
+    .filter(Boolean)
+    .map((value) => new Date(value))
+    .filter((date) => !Number.isNaN(date.getTime()));
+
+  if (!dates.length) return order.createdAt || null;
+  return dates.sort((a, b) => b.getTime() - a.getTime())[0];
+}
+
 export function normalizePosOrder(order) {
   if (!order) return order;
   const { note, meta } = decodePosOrderNote(order.note);
+  const createdAt = order.createdAt ?? null;
+  const activityAt = getPosOrderActivityAt(order);
+
   return {
     ...order,
     note,
+    createdAt,
+    updatedAt: activityAt ?? createdAt,
     pricing: {
       subtotal: decimalToNumber(meta.subtotal ?? order.totalAmount),
       discountCode: meta.discountCode || null,

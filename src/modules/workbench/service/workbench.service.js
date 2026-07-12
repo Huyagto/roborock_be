@@ -27,6 +27,14 @@ function getRoleName(scope) {
   return scope.user?.role?.name;
 }
 
+function getOnlineOrderBranchIds(scope) {
+  return getRoleName(scope) === ROLES.CUSTOMER_SERVICE_STAFF ? null : scope.branchIds;
+}
+
+function getCustomerTicketBranchIds(scope) {
+  return getRoleName(scope) === ROLES.CUSTOMER_SERVICE_STAFF ? null : scope.branchIds;
+}
+
 function assertRole(roleName, allowedRoles, message = "Role is not allowed for this workflow step") {
   if (!allowedRoles.includes(roleName)) {
     throw { status: 403, message, code: "PERMISSION_DENIED" };
@@ -648,6 +656,7 @@ async function createPosSale(userId, payload) {
     branchId: payload.branchId,
     shiftId: payload.shiftId,
     staffId: userId,
+    customerId: payload.customerId,
     paymentMethod: payload.paymentMethod,
     note: payload.note,
     markAsPaid: payload.markAsPaid !== false,
@@ -769,7 +778,8 @@ async function completeWarehousePickRequest(userId, type, id) {
 }
 
 async function listOnlineOrders(userId, query = {}) {
-  const { branchIds } = await getScope(userId);
+  const scope = await getScope(userId);
+  const branchIds = getOnlineOrderBranchIds(scope);
   const items = await repo.listOnlineOrders({ branchIds, status: query.status });
 
   return items.map((item) => ({
@@ -783,7 +793,7 @@ async function listOnlineOrders(userId, query = {}) {
 
 async function updateOnlineOrderDetails(userId, id, payload) {
   const scope = await getScope(userId);
-  const { branchIds } = scope;
+  const branchIds = getOnlineOrderBranchIds(scope);
   assertRole(getRoleName(scope), [ROLES.CUSTOMER_SERVICE_STAFF, ROLES.STORE_SUPERVISOR], "Only service staff or supervisor can update online order details");
   const orders = await repo.listOnlineOrders({ branchIds, status: undefined });
   const existed = orders.find((item) => Number(item.id) === Number(id));
@@ -825,7 +835,7 @@ async function updateOnlineOrderDetails(userId, id, payload) {
 
 async function updateOnlineOrderStatus(userId, id, payload) {
   const scope = await getScope(userId);
-  const { branchIds } = scope;
+  const branchIds = getOnlineOrderBranchIds(scope);
   const roleName = getRoleName(scope);
   const orders = await repo.listOnlineOrders({ branchIds, status: undefined });
   const existed = orders.find((item) => Number(item.id) === Number(id));
@@ -942,13 +952,18 @@ async function getCustomerCareHistory(userId, customerId) {
     ...history,
     phone: history.profiles?.[0]?.phone || null,
     address: history.profiles?.[0]?.address || null,
-    orders: history.orders.map((order) => ({ ...order, totalAmount: toNumber(order.totalAmount) })),
+    posOrders: (history.posOrders || []).map((order) => ({
+      ...order,
+      totalAmount: toNumber(order.totalAmount),
+      items: (order.items || []).map((item) => ({ ...item, price: toNumber(item.price) })),
+    })),
+    orders: (history.orders || []).map((order) => ({ ...order, totalAmount: toNumber(order.totalAmount) })),
   };
 }
 
 async function listCustomerTickets(userId, query = {}) {
   const scope = await getScope(userId);
-  const { branchIds } = scope;
+  const branchIds = getCustomerTicketBranchIds(scope);
   const roleName = getRoleName(scope);
   const items = await repo.listCustomerTickets({
     branchIds,
@@ -962,14 +977,55 @@ async function listCustomerTickets(userId, query = {}) {
 async function createCustomerTicket(userId, payload) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
+  const ticketBranchIds = payload.orderId && !payload.posOrderId ? getOnlineOrderBranchIds(scope) : branchIds;
   assertRole(
     getRoleName(scope),
     [ROLES.CUSTOMER_SERVICE_STAFF, ROLES.POS_STAFF, ROLES.TECHNICAL_STAFF, ROLES.STORE_SUPERVISOR],
     "Only branch staff can create customer tickets from workbench",
   );
 
-  if (payload.branchId && branchIds !== null && !branchIds.includes(Number(payload.branchId))) {
+  if (payload.branchId && ticketBranchIds !== null && !ticketBranchIds.includes(Number(payload.branchId))) {
     throw { status: 403, message: "Branch is outside your scope", code: "PERMISSION_DENIED" };
+  }
+
+  if (payload.orderId && !payload.posOrderId) {
+    const orders = await repo.listOnlineOrders({ branchIds: ticketBranchIds, status: undefined });
+    const onlineOrder = orders.find((order) => Number(order.id) === Number(payload.orderId));
+    if (!onlineOrder) {
+      throw { status: 404, message: "Khong tim thay don online", code: "RESOURCE_NOT_FOUND" };
+    }
+    if (onlineOrder.status !== "DELIVERED") {
+      throw { status: 400, message: "Chi tao doi tra hoac bao hanh cho don online da giao hoan tat", code: "VALIDATION_ERROR" };
+    }
+    if (payload.customerId && Number(onlineOrder.customerId) !== Number(payload.customerId)) {
+      throw { status: 400, message: "Don online khong thuoc khach hang da chon", code: "VALIDATION_ERROR" };
+    }
+    if (payload.orderItemId || payload.productId) {
+      const orderItem = onlineOrder.items.find((item) => Number(item.id) === Number(payload.orderItemId));
+      if (!orderItem || Number(orderItem.productId) !== Number(payload.productId)) {
+        throw { status: 400, message: "San pham khong thuoc don online da chon", code: "VALIDATION_ERROR" };
+      }
+    }
+  }
+
+  let posTicketContext = null;
+  if (payload.posOrderId) {
+    const posOrder = await repo.getPosOrderForCustomerTicket(payload.posOrderId, payload.customerId);
+    if (!posOrder) {
+      throw { status: 404, message: "Khong tim thay don POS cua khach hang nay", code: "RESOURCE_NOT_FOUND" };
+    }
+    if (posOrder.status === "CANCELLED") {
+      throw { status: 400, message: "Khong the tao yeu cau tu don POS da huy", code: "VALIDATION_ERROR" };
+    }
+    if (branchIds !== null && !branchIds.includes(Number(posOrder.branchId))) {
+      throw { status: 403, message: "POS order branch is outside your scope", code: "PERMISSION_DENIED" };
+    }
+
+    const orderItem = posOrder.items.find((item) => Number(item.id) === Number(payload.orderItemId));
+    if (!orderItem || Number(orderItem.productId) !== Number(payload.productId)) {
+      throw { status: 400, message: "San pham khong thuoc don POS da chon", code: "VALIDATION_ERROR" };
+    }
+    posTicketContext = { posOrder, orderItem };
   }
 
   const requestedType = payload.type === "RETURN" ? "ORDER_SUPPORT" : payload.type;
@@ -981,16 +1037,30 @@ async function createCustomerTicket(userId, payload) {
         : "Yêu cầu hỗ trợ khách hàng");
   const message = payload.message?.trim()
     || [payload.reason?.trim(), payload.note?.trim()].filter(Boolean).join("\n\n");
+  const effectiveSubject = posTicketContext
+    ? (payload.type === "RETURN" ? "Doi tra san pham" : "Yeu cau bao hanh")
+    : subject;
+  const effectiveMessage = posTicketContext
+    ? [
+        `Don POS: #${posTicketContext.posOrder.id}`,
+        `San pham: ${posTicketContext.orderItem.product?.name || "-"}`,
+        `SKU: ${posTicketContext.orderItem.product?.sku || "-"}`,
+        `So luong da mua: ${posTicketContext.orderItem.quantity}`,
+        "",
+        "Ly do:",
+        payload.reason?.trim() || "-",
+      ].join("\n")
+    : message;
 
   const created = await repo.createCustomerTicket({
-    customerId: payload.customerId,
-    branchId: payload.branchId,
-    orderId: payload.orderId,
-    posOrderId: payload.posOrderId,
-    productId: payload.productId,
+    customerId: posTicketContext ? posTicketContext.posOrder.customerId : payload.customerId,
+    branchId: posTicketContext ? posTicketContext.posOrder.branchId : payload.branchId,
+    orderId: posTicketContext ? undefined : payload.orderId,
+    posOrderId: posTicketContext ? posTicketContext.posOrder.id : payload.posOrderId,
+    productId: posTicketContext ? posTicketContext.orderItem.productId : payload.productId,
     type: requestedType,
-    subject,
-    message,
+    subject: effectiveSubject,
+    message: effectiveMessage,
   });
 
   await recordAudit({
@@ -1006,7 +1076,7 @@ async function createCustomerTicket(userId, payload) {
 
 async function updateCustomerTicketStatus(userId, id, payload) {
   const scope = await getScope(userId);
-  const { branchIds } = scope;
+  const branchIds = getCustomerTicketBranchIds(scope);
   const roleName = getRoleName(scope);
   const tickets = await repo.listCustomerTickets({
     branchIds,

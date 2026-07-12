@@ -109,7 +109,8 @@ model User {
   orderStatusChanges    OrderStatusHistory[]
   assignedOrders        Order[]                @relation("OrderAssignedStaff")
   orders                Order[]                @relation("OrderCustomer")
-  posOrders             PosOrder[]
+  posOrdersCreated      PosOrder[]             @relation("PosOrderStaff")
+  posOrders             PosOrder[]             @relation("PosOrderCustomer")
   profiles              Profile[]
   shiftStaffs           ShiftStaff[]
   closedShifts          Shift[]                @relation("ShiftClosedBy")
@@ -513,6 +514,7 @@ model PosOrder {
   branchId              Int                    @map("branch_id")
   staffId               Int                    @map("staff_id")
   shiftId               Int                    @map("shift_id")
+  customerId            Int?                   @map("customer_id")
   totalAmount           Decimal                @default(0) @map("total_amount") @db.Decimal(15, 2)
   paymentMethod         PosPaymentMethod       @map("payment_method")
   status                PosOrderStatus         @default(DRAFT)
@@ -524,10 +526,12 @@ model PosOrder {
   customerTickets       CustomerTicket[]
   branch                Branch                 @relation(fields: [branchId], references: [id])
   shift                 Shift                  @relation(fields: [shiftId], references: [id])
-  staff                 User                   @relation(fields: [staffId], references: [id])
+  staff                 User                   @relation("PosOrderStaff", fields: [staffId], references: [id])
+  customer              User?                  @relation("PosOrderCustomer", fields: [customerId], references: [id])
 
   @@index([shiftId], map: "idx_pos_orders_shift")
   @@index([branchId, createdAt], map: "idx_pos_orders_branch_date")
+  @@index([customerId], map: "idx_pos_orders_customer")
   @@map("pos_orders")
 }
 

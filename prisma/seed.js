@@ -1,4 +1,4 @@
-import "dotenv/config";
+﻿import "dotenv/config";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +46,186 @@ function resolveSeedMediaDeep(value) {
   }
 
   return resolveSeedMediaUrl(value);
+}
+
+function requireId(value, label) {
+  if (value === undefined || value === null) {
+    throw new Error(`Missing required seed id: ${label}`);
+  }
+
+  return value;
+}
+
+async function upsertBranchByEmail(data) {
+  const existing = await prisma.branch.findFirst({
+    where: { email: data.email },
+    select: { id: true },
+  });
+
+  if (existing) {
+    return prisma.branch.update({
+      where: { id: existing.id },
+      data,
+    });
+  }
+
+  return prisma.branch.create({ data });
+}
+
+async function upsertSupplierByIdentity(data) {
+  const existing = await prisma.supplier.findFirst({
+    where: {
+      OR: [
+        data.email ? { email: data.email } : undefined,
+        data.name ? { name: data.name } : undefined,
+      ].filter(Boolean),
+    },
+    select: { id: true },
+  });
+
+  if (existing) {
+    return prisma.supplier.update({
+      where: { id: existing.id },
+      data,
+    });
+  }
+
+  return prisma.supplier.create({ data });
+}
+
+async function upsertProductImageByUrl(productId, image) {
+  const existing = await prisma.productImage.findFirst({
+    where: {
+      productId,
+      imageUrl: image.imageUrl,
+    },
+    select: { id: true },
+  });
+
+  const data = {
+    productId,
+    imageUrl: image.imageUrl,
+    alt: image.alt,
+    role: image.role,
+    isPrimary: image.isPrimary,
+    sortOrder: image.sortOrder,
+    deletedAt: null,
+  };
+
+  if (existing) {
+    return prisma.productImage.update({
+      where: { id: existing.id },
+      data,
+    });
+  }
+
+  return prisma.productImage.create({ data });
+}
+
+async function upsertSectionMedia(sectionId, item, index = 0) {
+  const existing = await prisma.sectionMedia.findFirst({
+    where: {
+      sectionId,
+      role: item.role,
+      url: item.url,
+    },
+    select: { id: true },
+  });
+
+  const data = {
+    sectionId,
+    role: item.role,
+    mediaType: item.mediaType || "IMAGE",
+    url: item.url,
+    posterUrl: item.posterUrl || null,
+    alt: item.alt || null,
+    sortOrder: Number(item.sortOrder ?? index),
+  };
+
+  if (existing) {
+    return prisma.sectionMedia.update({
+      where: { id: existing.id },
+      data,
+    });
+  }
+
+  return prisma.sectionMedia.create({ data });
+}
+
+async function upsertSectionItem(sectionId, item, index = 0) {
+  const itemKey = item.itemKey || `seed-item-${index}`;
+  const existing = await prisma.sectionItem.findFirst({
+    where: {
+      sectionId,
+      itemKey,
+    },
+    select: { id: true },
+  });
+
+  const data = {
+    sectionId,
+    itemKey,
+    title: item.title || null,
+    subtitle: item.subtitle || null,
+    body: item.body || null,
+    excerpt: item.excerpt || null,
+    href: item.href || null,
+    badge: item.badge || null,
+    badgeColor: item.badgeColor || null,
+    imageUrl: item.imageUrl || null,
+    thumbUrl: item.thumbUrl || null,
+    alt: item.alt || null,
+    xPosition: item.xPosition || null,
+    yPosition: item.yPosition || null,
+    metadata: item.metadata || null,
+    sortOrder: Number(item.sortOrder ?? index),
+    isActive: item.isActive ?? true,
+  };
+
+  if (existing) {
+    return prisma.sectionItem.update({
+      where: { id: existing.id },
+      data,
+    });
+  }
+
+  return prisma.sectionItem.create({ data });
+}
+
+async function ensureInventoryMinimum({ warehouseId, productId, targetQuantity }) {
+  const current = await prisma.inventory.findUnique({
+    where: {
+      uq_inventories_wh_prod: {
+        warehouseId,
+        productId,
+      },
+    },
+    select: { availableQuantity: true },
+  });
+
+  if (!current) {
+    return prisma.inventory.create({
+      data: {
+        warehouseId,
+        productId,
+        availableQuantity: targetQuantity,
+      },
+    });
+  }
+
+  if (Number(current.availableQuantity || 0) < targetQuantity) {
+    return prisma.inventory.update({
+      where: {
+        uq_inventories_wh_prod: {
+          warehouseId,
+          productId,
+        },
+      },
+      data: { availableQuantity: targetQuantity },
+    });
+  }
+
+  return current;
 }
 
 const PERMISSION_MODULES = {
@@ -190,50 +370,16 @@ async function upsertStructuredPageSection(pageId, definition) {
     select: { id: true },
   });
 
-  await prisma.sectionMedia.deleteMany({
-    where: { sectionId: section.id },
-  });
-
-  await prisma.sectionItem.deleteMany({
-    where: { sectionId: section.id },
-  });
-
   if (Array.isArray(normalizedDefinition.media) && normalizedDefinition.media.length) {
-    await prisma.sectionMedia.createMany({
-      data: normalizedDefinition.media.map((item, index) => ({
-        sectionId: section.id,
-        role: item.role,
-        mediaType: item.mediaType || "IMAGE",
-        url: item.url,
-        posterUrl: item.posterUrl || null,
-        alt: item.alt || null,
-        sortOrder: Number(item.sortOrder ?? index),
-      })),
-    });
+    for (const [index, item] of normalizedDefinition.media.entries()) {
+      await upsertSectionMedia(section.id, item, index);
+    }
   }
 
   if (Array.isArray(normalizedDefinition.items) && normalizedDefinition.items.length) {
-    await prisma.sectionItem.createMany({
-      data: normalizedDefinition.items.map((item, index) => ({
-        sectionId: section.id,
-        itemKey: item.itemKey || null,
-        title: item.title || null,
-        subtitle: item.subtitle || null,
-        body: item.body || null,
-        excerpt: item.excerpt || null,
-        href: item.href || null,
-        badge: item.badge || null,
-        badgeColor: item.badgeColor || null,
-        imageUrl: item.imageUrl || null,
-        thumbUrl: item.thumbUrl || null,
-        alt: item.alt || null,
-        xPosition: item.xPosition || null,
-        yPosition: item.yPosition || null,
-        metadata: item.metadata || null,
-        sortOrder: Number(item.sortOrder ?? index),
-        isActive: item.isActive ?? true,
-      })),
-    });
+    for (const [index, item] of normalizedDefinition.items.entries()) {
+      await upsertSectionItem(section.id, item, index);
+    }
   }
 }
 
@@ -486,7 +632,7 @@ const INTRODUCE_SECTION_DEFINITIONS = [
     eyebrow: "Roborock Vietnam",
     title: "Giới Thiệu",
     description:
-      "Đón đầu xu hướng làm sạch thông minh và hiệu quả, với hơn 15 triệu sản phẩm được bán ra trên 170 quốc gia, Roborock hiện đã được Euromonitor chứng nhận là thương hiệu robot hút bụi “bán chạy nhất trên toàn cầu”.",
+      "Đón đầu xu hướng làm sạch thông minh và hiệu quả, với hơn 15 triệu sản phẩm được bán ra trên 170 quốc gia, Roborock hiện đã được Euromonitor chứng nhận là thương hiệu robot hút bụi bán chạy nhất trên toàn cầu.",
     media: [
       {
         role: "image",
@@ -504,11 +650,11 @@ const INTRODUCE_SECTION_DEFINITIONS = [
     items: [
       {
         itemKey: "paragraph-1",
-        body: "Thành lập vào tháng 7 năm 2014, Roborock tập trung vào nghiên cứu, phát triển, sản xuất các sản phẩm robot hút bụi và máy hút bụi lau nhà, nhằm nâng cao chất lượng cuộc sống.",
+        body: "Thành lập vào tháng 7 năm 2014, Roborock tập trung vào nghiên cứu, phát triển và sản xuất các sản phẩm robot hút bụi, máy hút bụi lau nhà nhằm nâng cao chất lượng cuộc sống.",
       },
       {
         itemKey: "paragraph-2",
-        body: "Đón đầu xu hướng làm sạch thông minh và hiệu quả, với hơn 15 triệu sản phẩm được bán ra trên 170 quốc gia, Roborock hiện đã được Euromonitor chứng nhận là thương hiệu robot hút bụi “bán chạy nhất trên toàn cầu”.",
+        body: "Đón đầu xu hướng làm sạch thông minh và hiệu quả, Roborock liên tục mở rộng sản phẩm và dịch vụ tại nhiều thị trường trên thế giới.",
       },
       {
         itemKey: "paragraph-3",
@@ -537,14 +683,14 @@ const INTRODUCE_SECTION_DEFINITIONS = [
       {
         itemKey: "vision",
         title: "Tầm nhìn",
-        subtitle: "“Cải thiện chất lượng cuộc sống bằng những sản phẩm khác biệt”",
+        subtitle: "Cải thiện chất lượng cuộc sống bằng những sản phẩm khác biệt",
         body: "Chúng tôi trao cho mọi người quyền có cuộc sống tốt hơn bằng cách tạo ra các sản phẩm thể hiện sự đổi mới và xuất sắc về mặt kỹ thuật.",
       },
       {
         itemKey: "mission",
         title: "Sứ mệnh",
-        subtitle: "“Trở thành công ty sáng tạo nhất thế giới”",
-        body: "Chúng tôi muốn được biết đến là công ty công nghệ giúp cải thiện cuộc sống hàng ngày của mọi người thông qua sự đổi mới, kỹ thuật cao và thiết kế vượt trội.",
+        subtitle: "Trở thành công ty sáng tạo nhất thế giới",
+        body: "Chúng tôi muốn được biết đến là công ty công nghệ giúp cải thiện cuộc sống hằng ngày thông qua sự đổi mới, kỹ thuật cao và thiết kế vượt trội.",
       },
     ],
   },
@@ -559,21 +705,21 @@ const INTRODUCE_SECTION_DEFINITIONS = [
       {
         itemKey: "innovation",
         title: "Đổi mới không ngừng",
-        body: "Tại Roborock, đổi mới là hành trình không bao giờ dừng lại. Chúng tôi không ngừng nỗ lực để biến ý tưởng sáng tạo thành các sản phẩm thực sự tuyệt vời cho khách hàng.",
+        body: "Tại Roborock, đổi mới là hành trình không bao giờ dừng lại. Chúng tôi không ngừng nỗ lực để biến ý tưởng sáng tạo thành các sản phẩm thực sự hữu ích cho khách hàng.",
         imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168460/roborock/db-media/anh-minh-hoa-4-8a8e1d462762.jpg",
         alt: "Đổi mới không ngừng tại Roborock",
       },
       {
         itemKey: "real-problem-solving",
         title: "Giải quyết vấn đề thực tế",
-        body: "Chúng tôi tạo ra sản phẩm để giải quyết những vấn đề thực tế. Chúng tôi không phát triển tính năng chỉ vì có thể làm được mà luôn suy nghĩ cẩn thận để tạo ra sự khác biệt thực sự cho cuộc sống của mọi người.",
+        body: "Chúng tôi tạo ra sản phẩm để giải quyết những vấn đề thực tế, luôn suy nghĩ cẩn thận để tạo ra sự khác biệt rõ ràng cho cuộc sống của mọi người.",
         imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168462/roborock/db-media/anh-minh-hoa-5-ff3ba7c4e212.jpg",
         alt: "Roborock giải quyết vấn đề thực tế",
       },
       {
         itemKey: "customer-first",
         title: "Khách hàng là trung tâm",
-        body: "Công nghệ có thể khó tiếp cận với nhiều người. Dù chúng tôi làm gì, từ phát triển sản phẩm đến nội dung trên mạng xã hội, chúng tôi luôn đặt khách hàng lên hàng đầu để mọi người dễ dàng kết nối và hiểu cách chúng tôi có thể trợ giúp.",
+        body: "Từ phát triển sản phẩm đến nội dung hỗ trợ, chúng tôi luôn đặt khách hàng lên hàng đầu để mọi người dễ dàng kết nối và hiểu cách Roborock có thể trợ giúp.",
         imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168464/roborock/db-media/anh-minh-hoa-6-fba504c50e03.jpg",
         alt: "Khách hàng là trung tâm trong mọi trải nghiệm Roborock",
       },
@@ -586,8 +732,8 @@ const INTRODUCE_SECTION_DEFINITIONS = [
     items: [
       {
         itemKey: "founder-quote",
-        title: "— Richard Chang, CEO & Founder Roborock",
-        body: "Tôi không có ý định tạo ra thương hiệu robot hút bụi riêng. Nhưng khi thấy không có robot hút bụi nào trên thị trường đáp ứng được mong muốn của người dùng, tôi cảm thấy cần phải thử tạo ra sản phẩm mới. May mắn thay, tôi đã tìm được những người có cùng tầm nhìn, và tầm nhìn đó làm nên thương hiệu Roborock.",
+        title: "Richard Chang, CEO & Founder Roborock",
+        body: "Khi nhận thấy thị trường cần một thế hệ robot hút bụi tốt hơn, chúng tôi đã bắt đầu hành trình tạo ra những sản phẩm làm sạch thông minh, đáng tin cậy và dễ sử dụng hơn cho mọi gia đình.",
       },
     ],
   },
@@ -602,35 +748,35 @@ const INTRODUCE_SECTION_DEFINITIONS = [
         itemKey: "2014",
         badge: "2014",
         title: "Tháng 7 năm 2014",
-        body: "Beijing Roborock Technology Co., Ltd. (Roborock) được thành lập vào năm 2014. Vào tháng 9 năm 2014, chúng tôi nhận được sự rót vốn từ Xiaomi và trở thành một thành phần của đại gia đình Xiaomi ecological chain.",
+        body: "Beijing Roborock Technology Co., Ltd. được thành lập và bắt đầu hành trình nghiên cứu công nghệ làm sạch thông minh.",
         imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
       },
       {
         itemKey: "2016",
         badge: "2016",
         title: "Tháng 9 năm 2016",
-        body: "Sản phẩm Mi Home robotic thế hệ đầu tiên được mở bán và trở thành sản phẩm máy hút bụi robot bán chạy nhất Trung Quốc.",
+        body: "Sản phẩm Mi Home robotic thế hệ đầu tiên được mở bán và nhanh chóng trở thành một trong những sản phẩm robot hút bụi nổi bật tại Trung Quốc.",
         imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
       },
       {
         itemKey: "2017",
         badge: "2017",
         title: "Ngày 19 tháng 9 năm 2017",
-        body: "Vào ngày 19 tháng 9 năm 2017, chúng tôi cho ra đời sản phẩm thứ 2, Máy hút bụi Robot Roborock và mang lại doanh thu 1,6 triệu sau 4 tiếng đồng hồ mở bán.",
+        body: "Roborock ra mắt sản phẩm thế hệ thứ hai, tiếp tục khẳng định năng lực công nghệ trong lĩnh vực robot hút bụi.",
         imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
       },
       {
         itemKey: "2018",
         badge: "2018",
         title: "Năm 2018",
-        body: "Roborock có mặt tại thị trường nhiều nước lớn châu Âu như Vương Quốc Anh, Đức,...",
+        body: "Roborock mở rộng ra nhiều thị trường lớn tại châu Âu như Vương Quốc Anh và Đức.",
         imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
       },
       {
         itemKey: "2019",
         badge: "2019",
         title: "Năm 2019",
-        body: "Roborock được bán tại Mỹ. Bên cạnh đó, công nghệ điều hướng laser khi quét và lau trên sản phẩm S6 của Roborock đoạt giải thiết kế kiệt xuất tại giải IF Design Award 2019 được tổ chức tại Đức.",
+        body: "Roborock có mặt tại Mỹ và tiếp tục được ghi nhận qua các giải thưởng thiết kế quốc tế.",
         imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
       },
       {
@@ -690,219 +836,7 @@ const INTRODUCE_SECTION_DEFINITIONS = [
   },
 ];
 
-const INTRODUCE_SECTION_DEFINITIONS_V2 = [
-  {
-    pageKey: "introduce",
-    sectionKey: "hero",
-    sortOrder: 10,
-    eyebrow: "Roborock Vietnam",
-    title: "Giới Thiệu",
-    description:
-      "Đón đầu xu hướng làm sạch thông minh và hiệu quả, với hơn 15 triệu sản phẩm được bán ra trên 170 quốc gia, Roborock hiện đã được Euromonitor chứng nhận là thương hiệu robot hút bụi “bán chạy nhất trên toàn cầu”.",
-    media: [
-      {
-        role: "image",
-        url: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168494/roborock/db-media/rbr-headbanner-anh-bia-gioi-thieu-3d512dff928e.jpg",
-        alt: "Banner giới thiệu Roborock Vietnam",
-      },
-    ],
-  },
-  {
-    pageKey: "introduce",
-    sectionKey: "story",
-    sortOrder: 20,
-    eyebrow: "Khám phá Roborock",
-    title: "Công nghệ làm sạch được tạo ra để nâng cao chất lượng sống.",
-    items: [
-      {
-        itemKey: "paragraph-1",
-        body: "Thành lập vào tháng 7 năm 2014, Roborock tập trung vào nghiên cứu, phát triển, sản xuất các sản phẩm robot hút bụi và máy hút bụi lau nhà, nhằm nâng cao chất lượng cuộc sống.",
-      },
-      {
-        itemKey: "paragraph-2",
-        body: "Đón đầu xu hướng làm sạch thông minh và hiệu quả, với hơn 15 triệu sản phẩm được bán ra trên 170 quốc gia, Roborock hiện đã được Euromonitor chứng nhận là thương hiệu robot hút bụi “bán chạy nhất trên toàn cầu”.",
-      },
-      {
-        itemKey: "paragraph-3",
-        body: "Tại Việt Nam, CÔNG TY TNHH THIẾT BỊ THÔNG MINH O-TECH VIỆT NAM là nhà phân phối độc quyền của thương hiệu Roborock.",
-      },
-    ],
-    media: [
-      {
-        role: "primary",
-        url: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168492/roborock/db-media/roborock-vietnam-2024-0851885c17ae.jpg",
-        alt: "Roborock Vietnam 2024",
-      },
-      {
-        role: "secondary",
-        url: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168496/roborock/db-media/anh-minh-hoa-8-55de1f85b9ca.jpg",
-        alt: "Không gian sống hiện đại với Roborock",
-      },
-    ],
-  },
-  {
-    pageKey: "introduce",
-    sectionKey: "vision-mission",
-    sortOrder: 30,
-    title: "Tầm nhìn & Sứ mệnh",
-    items: [
-      {
-        itemKey: "vision",
-        title: "Tầm nhìn",
-        subtitle: "“Cải thiện chất lượng cuộc sống bằng những sản phẩm khác biệt”",
-        body: "Chúng tôi trao cho mọi người quyền có cuộc sống tốt hơn bằng cách tạo ra các sản phẩm thể hiện sự đổi mới và xuất sắc về mặt kỹ thuật.",
-      },
-      {
-        itemKey: "mission",
-        title: "Sứ mệnh",
-        subtitle: "“Trở thành công ty sáng tạo nhất thế giới”",
-        body: "Chúng tôi muốn được biết đến là công ty công nghệ giúp cải thiện cuộc sống hằng ngày của mọi người thông qua sự đổi mới, kỹ thuật cao và thiết kế vượt trội.",
-      },
-    ],
-  },
-  {
-    pageKey: "introduce",
-    sectionKey: "core-values",
-    sortOrder: 40,
-    eyebrow: "Roborock",
-    title: "Giá trị cốt lõi",
-    description:
-      "Những nguyên tắc tạo nên văn hóa đổi mới và trải nghiệm nhất quán của Roborock trên toàn cầu.",
-    items: [
-      {
-        itemKey: "innovation",
-        title: "Đổi mới không ngừng",
-        body: "Tại Roborock, đổi mới là hành trình không bao giờ dừng lại. Chúng tôi không ngừng nỗ lực để biến ý tưởng sáng tạo thành các sản phẩm thực sự tuyệt vời cho khách hàng.",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168460/roborock/db-media/anh-minh-hoa-4-8a8e1d462762.jpg",
-        alt: "Đổi mới không ngừng tại Roborock",
-      },
-      {
-        itemKey: "real-problem-solving",
-        title: "Giải quyết vấn đề thực tế",
-        body: "Chúng tôi tạo ra sản phẩm để giải quyết những vấn đề thực tế. Chúng tôi không phát triển tính năng chỉ vì có thể làm được mà luôn suy nghĩ cẩn thận để tạo ra sự khác biệt thực sự cho cuộc sống của mọi người.",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168462/roborock/db-media/anh-minh-hoa-5-ff3ba7c4e212.jpg",
-        alt: "Roborock giải quyết vấn đề thực tế",
-      },
-      {
-        itemKey: "customer-first",
-        title: "Khách hàng là trung tâm",
-        body: "Công nghệ có thể khó tiếp cận với nhiều người. Dù chúng tôi làm gì, từ phát triển sản phẩm đến nội dung trên mạng xã hội, chúng tôi luôn đặt khách hàng lên hàng đầu để mọi người dễ dàng kết nối và hiểu cách chúng tôi có thể trợ giúp.",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168464/roborock/db-media/anh-minh-hoa-6-fba504c50e03.jpg",
-        alt: "Khách hàng là trung tâm trong mọi trải nghiệm Roborock",
-      },
-    ],
-  },
-  {
-    pageKey: "introduce",
-    sectionKey: "quote",
-    sortOrder: 50,
-    items: [
-      {
-        itemKey: "founder-quote",
-        title: "— Richard Chang, CEO & Founder Roborock",
-        body: "Tôi không có ý định tạo ra thương hiệu robot hút bụi riêng. Nhưng khi thấy không có robot hút bụi nào trên thị trường đáp ứng được mong muốn của người dùng, tôi cảm thấy cần phải thử tạo ra sản phẩm mới. May mắn thay, tôi đã tìm được những người có cùng tầm nhìn, và tầm nhìn đó làm nên thương hiệu Roborock.",
-      },
-    ],
-  },
-  {
-    pageKey: "introduce",
-    sectionKey: "timeline",
-    sortOrder: 60,
-    eyebrow: "Roborock 10 năm phát triển",
-    title: "Hành trình xây dựng một thương hiệu làm sạch toàn cầu.",
-    items: [
-      {
-        itemKey: "2014",
-        badge: "2014",
-        title: "Tháng 7 năm 2014",
-        body: "Beijing Roborock Technology Co., Ltd. (Roborock) được thành lập vào năm 2014. Vào tháng 9 năm 2014, chúng tôi nhận được sự rót vốn từ Xiaomi và trở thành một thành phần của đại gia đình Xiaomi ecological chain.",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
-      },
-      {
-        itemKey: "2016",
-        badge: "2016",
-        title: "Tháng 9 năm 2016",
-        body: "Sản phẩm Mi Home robotic thế hệ đầu tiên được mở bán và trở thành sản phẩm máy hút bụi robot bán chạy nhất Trung Quốc.",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
-      },
-      {
-        itemKey: "2017",
-        badge: "2017",
-        title: "Ngày 19 tháng 9 năm 2017",
-        body: "Vào ngày 19 tháng 9 năm 2017, chúng tôi cho ra đời sản phẩm thứ 2, Máy hút bụi Robot Roborock và mang lại doanh thu 1,6 triệu sau 4 tiếng đồng hồ mở bán.",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168466/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-2-d8d977591cbb.jpg",
-      },
-      {
-        itemKey: "2018",
-        badge: "2018",
-        title: "Năm 2018",
-        body: "Roborock có mặt tại thị trường nhiều nước lớn châu Âu như Vương Quốc Anh, Đức,...",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
-      },
-      {
-        itemKey: "2019",
-        badge: "2019",
-        title: "Năm 2019",
-        body: "Roborock được bán tại Mỹ. Bên cạnh đó, công nghệ điều hướng laser khi quét và lau trên sản phẩm S6 của Roborock đoạt giải thiết kế kiệt xuất tại giải IF Design Award 2019 được tổ chức tại Đức.",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
-      },
-      {
-        itemKey: "2020",
-        badge: "2020",
-        title: "Ngày 21 tháng 2 năm 2020",
-        body: "Roborock phát hành cổ phiếu, mã số trái phiếu 688169.",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168469/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-4-5cf0e202511f.jpg",
-      },
-      {
-        itemKey: "2024",
-        badge: "2024",
-        title: "Tháng 7 năm 2024",
-        body: "Roborock kỷ niệm 10 năm thành lập.",
-        imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168472/roborock/db-media/roborock-hanh-trinh-10-nam-milestones-3-9fcf9ff23b64.jpg",
-      },
-    ],
-  },
-  {
-    pageKey: "introduce",
-    sectionKey: "awards",
-    sortOrder: 70,
-    eyebrow: "Dấu ấn toàn cầu",
-    title: "Giải thưởng và chứng nhận",
-    description:
-      "Từ thiết kế công nghiệp đến trải nghiệm sử dụng, Roborock liên tục được ghi nhận bởi các tổ chức quốc tế uy tín.",
-  },
-  {
-    pageKey: "introduce",
-    sectionKey: "award-logos",
-    sortOrder: 80,
-    items: [
-      { itemKey: "award-1", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168473/roborock/db-media/giai-thuong-roborock-2-dc0fa8fe9fa6.png", alt: "Giải thưởng Roborock 1" },
-      { itemKey: "award-2", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168476/roborock/db-media/giai-thuong-roborock-3-37e9775fbd0f.png", alt: "Giải thưởng Roborock 2" },
-      { itemKey: "award-3", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168478/roborock/db-media/giai-thuong-roborock-4-87e3bbbc30f6.png", alt: "Giải thưởng Roborock 3" },
-      { itemKey: "award-4", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168480/roborock/db-media/giai-thuong-roborock-5-c25ee0681562.png", alt: "Giải thưởng Roborock 4" },
-      { itemKey: "award-5", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168481/roborock/db-media/giai-thuong-roborock-6-8e5dd4523700.png", alt: "Giải thưởng Roborock 5" },
-      { itemKey: "award-6", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168483/roborock/db-media/giai-thuong-roborock-7-abf932aba5ed.png", alt: "Giải thưởng Roborock 6" },
-      { itemKey: "award-7", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168485/roborock/db-media/giai-thuong-roborock-8-cbdc185b9e0a.png", alt: "Giải thưởng Roborock 7" },
-      { itemKey: "award-8", imageUrl: "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168486/roborock/db-media/giai-thuong-roborock-9-d5fbf715a440.png", alt: "Giải thưởng Roborock 8" },
-    ],
-  },
-  {
-    pageKey: "introduce",
-    sectionKey: "contact",
-    sortOrder: 90,
-    eyebrow: "Roborock Vietnam",
-    title: "Kết Nối Cùng Chúng Tôi",
-    description:
-      "CÔNG TY TNHH THIẾT BỊ THÔNG MINH O-TECH VIỆT NAM - Nhà Phân Phối Độc Quyền Tại Việt Nam\nChúng tôi luôn sẵn sàng hỗ trợ bạn tìm hiểu sản phẩm, chính sách bảo hành và các giải pháp làm sạch phù hợp cho gia đình.",
-    items: [
-      { itemKey: "address", title: "Địa chỉ", body: "Tầng 7, Tòa nhà UOA, Số 6 Đ. Tân Trào, Phường Tân Mỹ, TP. Hồ Chí Minh" },
-      { itemKey: "hotline", title: "Hotline", body: "1900 633353", href: "tel:1900633353" },
-      { itemKey: "email", title: "Email", body: "service@o-tech.com.vn", href: "mailto:service@o-tech.com.vn" },
-      { itemKey: "zalo", title: "Zalo OA", body: "OTech VietNam", href: "https://zalo.me/410110319319566929" },
-      { itemKey: "facebook", title: "Facebook", body: "O-Tech Vietnam", href: "https://www.facebook.com/otechvietnam" },
-    ],
-  },
-];
+const INTRODUCE_SECTION_DEFINITIONS_V2 = INTRODUCE_SECTION_DEFINITIONS;
 
 const ROLE_PERMISSION_KEYS = {
   SYSTEM_ADMIN: PERMISSIONS.map(([key]) => key),
@@ -1102,10 +1036,15 @@ async function main() {
   console.log("🌱 Seeding...");
 
   // ── Roles ──────────────────────────────────────────────
-  await prisma.role.createMany({
-    skipDuplicates: true,
-    data: STANDARD_ROLE_NAMES.map((name) => ({ name })),
-  });
+  for (const name of STANDARD_ROLE_NAMES) {
+    const existingRole = await prisma.role.findUnique({
+      where: { name },
+      select: { id: true },
+    });
+    if (!existingRole) {
+      await prisma.role.create({ data: { name } });
+    }
+  }
 
   const roles = await prisma.role.findMany();
   const roleMap = {};
@@ -1127,62 +1066,28 @@ async function main() {
     });
   }
 
-  const standardRoleIds = roles
-    .filter((role) => STANDARD_ROLE_NAMES.includes(role.name))
-    .map((role) => role.id);
-
-  if (standardRoleIds.length) {
-    await prisma.rolePermission.deleteMany({
-      where: {
-        roleId: { notIn: standardRoleIds },
-      },
-    });
-  }
-
-  await prisma.role.deleteMany({
-    where: {
-      name: { notIn: STANDARD_ROLE_NAMES },
-    },
-  });
-
   const normalizedRoles = await prisma.role.findMany();
   Object.keys(roleMap).forEach((key) => delete roleMap[key]);
   normalizedRoles.forEach((role) => (roleMap[role.name] = role.id));
 
   // ── Permissions ───────────────────────────────────────
-  await prisma.permission.createMany({
-    skipDuplicates: true,
-    data: PERMISSIONS.map(permissionCatalogItem),
-  });
-
   for (const permission of PERMISSIONS.map(permissionCatalogItem)) {
-    await prisma.permission.update({
+    await prisma.permission.upsert({
       where: { key: permission.key },
-      data: {
+      update: {
         name: permission.name,
         moduleKey: permission.moduleKey,
         moduleName: permission.moduleName,
         actionKey: permission.actionKey,
         sortOrder: permission.sortOrder,
       },
+      create: permission,
     });
   }
 
   const permissions = await prisma.permission.findMany();
   const permissionMap = {};
   permissions.forEach((permission) => (permissionMap[permission.key] = permission.id));
-
-  await prisma.permission.deleteMany({
-    where: {
-      key: { in: ["bdo.read", "system_backup.read", "system_backup.create", "system_backup.restore"] },
-    },
-  });
-
-  await prisma.rolePermission.deleteMany({
-    where: {
-      roleId: { in: Object.values(roleMap) },
-    },
-  });
 
   const rolePermissionRows = [];
   Object.entries(ROLE_PERMISSION_KEYS).forEach(([roleName, permissionKeys]) => {
@@ -1196,6 +1101,22 @@ async function main() {
       }
     });
   });
+
+  for (const [roleName, permissionKeys] of Object.entries(ROLE_PERMISSION_KEYS)) {
+    const roleId = roleMap[roleName];
+    if (!roleId) continue;
+
+    const desiredPermissionIds = permissionKeys
+      .map((permissionKey) => permissionMap[permissionKey])
+      .filter(Boolean);
+
+    await prisma.rolePermission.deleteMany({
+      where: {
+        roleId,
+        ...(desiredPermissionIds.length ? { permissionId: { notIn: desiredPermissionIds } } : {}),
+      },
+    });
+  }
 
   if (rolePermissionRows.length) {
     await prisma.rolePermission.createMany({
@@ -1245,63 +1166,33 @@ async function main() {
   const allUsers = await prisma.user.findMany({ include: { role: true } });
   allUsers.forEach((u) => (userMap[u.email] = u.id));
 
-  // ── Branches ───────────────────────────────────────────
-  await prisma.branch.createMany({
-    skipDuplicates: true,
-    data: [
-      {
-        name: "Chi Nhánh Bến Nghé",
-        address: "123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh",
-        city: "Thành phố Hồ Chí Minh",
-        district: "Phường Bến Nghé",
-        latitude: 10.773615,
-        longitude: 106.703051,
-        phone: "0901234567",
-        email: "q1@roborock.com",
-        managerId: userMap["supervisor.q1@roborock.com"],
-        status: "ACTIVE",
-      },
-      {
-        name: "Chi Nhánh Tân Hưng",
-        address: "456 Nguyễn Thị Thập, Phường Tân Hưng, Thành phố Hồ Chí Minh",
-        city: "Thành phố Hồ Chí Minh",
-        district: "Phường Tân Hưng",
-        latitude: 10.738021,
-        longitude: 106.713173,
-        phone: "0907654321",
-        email: "q7@roborock.com",
-        managerId: userMap["supervisor.q7@roborock.com"],
-        status: "ACTIVE",
-      },
-    ],
-  });
-
-  // createMany(skipDuplicates) does not refresh existing demo rows.
+  // Branches
   await Promise.all([
-    prisma.branch.updateMany({
-      where: { email: "q1@roborock.com" },
-      data: {
-        name: "Chi Nhánh Bến Nghé",
-        address: "123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh",
-        city: "Thành phố Hồ Chí Minh",
-        district: "Phường Bến Nghé",
-        latitude: 10.773615,
-        longitude: 106.703051,
-      },
+    upsertBranchByEmail({
+      name: "Chi Nhánh Bến Nghé",
+      address: "123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh",
+      city: "Thành phố Hồ Chí Minh",
+      district: "Phường Bến Nghé",
+      latitude: 10.773615,
+      longitude: 106.703051,
+      phone: "0901234567",
+      email: "q1@roborock.com",
+      managerId: requireId(userMap["supervisor.q1@roborock.com"], "branch q1 manager"),
+      status: "ACTIVE",
     }),
-    prisma.branch.updateMany({
-      where: { email: "q7@roborock.com" },
-      data: {
-        name: "Chi Nhánh Tân Hưng",
-        address: "456 Nguyễn Thị Thập, Phường Tân Hưng, Thành phố Hồ Chí Minh",
-        city: "Thành phố Hồ Chí Minh",
-        district: "Phường Tân Hưng",
-        latitude: 10.738021,
-        longitude: 106.713173,
-      },
+    upsertBranchByEmail({
+      name: "Chi Nhánh Tân Hưng",
+      address: "456 Nguyễn Thị Thập, Phường Tân Hưng, Thành phố Hồ Chí Minh",
+      city: "Thành phố Hồ Chí Minh",
+      district: "Phường Tân Hưng",
+      latitude: 10.738021,
+      longitude: 106.713173,
+      phone: "0907654321",
+      email: "q7@roborock.com",
+      managerId: requireId(userMap["supervisor.q7@roborock.com"], "branch q7 manager"),
+      status: "ACTIVE",
     }),
   ]);
-
   const branches = await prisma.branch.findMany();
   const branchMap = {};
   branches.forEach((b) => (branchMap[b.name] = b.id));
@@ -1313,50 +1204,69 @@ async function main() {
   )?.id;
 
   // ── BranchStaffs ───────────────────────────────────────
+  const branchStaffRows = [
+    { branchId: requireId(branchIdQ1, "branch q1"), staffId: requireId(userMap["supervisor.q1@roborock.com"], "supervisor q1") },
+    { branchId: requireId(branchIdQ1, "branch q1"), staffId: requireId(userMap["pos.q1@roborock.com"], "pos q1") },
+    { branchId: requireId(branchIdQ1, "branch q1"), staffId: requireId(userMap["service@roborock.com"], "service") },
+    { branchId: requireId(branchIdQ1, "branch q1"), staffId: requireId(userMap["tech@roborock.com"], "tech") },
+    { branchId: requireId(branchIdQ1, "branch q1"), staffId: requireId(userMap["warehouse@roborock.com"], "warehouse") },
+    { branchId: requireId(branchIdQ7, "branch q7"), staffId: requireId(userMap["supervisor.q7@roborock.com"], "supervisor q7") },
+    { branchId: requireId(branchIdQ7, "branch q7"), staffId: requireId(userMap["pos.q7@roborock.com"], "pos q7") },
+  ];
+
   await prisma.branchStaff.createMany({
     skipDuplicates: true,
-    data: [
-      { branchId: branchIdQ1, staffId: userMap["supervisor.q1@roborock.com"] },
-      { branchId: branchIdQ1, staffId: userMap["pos.q1@roborock.com"] },
-      { branchId: branchIdQ1, staffId: userMap["service@roborock.com"] },
-      { branchId: branchIdQ1, staffId: userMap["tech@roborock.com"] },
-      { branchId: branchIdQ1, staffId: userMap["warehouse@roborock.com"] },
-      { branchId: branchIdQ7, staffId: userMap["supervisor.q7@roborock.com"] },
-      { branchId: branchIdQ7, staffId: userMap["pos.q7@roborock.com"] },
-    ],
+    data: branchStaffRows,
   });
 
   // ── Warehouses ─────────────────────────────────────────
-  await prisma.warehouse.createMany({
-    skipDuplicates: true,
-    data: [
-      {
-        name: "Kho Chi Nhánh Bến Nghé",
-        type: "BRANCH",
-        branchId: branchMap["Chi Nhánh Bến Nghé"],
+  const warehouseSeeds = [
+    {
+      name: "Kho Chi Nhánh Bến Nghé",
+      type: "BRANCH",
+      branchId: requireId(branchIdQ1, "warehouse q1 branch"),
+    },
+    {
+      name: "Kho Chi Nhánh Tân Hưng",
+      type: "BRANCH",
+      branchId: requireId(branchIdQ7, "warehouse q7 branch"),
+    },
+  ];
+
+  for (const warehouse of warehouseSeeds) {
+    await prisma.warehouse.upsert({
+      where: {
+        uq_warehouse_branch_name: {
+          branchId: warehouse.branchId,
+          name: warehouse.name,
+        },
       },
-      {
-        name: "Kho Chi Nhánh Tân Hưng",
-        type: "BRANCH",
-        branchId: branchMap["Chi Nhánh Tân Hưng"],
+      update: {
+        type: warehouse.type,
       },
-    ],
-  });
+      create: warehouse,
+    });
+  }
 
   const warehouses = await prisma.warehouse.findMany();
   const warehouseMap = {};
   warehouses.forEach((w) => (warehouseMap[w.name] = w.id));
 
   // ── Categories ─────────────────────────────────────────
-  await prisma.category.createMany({
-    skipDuplicates: true,
-    data: [
-      { name: "Robot Hút Bụi", slug: "robot-hut-bui" },
-      { name: "Máy Hút Bụi", slug: "may-hut-bui" },
-      { name: "Phụ Kiện", slug: "phu-kien" },
-      { name: "Dung Dịch", slug: "dung-dich" },
-    ],
-  });
+  const categorySeeds = [
+    { name: "Robot Hút Bụi", slug: "robot-hut-bui", sortOrder: 10, status: "PUBLISHED" },
+    { name: "Máy Hút Bụi", slug: "may-hut-bui", sortOrder: 20, status: "PUBLISHED" },
+    { name: "Phụ Kiện", slug: "phu-kien", sortOrder: 30, status: "PUBLISHED" },
+    { name: "Dung Dịch", slug: "dung-dich", sortOrder: 40, status: "PUBLISHED" },
+  ];
+
+  for (const category of categorySeeds) {
+    await prisma.category.upsert({
+      where: { slug: category.slug },
+      update: category,
+      create: category,
+    });
+  }
 
   const categories = await prisma.category.findMany();
   const categoryMap = {};
@@ -1392,6 +1302,9 @@ async function main() {
     }
   }
 
+  const productImageRows = [];
+  const productVariantRows = [];
+
   for (const product of PRODUCTS_JSON) {
     if (!product.slug) {
       continue;
@@ -1423,56 +1336,115 @@ async function main() {
 
     const existingProduct = await prisma.product.findUnique({
       where: { slug: product.slug },
-      select: { id: true },
+      select: { id: true, sku: true },
     });
+    const savedSku = existingProduct?.sku || sku;
+    const safeProductData = { ...productData, sku: savedSku };
 
     const savedProduct = existingProduct
       ? await prisma.product.update({
           where: { id: existingProduct.id },
-          data: productData,
+          data: safeProductData,
           select: { id: true },
         })
       : await prisma.product.create({
-          data: productData,
+          data: safeProductData,
           select: { id: true },
         });
 
-    await prisma.productImage.deleteMany({
-      where: { productId: savedProduct.id },
-    });
+    productImageRows.push(
+      ...images.map((image) => ({
+        productId: savedProduct.id,
+        imageUrl: image.imageUrl,
+        alt: image.alt,
+        role: image.role,
+        isPrimary: image.isPrimary,
+        sortOrder: image.sortOrder,
+        deletedAt: null,
+      })),
+    );
 
-    await prisma.productVariant.deleteMany({
-      where: { productId: savedProduct.id },
-    });
+    productVariantRows.push(
+      ...variants.map((variant) => ({
+        productId: savedProduct.id,
+        name: variant.name,
+        sku: variant.sku,
+        colorName: variant.colorName,
+        colorHex: variant.colorHex,
+        thumbnail: variant.thumbnail,
+        priceOnline: variant.priceOnline,
+        pricePos: variant.pricePos,
+        sortOrder: variant.sortOrder,
+        status: variant.status,
+      })),
+    );
+  }
 
-    if (images.length) {
-      await prisma.productImage.createMany({
-        data: images.map((image) => ({
-          productId: savedProduct.id,
-          imageUrl: image.imageUrl,
-          alt: image.alt,
-          role: image.role,
-          isPrimary: image.isPrimary,
-          sortOrder: image.sortOrder,
-        })),
-      });
+  if (productImageRows.length) {
+    const existingImages = await prisma.productImage.findMany({
+      where: {
+        productId: { in: [...new Set(productImageRows.map((image) => image.productId))] },
+      },
+      select: {
+        id: true,
+        productId: true,
+        imageUrl: true,
+        alt: true,
+        role: true,
+        isPrimary: true,
+        sortOrder: true,
+        deletedAt: true,
+      },
+    });
+    const imageKey = (image) => `${image.productId}::${image.imageUrl}`;
+    const existingImageMap = new Map(existingImages.map((image) => [imageKey(image), image]));
+    const imagesToCreate = [];
+
+    for (const image of productImageRows) {
+      const existingImage = existingImageMap.get(imageKey(image));
+      if (!existingImage) {
+        imagesToCreate.push(image);
+        continue;
+      }
+
+      if (
+        existingImage.alt !== image.alt ||
+        existingImage.role !== image.role ||
+        existingImage.isPrimary !== image.isPrimary ||
+        existingImage.sortOrder !== image.sortOrder ||
+        existingImage.deletedAt !== null
+      ) {
+        await prisma.productImage.update({
+          where: { id: existingImage.id },
+          data: image,
+        });
+      }
     }
 
-    if (variants.length) {
-      await prisma.productVariant.createMany({
-        data: variants.map((variant) => ({
-          productId: savedProduct.id,
-          name: variant.name,
-          sku: variant.sku,
-          colorName: variant.colorName,
-          colorHex: variant.colorHex,
-          thumbnail: variant.thumbnail,
-          priceOnline: variant.priceOnline,
-          pricePos: variant.pricePos,
-          sortOrder: variant.sortOrder,
-          status: variant.status,
-        })),
-      });
+    if (imagesToCreate.length) {
+      await prisma.productImage.createMany({ data: imagesToCreate });
+    }
+  }
+
+  if (productVariantRows.length) {
+    const existingVariants = await prisma.productVariant.findMany({
+      where: {
+        sku: { in: productVariantRows.map((variant) => variant.sku).filter(Boolean) },
+      },
+      select: { id: true, sku: true },
+    });
+    const existingVariantMap = new Map(existingVariants.map((variant) => [variant.sku, variant.id]));
+
+    for (const variant of productVariantRows) {
+      const existingVariantId = existingVariantMap.get(variant.sku);
+      if (existingVariantId) {
+        await prisma.productVariant.update({
+          where: { id: existingVariantId },
+          data: variant,
+        });
+      } else {
+        await prisma.productVariant.create({ data: variant });
+      }
     }
   }
 
@@ -1527,43 +1499,21 @@ async function main() {
     select: { id: true },
   });
 
-  await prisma.sectionMedia.deleteMany({
-    where: { sectionId: shopTheLookSection.id },
-  });
-
-  await prisma.sectionItem.deleteMany({
-    where: { sectionId: shopTheLookSection.id },
-  });
-
-  await prisma.sectionMedia.create({
-    data: {
-      sectionId: shopTheLookSection.id,
+  await upsertSectionMedia(
+    shopTheLookSection.id,
+    {
       role: "image",
       mediaType: "IMAGE",
       url: homeShopTheLookSection.imageUrl,
       alt: homeShopTheLookSection.imageAlt,
       sortOrder: 0,
     },
-  });
+    0,
+  );
 
-  await prisma.sectionItem.createMany({
-    data: homeShopTheLookSection.items.map((item, index) => ({
-      sectionId: shopTheLookSection.id,
-      itemKey: item.itemKey,
-      title: item.title,
-      subtitle: item.subtitle,
-      href: item.href,
-      badge: item.badge,
-      imageUrl: item.imageUrl,
-      thumbUrl: item.thumbUrl,
-      alt: item.alt,
-      xPosition: item.xPosition,
-      yPosition: item.yPosition,
-      metadata: item.metadata,
-      sortOrder: index,
-      isActive: true,
-    })),
-  });
+  for (const [index, item] of homeShopTheLookSection.items.entries()) {
+    await upsertSectionItem(shopTheLookSection.id, item, index);
+  }
 
   const roborockAppSection = await prisma.pageSection.upsert({
     where: {
@@ -1594,37 +1544,21 @@ async function main() {
     select: { id: true },
   });
 
-  await prisma.sectionMedia.deleteMany({
-    where: { sectionId: roborockAppSection.id },
-  });
-
-  await prisma.sectionItem.deleteMany({
-    where: { sectionId: roborockAppSection.id },
-  });
-
-  await prisma.sectionMedia.create({
-    data: {
-      sectionId: roborockAppSection.id,
+  await upsertSectionMedia(
+    roborockAppSection.id,
+    {
       role: "image",
       mediaType: "IMAGE",
       url: homeRoborockAppSection.imageUrl,
       alt: homeRoborockAppSection.imageAlt,
       sortOrder: 0,
     },
-  });
+    0,
+  );
 
-  await prisma.sectionItem.createMany({
-    data: homeRoborockAppSection.items.map((item, index) => ({
-      sectionId: roborockAppSection.id,
-      itemKey: item.itemKey,
-      title: item.title,
-      subtitle: item.subtitle,
-      imageUrl: item.imageUrl,
-      alt: item.alt,
-      sortOrder: index,
-      isActive: true,
-    })),
-  });
+  for (const [index, item] of homeRoborockAppSection.items.entries()) {
+    await upsertSectionItem(roborockAppSection.id, item, index);
+  }
 
   const introducePage = await prisma.page.upsert({
     where: { key: "introduce" },
@@ -1646,14 +1580,6 @@ async function main() {
   for (const sectionDefinition of INTRODUCE_SECTION_DEFINITIONS_V2) {
     await upsertStructuredPageSection(introducePage.id, sectionDefinition);
   }
-
-  await prisma.order.deleteMany({
-    where: {
-      note: {
-        startsWith: "[seed-online-order]",
-      },
-    },
-  });
 
   const demoOnlineOrders = [
     {
@@ -1710,9 +1636,9 @@ async function main() {
     },
   ];
 
-  for (const demoOrder of demoOnlineOrders) {
+  for (const [demoOrderIndex, demoOrder] of demoOnlineOrders.entries()) {
     const customerId = userMap[demoOrder.customerEmail];
-    const branchId = branchMap[demoOrder.branchName];
+    const branchId = branchMap[demoOrder.branchName] || (demoOrderIndex === 1 ? branchIdQ7 : branchIdQ1);
     const changedBy = userMap["service@roborock.com"] || userMap["admin@roborock.com"];
     const items = demoOrder.items
       .map((item) => ({
@@ -1729,90 +1655,178 @@ async function main() {
     const totalAmount =
       items.reduce((sum, item) => sum + item.price * item.quantity, 0) +
       Number(demoOrder.shippingFee || 0);
-    const createdDate = new Date(demoOrder.createdAt);
-    const datePart = [
-      createdDate.getFullYear(),
-      String(createdDate.getMonth() + 1).padStart(2, "0"),
-      String(createdDate.getDate()).padStart(2, "0"),
-    ].join("");
-    const orderSequence = demoOnlineOrders.indexOf(demoOrder) + 1;
-    const orderCode = `RBV-${datePart}-${String(orderSequence).padStart(6, "0")}`;
+    const orderCode = `RBV-SEED-${String(demoOrderIndex + 1).padStart(6, "0")}`;
+    const orderData = {
+      code: orderCode,
+      customerId,
+      branchId,
+      shippingAddress: demoOrder.shippingAddress,
+      paymentMethod: demoOrder.paymentMethod,
+      status: demoOrder.status,
+      totalAmount,
+      shippingFee: demoOrder.shippingFee,
+      shippingProvider: demoOrder.shippingProvider || null,
+      shippingOrderCode: demoOrder.shippingOrderCode || null,
+      trackingUrl: demoOrder.trackingUrl || null,
+      trackingNumber: demoOrder.trackingNumber || null,
+      note: demoOrder.note,
+      shippedAt: demoOrder.shippedAt || null,
+      deliveredAt: demoOrder.deliveredAt || null,
+      createdAt: demoOrder.createdAt,
+    };
 
-    const order = await prisma.order.create({
-      data: {
-        code: orderCode,
-        customerId,
-        branchId,
-        shippingAddress: demoOrder.shippingAddress,
-        paymentMethod: demoOrder.paymentMethod,
-        status: demoOrder.status,
-        totalAmount,
-        shippingFee: demoOrder.shippingFee,
-        shippingProvider: demoOrder.shippingProvider || null,
-        shippingOrderCode: demoOrder.shippingOrderCode || null,
-        trackingUrl: demoOrder.trackingUrl || null,
-        trackingNumber: demoOrder.trackingNumber || null,
-        note: demoOrder.note,
-        shippedAt: demoOrder.shippedAt || null,
-        deliveredAt: demoOrder.deliveredAt || null,
-        createdAt: demoOrder.createdAt,
-        items: {
-          create: items,
-        },
-        payments: {
-          create: {
-            method: demoOrder.paymentMethod,
-            amount: totalAmount,
-            status: demoOrder.paymentStatus,
-            paidAt: demoOrder.paymentStatus === "SUCCEEDED" ? demoOrder.createdAt : null,
-          },
-        },
-        statusHistories: {
-          create: {
-            oldStatus: null,
-            newStatus: demoOrder.status,
-            changedBy,
-            changedAt: demoOrder.createdAt,
-          },
-        },
-      },
+    let existingOrder = await prisma.order.findUnique({
+      where: { code: orderCode },
+      select: { id: true },
     });
 
-    if (demoOrder.status === "SHIPPING" || demoOrder.status === "DELIVERED") {
+    if (!existingOrder && demoOrder.shippingProvider && demoOrder.shippingOrderCode) {
+      existingOrder = await prisma.order.findFirst({
+        where: {
+          shippingProvider: demoOrder.shippingProvider,
+          shippingOrderCode: demoOrder.shippingOrderCode,
+        },
+        select: { id: true },
+      });
+    }
+
+    if (!existingOrder) {
+      existingOrder = await prisma.order.findFirst({
+        where: { note: demoOrder.note },
+        select: { id: true },
+        orderBy: { id: "desc" },
+      });
+    }
+
+    const order = existingOrder
+      ? await prisma.order.update({
+          where: { id: existingOrder.id },
+          data: orderData,
+          select: { id: true },
+        })
+      : await prisma.order.create({
+          data: orderData,
+          select: { id: true },
+        });
+
+    for (const item of items) {
+      const existingItem = await prisma.orderItem.findFirst({
+        where: { orderId: order.id, productId: item.productId },
+        select: { id: true },
+      });
+
+      if (existingItem) {
+        await prisma.orderItem.update({
+          where: { id: existingItem.id },
+          data: {
+            quantity: item.quantity,
+            price: item.price,
+          },
+        });
+      } else {
+        await prisma.orderItem.create({
+          data: {
+            orderId: order.id,
+            productId: item.productId,
+            quantity: item.quantity,
+            price: item.price,
+          },
+        });
+      }
+    }
+
+    const payment = await prisma.payment.findFirst({
+      where: { orderId: order.id, method: demoOrder.paymentMethod },
+      select: { id: true },
+    });
+    const paymentData = {
+      orderId: order.id,
+      method: demoOrder.paymentMethod,
+      amount: totalAmount,
+      status: demoOrder.paymentStatus,
+      paidAt: demoOrder.paymentStatus === "SUCCEEDED" ? demoOrder.createdAt : null,
+    };
+    if (payment) {
+      await prisma.payment.update({ where: { id: payment.id }, data: paymentData });
+    } else {
+      await prisma.payment.create({ data: paymentData });
+    }
+
+    const initialHistory = await prisma.orderStatusHistory.findFirst({
+      where: {
+        orderId: order.id,
+        oldStatus: null,
+        newStatus: demoOrder.status,
+      },
+      select: { id: true },
+    });
+    if (initialHistory) {
+      await prisma.orderStatusHistory.update({
+        where: { id: initialHistory.id },
+        data: { changedBy, changedAt: demoOrder.createdAt },
+      });
+    } else {
       await prisma.orderStatusHistory.create({
         data: {
+          orderId: order.id,
+          oldStatus: null,
+          newStatus: demoOrder.status,
+          changedBy,
+          changedAt: demoOrder.createdAt,
+        },
+      });
+    }
+
+    if (demoOrder.status === "SHIPPING" || demoOrder.status === "DELIVERED") {
+      const progressHistory = await prisma.orderStatusHistory.findFirst({
+        where: {
+          orderId: order.id,
+          oldStatus: "PENDING_CONFIRMATION",
+          newStatus: demoOrder.status,
+        },
+        select: { id: true },
+      });
+      const progressHistoryData = {
           orderId: order.id,
           oldStatus: "PENDING_CONFIRMATION",
           newStatus: demoOrder.status,
           changedBy,
           changedAt: demoOrder.shippedAt || demoOrder.deliveredAt || demoOrder.createdAt,
-        },
-      });
+      };
+      if (progressHistory) {
+        await prisma.orderStatusHistory.update({
+          where: { id: progressHistory.id },
+          data: progressHistoryData,
+        });
+      } else {
+        await prisma.orderStatusHistory.create({ data: progressHistoryData });
+      }
     }
   }
 
   // ── Suppliers ──────────────────────────────────────────
-  await prisma.supplier.createMany({
-    skipDuplicates: true,
-    data: [
-      {
-        name: "Roborock Vietnam",
-        contactName: "Nguyen Van Supplier",
-        phone: "0281234567",
-        email: "supplier@roborock.vn",
-        address: "789 Lê Văn Việt, Q9, HCM",
-        status: "ACTIVE",
-      },
-      {
-        name: "Tech Distribution Co.",
-        contactName: "Tran Thi Dist",
-        phone: "0289876543",
-        email: "dist@techdist.vn",
-        address: "321 Điện Biên Phủ, Q3, HCM",
-        status: "ACTIVE",
-      },
-    ],
-  });
+  const supplierSeeds = [
+    {
+      name: "Roborock Vietnam",
+      contactName: "Nguyen Van Supplier",
+      phone: "0281234567",
+      email: "supplier@roborock.vn",
+      address: "789 Lê Văn Việt, Q9, HCM",
+      status: "ACTIVE",
+    },
+    {
+      name: "Tech Distribution Co.",
+      contactName: "Tran Thi Dist",
+      phone: "0289876543",
+      email: "dist@techdist.vn",
+      address: "321 Điện Biên Phủ, Q3, HCM",
+      status: "ACTIVE",
+    },
+  ];
+
+  for (const supplier of supplierSeeds) {
+    await upsertSupplierByIdentity(supplier);
+  }
 
   const suppliers = await prisma.supplier.findMany();
   const supplierMap = {};
@@ -1834,120 +1848,180 @@ async function main() {
     };
   }).filter(Boolean);
 
-  const importReceipt = await prisma.importReceipt.create({
-    data: {
-      warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
-      supplierId: supplierMap["Roborock Vietnam"],
-      createdBy: userMap["warehouse@roborock.com"],
-      note: "Nhập hàng đợt 1",
-      items: {
-        create: importItems.map((item) => ({
-          productId: item.productId,
-          quantity: item.quantity,
-          importPrice: item.importPrice,
-        })),
-      },
-    },
-  });
+  const warehouseIdBenNghe = requireId(warehouseMap["Kho Chi Nhánh Bến Nghé"], "warehouse Ben Nghe");
+  const warehouseIdTanHung = requireId(warehouseMap["Kho Chi Nhánh Tân Hưng"], "warehouse Tan Hung");
+  const warehouseUserId = requireId(userMap["warehouse@roborock.com"], "warehouse user");
+  const supplierRoborockId = requireId(supplierMap["Roborock Vietnam"], "Roborock Vietnam supplier");
 
   for (const item of importItems) {
-    await prisma.inventory.upsert({
-      where: {
-        uq_inventories_wh_prod: {
-          warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
-          productId: item.productId,
-        },
-      },
-      update: { availableQuantity: { increment: item.quantity } },
-      create: {
-        warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
-        productId: item.productId,
-        availableQuantity: item.quantity,
-      },
+    await ensureInventoryMinimum({
+      warehouseId: warehouseIdBenNghe,
+      productId: requireId(item.productId, "Ben Nghe inventory product"),
+      targetQuantity: item.quantity,
     });
 
-    await prisma.inventoryTransaction.create({
-      data: {
-        warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
-        productId: item.productId,
-        type: "GOODS_RECEIPT",
-        quantity: item.quantity,
-        importReceiptId: importReceipt.id,
-        createdBy: userMap["warehouse@roborock.com"],
-      },
+    await ensureInventoryMinimum({
+      warehouseId: warehouseIdTanHung,
+      productId: requireId(item.productId, "Tan Hung inventory product"),
+      targetQuantity: item.quantity,
     });
   }
 
-  // ── Transfer (chuyển chi nhánh Bến Nghé → chi nhánh Tân Hưng) ─────────
-  const transferItems = importItems.slice(0, 20);
-
-  const transfer = await prisma.transferRequest.create({
-    data: {
-      fromWarehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
-      toWarehouseId: warehouseMap["Kho Chi Nhánh Tân Hưng"],
-      requestedBy: userMap["warehouse@roborock.com"],
-      approvedBy: userMap["ops@roborock.com"],
-      receivedBy: userMap["supervisor.q7@roborock.com"],
-      status: "COMPLETED",
-      completedAt: new Date(),
-      note: "Chuyển hàng từ chi nhánh Bến Nghé sang chi nhánh Tân Hưng",
-      items: {
-        create: transferItems.map((item) => ({
-          productId: item.productId,
-          quantity: item.quantity,
-        })),
-      },
+  const seedReceiptNote = "SEED_INITIAL_INVENTORY_BEN_NGHE";
+  let importReceipt = await prisma.importReceipt.findFirst({
+    where: {
+      warehouseId: warehouseIdBenNghe,
+      note: seedReceiptNote,
     },
+    select: { id: true },
   });
 
-  for (const item of transferItems) {
-    await prisma.inventory.update({
-      where: {
-        uq_inventories_wh_prod: {
-          warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
-          productId: item.productId,
-        },
+  if (!importReceipt) {
+    importReceipt = await prisma.importReceipt.create({
+      data: {
+        warehouseId: warehouseIdBenNghe,
+        supplierId: supplierRoborockId,
+        createdBy: warehouseUserId,
+        note: seedReceiptNote,
       },
-      data: { availableQuantity: { decrement: item.quantity } },
+      select: { id: true },
     });
+  }
 
-    await prisma.inventory.upsert({
+  for (const item of importItems) {
+    await prisma.importReceiptItem.upsert({
       where: {
-        uq_inventories_wh_prod: {
-          warehouseId: warehouseMap["Kho Chi Nhánh Tân Hưng"],
-          productId: item.productId,
+        uq_receipt_product: {
+          receiptId: importReceipt.id,
+          productId: requireId(item.productId, "import receipt item product"),
         },
       },
-      update: { availableQuantity: { increment: item.quantity } },
+      update: {
+        quantity: item.quantity,
+        importPrice: item.importPrice,
+      },
       create: {
-        warehouseId: warehouseMap["Kho Chi Nhánh Tân Hưng"],
+        receiptId: importReceipt.id,
         productId: item.productId,
-        availableQuantity: item.quantity,
+        quantity: item.quantity,
+        importPrice: item.importPrice,
       },
     });
 
-    await prisma.inventoryTransaction.createMany({
-      data: [
-        {
-          warehouseId: warehouseMap["Kho Chi Nhánh Bến Nghé"],
+    const existingReceiptTx = await prisma.inventoryTransaction.findFirst({
+      where: {
+        warehouseId: warehouseIdBenNghe,
+        productId: item.productId,
+        type: "GOODS_RECEIPT",
+        importReceiptId: importReceipt.id,
+      },
+      select: { id: true },
+    });
+
+    if (!existingReceiptTx) {
+      await prisma.inventoryTransaction.create({
+        data: {
+          warehouseId: warehouseIdBenNghe,
+          productId: item.productId,
+          type: "GOODS_RECEIPT",
+          quantity: item.quantity,
+          importReceiptId: importReceipt.id,
+          createdBy: warehouseUserId,
+        },
+      });
+    }
+  }
+
+  const transferItems = importItems.slice(0, 20);
+  const seedTransferNote = "SEED_DEMO_TRANSFER_001";
+  let transfer = await prisma.transferRequest.findFirst({
+    where: {
+      fromWarehouseId: warehouseIdBenNghe,
+      toWarehouseId: warehouseIdTanHung,
+      requestedBy: warehouseUserId,
+      note: seedTransferNote,
+    },
+    select: { id: true },
+  });
+
+  if (!transfer) {
+    transfer = await prisma.transferRequest.create({
+      data: {
+        fromWarehouseId: warehouseIdBenNghe,
+        toWarehouseId: warehouseIdTanHung,
+        requestedBy: warehouseUserId,
+        approvedBy: requireId(userMap["ops@roborock.com"], "ops user"),
+        receivedBy: requireId(userMap["supervisor.q7@roborock.com"], "supervisor q7 user"),
+        status: "COMPLETED",
+        completedAt: new Date("2026-01-01T08:00:00.000Z"),
+        note: seedTransferNote,
+      },
+      select: { id: true },
+    });
+  }
+
+  for (const item of transferItems) {
+    await prisma.transferRequestItem.upsert({
+      where: {
+        uq_transfer_product: {
+          requestId: transfer.id,
+          productId: item.productId,
+        },
+      },
+      update: { quantity: item.quantity },
+      create: {
+        requestId: transfer.id,
+        productId: item.productId,
+        quantity: item.quantity,
+      },
+    });
+
+    const existingTransferOut = await prisma.inventoryTransaction.findFirst({
+      where: {
+        warehouseId: warehouseIdBenNghe,
+        productId: item.productId,
+        type: "TRANSFER_OUT",
+        transferRequestId: transfer.id,
+      },
+      select: { id: true },
+    });
+
+    if (!existingTransferOut) {
+      await prisma.inventoryTransaction.create({
+        data: {
+          warehouseId: warehouseIdBenNghe,
           productId: item.productId,
           type: "TRANSFER_OUT",
           quantity: item.quantity,
           transferRequestId: transfer.id,
-          createdBy: userMap["warehouse@roborock.com"],
+          createdBy: warehouseUserId,
         },
-        {
-          warehouseId: warehouseMap["Kho Chi Nhánh Tân Hưng"],
+      });
+    }
+
+    const existingTransferIn = await prisma.inventoryTransaction.findFirst({
+      where: {
+        warehouseId: warehouseIdTanHung,
+        productId: item.productId,
+        type: "TRANSFER_IN",
+        transferRequestId: transfer.id,
+      },
+      select: { id: true },
+    });
+
+    if (!existingTransferIn) {
+      await prisma.inventoryTransaction.create({
+        data: {
+          warehouseId: warehouseIdTanHung,
           productId: item.productId,
           type: "TRANSFER_IN",
           quantity: item.quantity,
           transferRequestId: transfer.id,
-          createdBy: userMap["warehouse@roborock.com"],
+          createdBy: warehouseUserId,
         },
-      ],
-    });
+      });
+    }
   }
-
   console.log("✅ Seed completed!");
   console.log("📋 Test accounts (password: 123456):");
   console.log("   admin@roborock.com      -> SYSTEM_ADMIN");
@@ -1965,5 +2039,11 @@ async function main() {
 }
 
 main()
-  .catch(console.error)
-  .finally(() => prisma.$disconnect());
+  .then(async () => {
+    await prisma.$disconnect();
+  })
+  .catch(async (error) => {
+    console.error(error);
+    await prisma.$disconnect();
+    process.exit(1);
+  });
