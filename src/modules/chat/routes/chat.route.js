@@ -4,8 +4,8 @@ import prisma from "@/config/prisma.js";
 import { verifyAccessToken } from "@/config/jwt.js";
 import { validate } from "@/middleware/index.js";
 
-import * as controller from "./chat.controller.js";
-import * as validation from "./chat.validation.js";
+import * as controller from "../controller/chat.controller.js";
+import * as validation from "../validation/chat.validation.js";
 
 const router = express.Router();
 

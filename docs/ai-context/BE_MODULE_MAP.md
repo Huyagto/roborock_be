@@ -18,29 +18,6 @@
   - Supports SSE endpoint `/auth/events`.
   - Builds refresh cookie manually in controller.
 
-## users
-- Purpose: legacy staff account CRUD for admins/store management roles.
-- Routes: `src/modules/users/routes/users.route.js`
-- Controller: `src/modules/users/controller/users.controller.js`
-- Service: `src/modules/users/service/users.service.js`
-- Repository: `src/modules/users/repository/users.repository.js`
-- Validation: `src/modules/users/validation/users.validation.js`
-- Notes:
-  - Protected by `requireRole`, not permission middleware.
-  - Overlaps with `access-management/users`.
-
-## products
-- Purpose: public product listing/detail + product-manager CRUD for products/images/variants.
-- Routes: `src/modules/products/routes/products.route.js`
-- Controller: `src/modules/products/controller/products.controller.js`
-- Service: `src/modules/products/service/products.service.js`
-- Repository: `src/modules/products/repository/products.repository.js`
-- Validation: `src/modules/products/validation/products.validation.js`
-- Notes:
-  - Public GET endpoints.
-  - Write endpoints require product management roles.
-  - Uses multipart upload for thumbnail/images.
-
 ## content-management
 - Purpose: permission-based CMS for products, categories, product images, variants, banners, videos, page sections.
 - Routes: `src/modules/content-management/routes/content-management.route.js`
@@ -141,6 +118,7 @@
 - Purpose: technical service workflows.
 - Routes: `src/modules/tech/routes/tech.route.js`
 - Controller: `src/modules/tech/controller/tech.controller.js`
+- Validation: `src/modules/tech/validation/tech.validation.js`
 - Functional areas:
   - appointments
   - diagnostics
@@ -150,7 +128,7 @@
 
 ## payment
 - Purpose: payment provider initiation + callbacks.
-- Routes: `src/modules/payment/route/payment.route.js`
+- Routes: `src/modules/payment/routes/payment.route.js`
 - Controller: `src/modules/payment/controller/payment.controller.js`
 - Service:
   - `src/modules/payment/service/payment.service.js`

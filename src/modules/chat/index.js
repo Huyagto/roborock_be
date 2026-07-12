@@ -1,1 +1,1 @@
-export { default } from "./chat.route.js";
+export { default } from "./routes/chat.route.js";

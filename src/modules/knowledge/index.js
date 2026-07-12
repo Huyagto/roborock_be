@@ -1,1 +1,1 @@
-export { default } from "./knowledge.controller.route.js";
+export { default } from "./routes/knowledge.route.js";

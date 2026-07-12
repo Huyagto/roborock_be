@@ -2,9 +2,9 @@ import prisma from "@/config/prisma.js";
 import env from "@/config/env.js";
 import { getOpenAIClient } from "@/shared/services/openai.service.js";
 
-import { CHAT_INTENTS, detectChatIntent } from "./chat.intent.js";
-import { buildChatSystemPrompt } from "./chat.prompt.js";
-import * as tools from "./chat.tools.js";
+import { CHAT_INTENTS, detectChatIntent } from "../domain/chat.intent.js";
+import { buildChatSystemPrompt } from "../domain/chat.prompt.js";
+import * as tools from "../domain/chat.tools.js";
 
 const MAX_TOOL_ROUNDS = 6;
 const PENDING_TICKET_METADATA_KEY = "pendingTicketConfirmation";

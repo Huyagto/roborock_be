@@ -7,14 +7,11 @@
 
 ## Backend API surfaces exposed by this repo
 - `/api/auth`
-- `/api/users`
-- `/api/products`
 - `/api/content-management`
 - `/api/client`
 - `/api/access-management`
 - `/api/cart`
 - `/api/workbench`
-- `/api/hr`
 - `/api/bod`
 - `/api/tech`
 - `/api/profiles`
@@ -32,7 +29,6 @@
   - `/api/content-management/*`
   - `/api/access-management/*`
   - `/api/workbench/*`
-  - `/api/hr/*`
   - `/api/bod/*`
   - `/api/tech/*`
 - Exact frontend route-to-endpoint mapping: `frontend verification needed`
@@ -40,15 +36,11 @@
 ## Cross-repo safety rule
 - Do not change backend request/response contract unilaterally.
 - Do not rename fields, paths, methods, statuses, or enum values without FE coordination.
-- Do not remove legacy endpoints until FE migration is confirmed.
+- Remove an endpoint only after repository-wide FE call-site verification.
 
 ## Areas needing FE confirmation
-- Which product admin surface FE actually uses:
-  - `/api/products`
-  - `/api/content-management/products`
-- Which user admin surface FE actually uses:
-  - `/api/users`
-  - `/api/access-management/users`
+- Product administration canonically uses `/api/content-management/products`.
+- User administration canonically uses `/api/access-management/users`.
 - Whether payment create endpoints are called only after authenticated checkout
 - Which page-section keys and content keys are rendered by FE
 - How online order statuses are displayed and progressed in FE

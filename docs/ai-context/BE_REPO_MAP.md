@@ -30,15 +30,12 @@
 
 ## Main backend modules
 - `Auth`: register/login/refresh/logout/current user/password reset/Google login.
-- `users`: legacy role-based staff user CRUD.
-- `products`: public + product-manager product CRUD.
 - `content-management`: permission-based product/category/banner/video/page-section CMS.
 - `client`: client-facing catalog/content/orders/tickets/notifications.
 - `access-management`: roles, permissions, branches, user branch assignment, logs.
 - `cart`: customer cart.
 - `profiles`: customer address/profile book.
 - `workbench`: operations/POS/inventory/orders/customers/tickets/reports/procurement.
-- `hr`: attendance, payroll, recruitment.
 - `bod`: partners, campaigns, leads, contracts, performance summary.
 - `tech`: technical service, diagnostics, evidence upload, parts.
 - `payment`: ZaloPay and VNPay endpoints.
@@ -61,8 +58,6 @@
 - Generic Zod validation middleware: `src/middleware/validation.middleware.js`
 - Per-module validation schemas:
   - `src/modules/Auth/validation`
-  - `src/modules/users/validation`
-  - `src/modules/products/validation`
   - `src/modules/content-management/validation`
   - `src/modules/client/validation`
   - `src/modules/access-management/validation`

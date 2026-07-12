@@ -1,6 +1,6 @@
 import success from "@/shared/responses/success.js";
 
-import * as service from "./knowledge.service.js";
+import * as service from "../service/knowledge.service.js";
 
 async function createArticle(req, res, next) {
   try {
@@ -54,4 +54,17 @@ async function listArticles(req, res, next) {
   }
 }
 
-export { createArticle, listArticles, reindexArticle, updateArticle };
+async function getArticle(req, res, next) {
+  try {
+    return success(
+      res,
+      200,
+      "Knowledge article retrieved successfully",
+      await service.getArticle(req.params.id),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+export { createArticle, getArticle, listArticles, reindexArticle, updateArticle };

@@ -3,12 +3,12 @@ import { recordAudit } from "@/shared/audit/audit.service.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { deriveBranchIds, findUserScope } from "@/modules/workbench/repository/workbench.repository.js";
 import { uploadImage, uploadVideo, cloudinary } from "@/config/cloudinary.js";
+import success from "@/shared/responses/success.js";
 
 const BRANCH_SCOPED_TECH_TARGETS = new Set([ROLES.STORE_SUPERVISOR, ROLES.TECHNICAL_STAFF]);
 const ISSUE_CLASSIFICATIONS = new Set(["USER_ERROR", "TECHNICAL_ERROR", "MANUFACTURER_ERROR"]);
 const HANDLING_RECOMMENDATIONS = new Set(["REPAIR", "REPLACE", "SEND_VENDOR", "WARRANTY_REJECTED"]);
 const FAULTY_STATUSES = new Set(["PENDING", "REPAIRING", "WARRANTY", "DISPOSAL", "DESTROYED", "RESOLVED"]);
-const DIAGNOSTIC_STATUSES = new Set(["DRAFT", "IN_PROGRESS", "COMPLETED", "ESCALATED"]);
 
 function normalizeString(value) {
   if (value == null) return "";
@@ -189,7 +189,7 @@ async function listAppointments(req, res) {
     take: 50,
   });
 
-  res.json(
+  return success(res, 200, "Technical appointments retrieved successfully",
     appointments.map((appointment) => ({
       ...appointment,
       customer: appointment.customer
@@ -229,7 +229,7 @@ async function listDiagnostics(req, res) {
     take: 100,
   });
 
-  res.json(diagnostics.map(mapDiagnostic));
+  return success(res, 200, "Diagnostics retrieved successfully", diagnostics.map(mapDiagnostic));
 }
 
 async function saveDiagnostic(req, res) {
@@ -244,27 +244,7 @@ async function saveDiagnostic(req, res) {
     inspectionFormCode,
     status,
     faultyStatus,
-  } = req.body || {};
-
-  if (!faultyProductId || !normalizeString(issue) || !normalizeString(inspectionResult)) {
-    throw { status: 400, message: "faultyProductId, issue và inspectionResult là bắt buộc", code: "VALIDATION_ERROR" };
-  }
-
-  if (classification && !ISSUE_CLASSIFICATIONS.has(classification)) {
-    throw { status: 400, message: "Invalid classification", code: "VALIDATION_ERROR" };
-  }
-
-  if (recommendation && !HANDLING_RECOMMENDATIONS.has(recommendation)) {
-    throw { status: 400, message: "Invalid recommendation", code: "VALIDATION_ERROR" };
-  }
-
-  if (status && !DIAGNOSTIC_STATUSES.has(status)) {
-    throw { status: 400, message: "Invalid diagnostic status", code: "VALIDATION_ERROR" };
-  }
-
-  if (faultyStatus && !FAULTY_STATUSES.has(faultyStatus)) {
-    throw { status: 400, message: "Invalid faulty status", code: "VALIDATION_ERROR" };
-  }
+  } = req.validated;
 
   const { faultyProduct } = await findScopedFaultyProduct(req.user.id, faultyProductId);
 
@@ -371,21 +351,14 @@ async function saveDiagnostic(req, res) {
     },
   });
 
-  res.json({
+  return success(res, 200, "Diagnostic saved successfully", {
     diagnostic: mapDiagnostic(diagnostic),
     faultyProduct: mapFaultyProduct(refreshedFaultyProduct),
   });
 }
 
 async function escalateCase(req, res) {
-  const { faultyProductId, targetRole, note } = req.body || {};
-  if (!faultyProductId || !targetRole) {
-    throw { status: 400, message: "faultyProductId và targetRole là bắt buộc", code: "VALIDATION_ERROR" };
-  }
-
-  if (![ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER, ROLES.BOD].includes(targetRole)) {
-    throw { status: 400, message: "Invalid escalation target", code: "VALIDATION_ERROR" };
-  }
+  const { faultyProductId, targetRole, note } = req.validated;
 
   const { faultyProduct } = await findScopedFaultyProduct(req.user.id, faultyProductId);
   const branchId = faultyProduct.warehouse?.branch?.id ? Number(faultyProduct.warehouse.branch.id) : null;
@@ -433,7 +406,7 @@ async function escalateCase(req, res) {
     },
   });
 
-  res.json({
+  return success(res, 200, "Technical case escalated successfully", {
     faultyProductId: faultyProduct.id,
     targetRole,
     notifiedCount: targetUsers.length,
@@ -445,7 +418,7 @@ async function listParts(req, res) {
     orderBy: { name: "asc" },
     take: 50,
   });
-  res.json(parts);
+  return success(res, 200, "Parts retrieved successfully", parts);
 }
 
 async function listDiagnosticEvidence(req, res) {
@@ -461,7 +434,7 @@ async function listDiagnosticEvidence(req, res) {
     take: 50,
   });
 
-  res.json(assets);
+  return success(res, 200, "Diagnostic evidence retrieved successfully", assets);
 }
 
 async function uploadDiagnosticEvidence(req, res) {
@@ -529,7 +502,7 @@ async function uploadDiagnosticEvidence(req, res) {
     newValue: { diagnosticId: diagnostic.id, assetIds: uploadedAssets.map((asset) => asset.id) },
   });
 
-  res.json(uploadedAssets);
+  return success(res, 201, "Diagnostic evidence uploaded successfully", uploadedAssets);
 }
 
 async function deleteDiagnosticEvidence(req, res) {
@@ -586,7 +559,7 @@ async function deleteDiagnosticEvidence(req, res) {
     oldValue: { assetId: asset.id, url: asset.cloudinaryUrl },
   });
 
-  res.json({ deleted: true, assetId: asset.id });
+  return success(res, 200, "Diagnostic evidence deleted successfully", { deleted: true, assetId: asset.id });
 }
 
 export default {

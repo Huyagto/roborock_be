@@ -1,1 +1,1 @@
-export { default } from "@/modules/payment/route/payment.route.js";
+export { default } from "@/modules/payment/routes/payment.route.js";

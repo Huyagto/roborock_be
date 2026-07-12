@@ -1,6 +1,6 @@
 import success from "@/shared/responses/success.js";
 
-import * as service from "./chat.service.js";
+import * as service from "../service/chat.service.js";
 
 async function createSession(req, res, next) {
   try {

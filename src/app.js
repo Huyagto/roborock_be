@@ -3,16 +3,17 @@ import swaggerUI from 'swagger-ui-express'
 import routes from '@/routes/index.js'
 import swaggerSpec from '@/docs/swagger.js'
 import { errorMiddleware } from '@/middleware/index.js'
+import env from '@/config/env.js'
 
 const app = express()
-app.use((req, res, next) => {
-  console.log("🔥 REQUEST:", req.method, req.originalUrl)
-  next()
-})
-const allowedOrigins = new Set([
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-])
+if (env.REQUEST_LOGGING) {
+  app.use((req, res, next) => {
+    console.info('REQUEST', req.method, req.originalUrl)
+    next()
+  })
+}
+
+const allowedOrigins = new Set(env.CORS_ORIGINS)
 
 const isDevelopment = process.env.NODE_ENV !== 'production'
 
@@ -54,4 +55,3 @@ app.use('/api', routes)
 app.use(errorMiddleware)
 
 export default app
-

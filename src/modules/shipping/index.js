@@ -1,1 +1,1 @@
-export { default } from "./route/shipping.route.js";
+export { default } from "./routes/shipping.route.js";

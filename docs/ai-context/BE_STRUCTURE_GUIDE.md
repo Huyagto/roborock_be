@@ -13,7 +13,7 @@
 - Services usually return domain objects or paginated data.
 - Repositories use Prisma and often include relation loading.
 - Some modules are stricter than others:
-  - `workbench`, `products`, `content-management`, `users`, `Auth` fit the layered pattern best.
+  - `workbench`, `content-management`, `access-management`, and `Auth` fit the layered pattern best.
   - `hr`, `bod`, `tech` are thinner and more controller-centric.
 
 ## Where validation should live
@@ -72,10 +72,11 @@
 - New shared middleware: `src/middleware`
 - New DB tables: `prisma/schema.prisma` plus migration
 
-## Known structural overlaps
-- Product admin exists in both `products` and `content-management`
-- User admin exists in both `users` and `access-management`
-- This should be treated as legacy overlap, not something to refactor blindly
+## Canonical domain ownership
+- Storefront product reads: `client`
+- Product/content administration: `content-management`
+- Staff user and RBAC administration: `access-management`
+- Authentication/session lifecycle: `Auth`
 
 ## Task safety guide
 - Do not change business logic unless requested.

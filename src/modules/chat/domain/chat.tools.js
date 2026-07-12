@@ -1,6 +1,6 @@
 import prisma from "@/config/prisma.js";
 
-import { searchKnowledgeBase } from "@/modules/knowledge/knowledge.service.js";
+import { searchKnowledgeBase } from "@/modules/knowledge/service/knowledge.service.js";
 
 function normalizeProduct(product) {
   if (!product) return null;

@@ -53,37 +53,14 @@ From `src/shared/constants/roles.js`:
 - `content-management`
 - `access-management`
 - `workbench`
-- `hr`
 - `bod`
 - `tech`
 
 ## Modules still using hard role checks
-- `users`
-- `products` write actions
 - `cart`
 - `profiles`
 
 ## Endpoint groups with hard role checks
-### `users`
-- `GET /api/users`
-- `GET /api/users/:id`
-- `POST /api/users`
-- `PUT /api/users/:id`
-- `PATCH /api/users/:id/reset-password`
-- `PATCH /api/users/:id/status`
-- `DELETE /api/users/:id`
-
-### `products`
-- `POST /api/products`
-- `PUT /api/products/:id`
-- `DELETE /api/products/:id`
-- `POST /api/products/:id/images`
-- `PATCH /api/products/:id/images/reorder`
-- `DELETE /api/products/:id/images/:imageId`
-- `POST /api/products/:id/variants`
-- `PUT /api/products/:id/variants/:variantId`
-- `DELETE /api/products/:id/variants/:variantId`
-
 ### `cart`
 - All endpoints require `CUSTOMER`
 
@@ -99,13 +76,10 @@ From `src/shared/constants/roles.js`:
 - Most of `content-management`
 - High-importance write endpoints in `access-management`
 - Some stricter workbench routes
-- `hr`
 - `tech`
 
-## Endpoints that likely need permission-based checks instead of hard role checks
-- All write endpoints in `src/modules/users/routes/users.route.js`
-- All write endpoints in `src/modules/products/routes/products.route.js`
-- Potentially all customer-only resource routes in `cart` and `profiles` if the system wants consistent permission enforcement across customer/staff channels
+## Endpoints that may need permission-based checks instead of hard role checks
+- Customer-only resource routes in `cart` and `profiles` if the system later supports staff-assisted access.
 
 ## RBAC gaps observed
 1. Hybrid enforcement model exists.

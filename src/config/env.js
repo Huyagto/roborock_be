@@ -4,6 +4,11 @@ dotenv.config();
 
 const env = {
   PORT: process.env.PORT || 5000,
+  CORS_ORIGINS: (process.env.CORS_ORIGINS || "http://localhost:3000,http://127.0.0.1:3000")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+  REQUEST_LOGGING: process.env.REQUEST_LOGGING === "true",
 
   JWT_SECRET: process.env.JWT_SECRET,
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET,

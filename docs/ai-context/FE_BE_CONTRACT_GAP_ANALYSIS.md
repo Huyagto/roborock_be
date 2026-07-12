@@ -71,19 +71,11 @@
 - This is the clearest contract gap in the whole comparison.
 - Status: `Gap`
 
-### 5. `tech/*` response envelope differs from repo-wide success envelope
-- FE requirement phrases suggest standard API consumption.
-- BE actual implementation:
-  - `tech` controller uses direct `res.json(...)`
-  - not `success(res, ..., data)`
-- Same pattern appears in:
-  - `/tech/appointments`
-  - `/tech/diagnostics`
-  - `/tech/escalations`
-  - `/tech/parts`
-  - evidence endpoints
-- FE may handle raw arrays/objects there, but this differs from most other BE modules.
-- Status: `Partial`
+### 5. `tech/*` now follows the repo-wide success envelope
+- BE returns `{ success, message, data }` consistently for appointments, diagnostics, escalation, parts, and evidence endpoints.
+- The shared FE API client unwraps `data`, so existing feature consumers continue to receive arrays/objects.
+- Diagnostic and escalation request validation is now route-level and canonical.
+- Status: `Match`
 
 ## Endpoint-by-endpoint analysis
 
@@ -192,16 +184,15 @@
 | `/hr/attendance` GET | list query | exists | Match | |
 | `/hr/payroll` GET | list query | exists | Match | |
 | `/hr/candidates` GET/POST | exists | exists | Match | |
-| `/tech/appointments` GET | list query | exists | Partial | response is raw array, not standard success envelope |
-| `/tech/diagnostics` GET/POST | list/save payload | exists | Match | POST returns `{ diagnostic, faultyProduct }`, GET returns raw array |
-| `/tech/escalations` POST | escalation payload, optional `notifiedCount` | exists | Match | raw JSON response |
-| `/tech/parts` GET | list query | exists | Partial | raw array response |
+| `/tech/appointments` GET | list query | exists | Match | standard success envelope; FE receives unwrapped array |
+| `/tech/diagnostics` GET/POST | list/save payload | exists | Match | POST data is `{ diagnostic, faultyProduct }` |
+| `/tech/escalations` POST | escalation payload, optional `notifiedCount` | exists | Match | standard success envelope |
+| `/tech/parts` GET | list query | exists | Match | standard success envelope; FE receives unwrapped array |
 | `/bod/partners,/campaigns,/leads,/contracts,/performance` GET | list query | exists | Match | exact list filter support `backend verification needed` |
 
 ## Response-shape mismatches
 
 ### Clear mismatches
-- `tech/*` uses raw JSON responses instead of repo-wide `{ success, message, data }`
 - `client/orders` GET returns `{ items, total }`, while FE also tolerates `meta.total`; FE adapter should keep current tolerance
 
 ### Canonical shapes that FE should lock to
@@ -214,8 +205,7 @@
 - `/payment/zalopay/create`
   - canonical BE field is `data.orderUrl`
 - `/tech/diagnostics` POST
-  - canonical BE shape is raw object:
-  - `{ diagnostic, faultyProduct }`
+  - canonical BE data shape is `{ diagnostic, faultyProduct }` inside the standard success envelope
 
 ## Auth / permission mismatches
 

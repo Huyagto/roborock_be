@@ -6,8 +6,6 @@ import {
   clientRouter,
   contentManagementRouter,
   knowledgeRouter,
-  productsRouter,
-  usersRouter,
   cartRouter,
   workbenchRouter,
   bodRouter,
@@ -24,8 +22,6 @@ router.get("/health", (req, res) => {
 });
 
 router.use("/auth", authRouter);
-router.use("/users", usersRouter);
-router.use("/products", productsRouter);
 router.use("/content-management", contentManagementRouter);
 router.use("/client", clientRouter);
 router.use("/chat", chatRouter);

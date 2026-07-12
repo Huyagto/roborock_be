@@ -331,6 +331,16 @@ function listBranchesDetailed() {
   });
 }
 
+function getBranch(id) {
+  return prisma.branch.findUnique({
+    where: { id: Number(id) },
+    include: {
+      manager: { select: { id: true, fullName: true, email: true } },
+      warehouses: { select: { id: true, name: true, type: true } },
+    },
+  });
+}
+
 function createBranch(data) {
   return prisma.branch.create({
     data,
@@ -473,6 +483,7 @@ export {
   findBranchesByIds,
   findRoleByName,
   getUserWithRole,
+  getBranch,
   getRole,
   listAuditLogs,
   listBranchesDetailed,

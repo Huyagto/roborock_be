@@ -153,12 +153,28 @@ async function listArticles(query = {}) {
   };
 }
 
+async function getArticle(articleId) {
+  const article = await prisma.knowledgeArticle.findUnique({
+    where: { id: Number(articleId) },
+    include: {
+      chunks: { orderBy: { chunkIndex: "asc" } },
+    },
+  });
+
+  if (!article) {
+    throw { status: 404, message: "Knowledge article not found", code: "RESOURCE_NOT_FOUND" };
+  }
+
+  return article;
+}
+
 async function searchKnowledgeBase(query, options = {}) {
   return searchKnowledgeChunks(query, options);
 }
 
 export {
   createArticle,
+  getArticle,
   listArticles,
   reindexArticleById,
   searchKnowledgeBase,

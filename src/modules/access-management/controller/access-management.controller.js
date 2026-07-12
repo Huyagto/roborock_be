@@ -136,6 +136,14 @@ async function listBranches(req, res, next) {
   }
 }
 
+async function getBranch(req, res, next) {
+  try {
+    return ok(res, "Branch retrieved successfully", await service.getBranch(req.params.id));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function createBranch(req, res, next) {
   try {
     return created(res, "Branch created successfully", await service.createBranch(req.validated, actorFrom(req)));
@@ -213,6 +221,7 @@ export {
   createRole,
   createSystemBackup,
   getRole,
+  getBranch,
   listActivityLogs,
   listAuditLogs,
   listBranches,

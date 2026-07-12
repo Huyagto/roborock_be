@@ -10,13 +10,6 @@ const rolePermissionsSchema = z.object({
   permissions: z.array(z.string().min(1)).default([]),
 });
 
-const rolesQuerySchema = z.object({
-  includeCustomer: z
-    .union([z.boolean(), z.string()])
-    .optional()
-    .transform((value) => value === true || value === "true"),
-});
-
 const usersQuerySchema = z.object({
   search: z.string().trim().optional(),
   status: z.string().trim().optional(),
@@ -90,13 +83,8 @@ const errorLogQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(200).default(50),
 });
 
-const backupRestoreSchema = z.object({
-  fileName: z.string().trim().min(1),
-});
-
 export {
   auditLogQuerySchema,
-  backupRestoreSchema,
   branchUpdateSchema,
   branchUpsertSchema,
   errorLogQuerySchema,
@@ -106,7 +94,6 @@ export {
   roleUpdateSchema,
   userCreateSchema,
   userBranchesSchema,
-  rolesQuerySchema,
   userRoleSchema,
   userUpdateSchema,
   usersQuerySchema,

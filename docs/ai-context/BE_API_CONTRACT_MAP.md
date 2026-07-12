@@ -30,38 +30,6 @@ Base path: `/api/auth`
 | POST | `/forgot-password` | `forgotPassword` | body: `email` | generic success message | public |
 | POST | `/reset-password` | `resetPassword` | body: `email,code,newPassword` | success/no data | public |
 
-## Users
-Base path: `/api/users`
-
-| Method | Path | Handler | Request | Response shape | Auth |
-|---|---|---|---|---|---|
-| GET | `/` | `users.getAll` | query: `page,limit,roleId,status,search` | paginated/list staff data | bearer + hard role |
-| GET | `/:id` | `users.getById` | path: `id` | single user | bearer + hard role |
-| POST | `/` | `users.create` | body: `fullName,email,password,roleName` | created user | bearer + `SYSTEM_ADMIN` |
-| PUT | `/:id` | `users.update` | body: `fullName?,status?,roleName?` | updated user | bearer + `SYSTEM_ADMIN` |
-| PATCH | `/:id/reset-password` | `users.resetPassword` | body: `newPassword` | success | bearer + `SYSTEM_ADMIN` |
-| PATCH | `/:id/status` | `users.toggleStatus` | body: `status` | updated status | bearer + hard role |
-| DELETE | `/:id` | `users.remove` | path: `id` | success/soft delete | bearer + `SYSTEM_ADMIN` |
-
-## Products
-Base path: `/api/products`
-
-| Method | Path | Handler | Request | Response shape | Auth |
-|---|---|---|---|---|---|
-| GET | `/` | `products.getAll` | query: `page,limit,search,categoryId,categorySlug,status,includeDeleted,sortBy,sortOrder` | product list | public |
-| GET | `/featured` | `products.getFeatured` | query: `limit` | featured product list | public |
-| GET | `/slug/:slug` | `products.getBySlug` | path: `slug` | product detail | public |
-| GET | `/:id` | `products.getById` | path: `id` | product detail | public |
-| POST | `/` | `products.create` | multipart/body: product fields + `thumbnail` + `images` + optional `variants` | created product | bearer + product-manager hard role |
-| PUT | `/:id` | `products.update` | multipart/body partial product fields | updated product | bearer + product-manager hard role |
-| DELETE | `/:id` | `products.remove` | path: `id` | success/soft delete | bearer + product-manager hard role |
-| POST | `/:id/images` | `products.addImages` | multipart/body with `images[]` metadata + files | created images | bearer + product-manager hard role |
-| PATCH | `/:id/images/reorder` | `products.reorderImages` | body: `images[{id,sortOrder}]` | reordered images | bearer + product-manager hard role |
-| DELETE | `/:id/images/:imageId` | `products.deleteImage` | path: `id,imageId` | success | bearer + product-manager hard role |
-| POST | `/:id/variants` | `products.createVariant` | body: variant fields | created variant | bearer + product-manager hard role |
-| PUT | `/:id/variants/:variantId` | `products.updateVariant` | body: partial variant fields | updated variant | bearer + product-manager hard role |
-| DELETE | `/:id/variants/:variantId` | `products.deleteVariant` | path params | success | bearer + product-manager hard role |
-
 ## Content Management
 Base path: `/api/content-management`
 
@@ -131,6 +99,7 @@ Base path: `/api/client`
 | POST | `/tickets` | body `branchId?,orderId?,productId?,type,subject,message` | created ticket | bearer auth |
 | POST | `/orders` | body `paymentMethod=COD, shipping{...}, note?, items[]` | created online order | bearer auth |
 | GET | `/orders` | query `page?,limit?,status?,search?,dateFrom?,dateTo?` | current customer orders as `{ items, total }` in success envelope | bearer auth |
+| GET | `/orders/me` | same query and response as `/orders`; explicit self-service alias | current customer orders | bearer auth |
 | GET | `/orders/:id` | path id | current customer order detail | bearer auth |
 
 ## Access Management
@@ -139,20 +108,21 @@ Base path: `/api/access-management`
 ### Roles and permissions
 - `GET /roles`: permissions any of `role.read` or `user.update`
 - `GET /roles/:id`: `role.read`
-- `POST /roles`: body `name`, currently guarded by `role.update`
-- `PATCH /roles/:id`: body partial `name`, currently guarded by `role.update`
+- `POST /roles`: body `name`, permission `role.create`
+- `PATCH /roles/:id`: body partial `name`, permission `role.update`
 - `PUT /roles/:id/permissions`: body `permissions[]`, permission `permission.assign`
 - `GET /permissions`: `role.read`
 - `GET /permissions/tree`: `role.read`
 
 ### Branches
 - `GET /branches`: `branch.read`
+- `GET /branches/:id`: `branch.read`
 - `POST /branches`: branch body, `branch.create`
 - `PATCH /branches/:id`: partial branch body, `branch.update`
 
 ### Users
 - `GET /users`: query `search,status,roleName,scope`, `user.read`
-- `POST /users`: body `fullName,email,password,roleId,status,branchIds[]`, `user.update`
+- `POST /users`: body `fullName,email,password,roleId,status,branchIds[]`, `user.create`
 - `PATCH /users/:id`: body `fullName?,email?,status?,password?`, `user.update`
 - `PATCH /users/:id/role`: body `roleId`, `user.update`
 - `PUT /users/:id/branches`: body `branchIds[]`, `user.update`
@@ -308,6 +278,4 @@ Base path: `/api/payment`
 
 ## Endpoint usage notes
 - Client/public endpoints likely consumed by a separate frontend repo: `frontend verification needed`
-- Some legacy endpoints overlap newer permission-based modules:
-  - `users` vs `access-management/users`
-  - `products` vs `content-management/products`
+- Canonical ownership is singular: access management owns staff users, content management owns product administration, and client owns storefront product reads.

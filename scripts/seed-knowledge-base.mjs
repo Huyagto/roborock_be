@@ -2,7 +2,7 @@ import "dotenv/config";
 import { pathToFileURL } from "node:url";
 
 import prisma from "@/config/prisma.js";
-import { buildKnowledgeChunks } from "@/modules/knowledge/knowledge.ingest.js";
+import { buildKnowledgeChunks } from "@/modules/knowledge/service/knowledge.ingest.js";
 
 const KNOWLEDGE_ARTICLES = [
   {

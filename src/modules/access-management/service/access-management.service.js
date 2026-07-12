@@ -535,6 +535,12 @@ async function listBranches() {
   return branches.map(branchDto);
 }
 
+async function getBranch(id) {
+  const branch = await repo.getBranch(id);
+  if (!branch) throw { status: 404, message: "Branch not found", code: "RESOURCE_NOT_FOUND" };
+  return branchDto(branch);
+}
+
 async function createBranch(payload, actor) {
   const branchData = branchPayloadDto(payload);
 
@@ -832,6 +838,7 @@ export {
   createRole,
   createSystemBackup,
   getRole,
+  getBranch,
   listBranches,
   listErrorLogs,
   listLoginLogs,
