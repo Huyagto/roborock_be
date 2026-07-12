@@ -26,13 +26,9 @@
  *     PosOrderCreateRequest:
  *       type: object
  *       required:
- *         - shiftId
  *         - paymentMethod
  *         - items
  *       properties:
- *         shiftId:
- *           type: integer
- *           example: 12
  *         paymentMethod:
  *           type: string
  *           enum: [CASH, CARD, BANK_TRANSFER, MOMO, VNPAY]
@@ -53,8 +49,6 @@
  *         branchId:
  *           type: integer
  *         staffId:
- *           type: integer
- *         shiftId:
  *           type: integer
  *         totalAmount:
  *           type: number
@@ -81,13 +75,6 @@
  *             id:
  *               type: integer
  *             fullName:
- *               type: string
- *         shift:
- *           type: object
- *           properties:
- *             id:
- *               type: integer
- *             name:
  *               type: string
  *         items:
  *           type: array
@@ -137,10 +124,6 @@
  *         schema:
  *           type: integer
  *       - in: query
- *         name: shiftId
- *         schema:
- *           type: integer
- *       - in: query
  *         name: staffId
  *         schema:
  *           type: integer
@@ -187,9 +170,7 @@
  *             schema:
  *               $ref: '#/components/schemas/PosOrderResponse'
  *       400:
- *         description: Ca chưa mở, không đủ tồn kho, hoặc sản phẩm không active
- *       403:
- *         description: Nhân viên không thuộc ca làm việc
+ *         description: Không đủ tồn kho hoặc sản phẩm không active
  */
 
 /**

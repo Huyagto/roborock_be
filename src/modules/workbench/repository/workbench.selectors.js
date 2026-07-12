@@ -77,12 +77,6 @@ export const USER_NAME_EMAIL_SELECT = {
   email: true,
 };
 
-const SHIFT_BASIC_SELECT = {
-  id: true,
-  name: true,
-  status: true,
-};
-
 export const PROCUREMENT_ITEM_SELECT = {
   id: true,
   quantity: true,
@@ -165,7 +159,6 @@ export const POS_ORDER_WORKBENCH_SELECT = {
   branch: { select: BRANCH_BASIC_SELECT },
   customer: { select: CUSTOMER_CONTACT_SELECT },
   staff: { select: USER_NAME_SELECT },
-  shift: { select: SHIFT_BASIC_SELECT },
   items: { select: POS_ORDER_ITEM_SELECT },
   payments: { select: POS_PAYMENT_SELECT },
 };

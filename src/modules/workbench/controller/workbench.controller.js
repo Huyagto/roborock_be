@@ -165,50 +165,6 @@ async function escalateFaultyProductToBod(req, res, next) {
   }
 }
 
-async function listShifts(req, res, next) {
-  try {
-    return ok(res, "Shifts retrieved successfully", await service.listShifts(req.user.id, req.validated));
-  } catch (error) {
-    next(error);
-  }
-}
-
-async function openShift(req, res, next) {
-  try {
-    return created(res, "Shift opened successfully", await service.openShift(req.user.id, req.validated));
-  } catch (error) {
-    next(error);
-  }
-}
-
-async function updateShift(req, res, next) {
-  try {
-    return ok(res, "Shift updated successfully", await service.updateShift(req.user.id, req.params.id, req.validated));
-  } catch (error) {
-    next(error);
-  }
-}
-
-async function closeShift(req, res, next) {
-  try {
-    return ok(res, "Shift closed successfully", await service.closeShift(req.user.id, req.params.id));
-  } catch (error) {
-    next(error);
-  }
-}
-
-async function assignShiftStaff(req, res, next) {
-  try {
-    return ok(
-      res,
-      "Shift staff assigned successfully",
-      await service.assignShiftStaff(req.user.id, req.params.id, req.validated),
-    );
-  } catch (error) {
-    next(error);
-  }
-}
-
 async function listPosOrders(req, res, next) {
   try {
     return ok(res, "POS orders retrieved successfully", await service.listPosOrders(req.user.id, req.validated));
@@ -530,8 +486,6 @@ async function getBodSummary(req, res, next) {
 
 export {
   cancelPosOrder,
-  closeShift,
-  assignShiftStaff,
   createCustomer,
   createCustomerTicket,
   createFaultyProduct,
@@ -565,16 +519,13 @@ export {
   listPosOrders,
   listProcurementApprovalHistory,
   listProcurementRequests,
-  listShifts,
   listStocktakingDiscrepancies,
   listStocktakings,
   listTransfers,
   listWarehouses,
   listWarehousePickRequests,
-  openShift,
   reportStocktakingDiscrepancy,
   reviewStocktakingDiscrepancy,
-  updateShift,
   updateCustomer,
   markNotificationRead,
   sendBranchReport,

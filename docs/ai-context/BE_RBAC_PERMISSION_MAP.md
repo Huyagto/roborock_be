@@ -32,7 +32,6 @@
   - operations: `branch.read`, `customer.read`, `workflow.approve`
   - inventory: `inventory.read`, `inventory.inbound.create`, `stocktake.create`
   - service/tech: `repair.read`, `repair.diagnose`, `repair.media.create`
-  - HR: `hr.attendance.read`, `hr.payroll.update`
   - business: `partner.read`, `marketing.campaign.read`, `contract.read`
 
 ## Role model currently visible

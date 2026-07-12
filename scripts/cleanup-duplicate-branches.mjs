@@ -79,7 +79,6 @@ async function mergeBranch(sourceBranchId, targetBranchId) {
   await execute("DELETE FROM branch_staffs WHERE branch_id = $1", sourceBranchId);
 
   await execute("UPDATE branch_images SET branch_id = $1 WHERE branch_id = $2", targetBranchId, sourceBranchId);
-  await execute("UPDATE shifts SET branch_id = $1 WHERE branch_id = $2", targetBranchId, sourceBranchId);
   await execute("UPDATE pos_orders SET branch_id = $1 WHERE branch_id = $2", targetBranchId, sourceBranchId);
   await execute("UPDATE orders SET branch_id = $1 WHERE branch_id = $2", targetBranchId, sourceBranchId);
   await execute("UPDATE customer_tickets SET branch_id = $1 WHERE branch_id = $2", targetBranchId, sourceBranchId);

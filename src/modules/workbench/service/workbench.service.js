@@ -94,7 +94,7 @@ function buildInvoiceText(invoice) {
     `Date: ${new Date(invoice.createdAt).toLocaleString("vi-VN")}`,
     `Branch: ${invoice.branch?.name || "-"}`,
     `Cashier: ${invoice.staff?.fullName || "-"}`,
-    `Shift: ${invoice.shift?.name || "-"}`,
+    `Staff: ${invoice.staff?.fullName || "-"}`,
     "",
     "Items:",
     ...invoice.items.map((item) => `- ${item.product?.name || "-"} x${item.quantity} @ ${item.price} = ${item.lineTotal}`),
@@ -521,115 +521,6 @@ async function createFaultyProduct(userId, payload) {
   return created;
 }
 
-async function listShifts(userId, query = {}) {
-  const { branchIds } = await getScope(userId);
-  return repo.listShifts({
-    branchIds,
-    status: query.status,
-  }).then((items) =>
-    items.map((item) => ({
-      ...item,
-      totalRevenue: toNumber(item.totalRevenue),
-    })),
-  );
-}
-
-async function openShift(userId, payload) {
-  const { branchIds } = await getScope(userId);
-  if (branchIds !== null && !branchIds.includes(Number(payload.branchId))) {
-    throw { status: 403, message: "Branch is outside your scope", code: "PERMISSION_DENIED" };
-  }
-
-  return repo.openShift({
-    branchId: payload.branchId,
-    name: payload.name,
-    openedBy: userId,
-  });
-}
-
-async function updateShift(userId, id, payload) {
-  const scope = await getScope(userId);
-  const { branchIds } = scope;
-  const roleName = getRoleName(scope);
-  const shifts = await repo.listShifts({ branchIds, status: undefined });
-  const existed = shifts.find((item) => Number(item.id) === Number(id));
-
-  if (!existed) {
-    throw { status: 404, message: "Shift not found", code: "RESOURCE_NOT_FOUND" };
-  }
-
-  assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.SYSTEM_ADMIN], "Only supervisor or system admin can update shifts");
-  if (payload.branchId && branchIds !== null && !branchIds.includes(Number(payload.branchId))) {
-    throw { status: 403, message: "Branch is outside your scope", code: "PERMISSION_DENIED" };
-  }
-
-  const updated = await repo.updateShift(id, {
-    branchId: payload.branchId,
-    name: payload.name,
-    status: payload.status,
-    actorId: userId,
-  });
-
-  await recordAudit({
-    userId,
-    module: "workbench",
-    action: "shift.update",
-    description: `Updated shift #${id}`,
-    oldValue: existed,
-    newValue: updated,
-  });
-
-  return updated;
-}
-
-async function closeShift(userId, id) {
-  const { branchIds } = await getScope(userId);
-  const shifts = await repo.listShifts({ branchIds, status: undefined });
-  const existed = shifts.find((item) => Number(item.id) === Number(id));
-
-  if (!existed) {
-    throw { status: 404, message: "Shift not found", code: "RESOURCE_NOT_FOUND" };
-  }
-
-  return repo.closeShift(id, { closedBy: userId });
-}
-
-async function assignShiftStaff(userId, id, payload) {
-  const scope = await getScope(userId);
-  const { branchIds } = scope;
-  assertRole(getRoleName(scope), [ROLES.STORE_SUPERVISOR, ROLES.SYSTEM_ADMIN], "Only store supervisor or system admin can assign staff into shifts");
-
-  const shifts = await repo.listShifts({ branchIds, status: undefined });
-  const existed = shifts.find((item) => Number(item.id) === Number(id));
-  if (!existed) {
-    throw { status: 404, message: "Shift not found", code: "RESOURCE_NOT_FOUND" };
-  }
-
-  const staffScope = await repo.findUserScope(payload.staffId);
-  if (!staffScope) {
-    throw { status: 404, message: "Staff not found", code: "RESOURCE_NOT_FOUND" };
-  }
-
-  const allowedStaffBranchIds = repo.deriveBranchIds(staffScope) || [];
-  if (!allowedStaffBranchIds.includes(Number(existed.branch?.id || existed.branchId))) {
-    throw { status: 400, message: "Staff is not assigned to this branch", code: "VALIDATION_ERROR" };
-  }
-
-  const updated = await repo.assignShiftStaff(id, payload);
-  await recordAudit({
-    userId,
-    module: "workbench",
-    action: "shift.staff.assign",
-    description: `Assigned staff #${payload.staffId} to shift #${id}`,
-    newValue: { shiftId: Number(id), staffId: Number(payload.staffId) },
-  });
-
-  return {
-    ...updated,
-    totalRevenue: toNumber(updated?.totalRevenue),
-  };
-}
-
 async function listPosOrders(userId, query = {}) {
   const { branchIds } = await getScope(userId);
   const items = await repo.listPosOrders({
@@ -648,13 +539,8 @@ async function createPosSale(userId, payload) {
     throw { status: 403, message: "Branch is outside your scope", code: "PERMISSION_DENIED" };
   }
 
-  const openShifts = await repo.listShifts({ branchIds, status: "OPEN" });
-  const shift = openShifts.find((item) => Number(item.id) === Number(payload.shiftId));
-  if (!shift) throw { status: 400, message: "Open shift is required for POS sale", code: "VALIDATION_ERROR" };
-
   const created = await repo.createPosSale({
     branchId: payload.branchId,
-    shiftId: payload.shiftId,
     staffId: userId,
     customerId: payload.customerId,
     paymentMethod: payload.paymentMethod,
@@ -1483,8 +1369,6 @@ async function exportPosOrderInvoice(userId, id, format = "pdf") {
 
 export {
   cancelPosOrder,
-  closeShift,
-  assignShiftStaff,
   createCustomer,
   createFaultyProduct,
   createImportReceipt,
@@ -1518,16 +1402,13 @@ export {
   listPosOrders,
   listProcurementApprovalHistory,
   listProcurementRequests,
-  listShifts,
   listStocktakingDiscrepancies,
   listStocktakings,
   listTransfers,
   listWarehouses,
   listWarehousePickRequests,
-  openShift,
   reportStocktakingDiscrepancy,
   reviewStocktakingDiscrepancy,
-  updateShift,
   updateCustomer,
   markNotificationRead,
   sendBranchReport,

@@ -167,7 +167,6 @@
 | transfers + status | exists | exists | Match | |
 | stocktakings + status | exists | exists | Match | |
 | faulty-products + status + escalations | exists | exists | Match | |
-| shifts/open/update/close/staffs | exists | exists | Match | |
 | pos-orders/status/pos-sales | exists | exists | Match | |
 | warehouse-pick-requests | exists | exists | Match | |
 | import-receipts | exists | exists | Partial | FE may expect both `items` and `suppliers`; BE contract does not confirm combined response |
@@ -181,8 +180,6 @@
 
 | Endpoint | FE needs | BE current | Status | Notes |
 |---|---|---|---|---|
-| `/hr/attendance` GET | list query | exists | Match | |
-| `/hr/payroll` GET | list query | exists | Match | |
 | `/hr/candidates` GET/POST | exists | exists | Match | |
 | `/tech/appointments` GET | list query | exists | Match | standard success envelope; FE receives unwrapped array |
 | `/tech/diagnostics` GET/POST | list/save payload | exists | Match | POST data is `{ diagnostic, faultyProduct }` |

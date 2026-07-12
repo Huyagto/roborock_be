@@ -183,14 +183,9 @@ Base path: `/api/workbench`
 - `PATCH /faulty-products/:id/status`: body `status`
 - `POST /faulty-products/escalations`: body `faultyProductId,note?`
 
-### Shift and POS
-- `GET /shifts`
-- `POST /shifts/open`: body `branchId,name`
-- `PATCH /shifts/:id`: body `branchId?,name?,status?`
-- `PATCH /shifts/:id/close`
-- `POST /shifts/:id/staffs`: body `staffId`
+### POS
 - `GET /pos-orders`
-- `POST /pos-sales`: body `branchId,shiftId,paymentMethod,note?,discountCode?,discountType?,discountValue?,markAsPaid?,items[]`
+- `POST /pos-sales`: body `branchId,paymentMethod,note?,discountCode?,discountType?,discountValue?,markAsPaid?,items[]`; nhân viên phụ trách được lấy từ người dùng đã xác thực
 - `PATCH /pos-orders/:id/status`: body `status`
 - `POST /pos-orders/:id/cancel`: body `reason?`
 - `GET /pos-orders/:id/invoice`
@@ -236,11 +231,9 @@ Base path: `/api/workbench`
 ## HR
 Base path: `/api/hr`
 
-- `GET /attendance`, `POST /attendance`, `PATCH /attendance/:id`
-- `GET /payroll`, `POST /payroll`, `PATCH /payroll/:id`
 - `GET /candidates`, `POST /candidates`, `PATCH /candidates/:id`
 - Response: standard success envelope
-- Auth: bearer auth + permission-based (`hr.attendance.*`, `hr.payroll.*`, `hr.recruitment.*`)
+- Auth: bearer auth + permission-based (`hr.recruitment.*`)
 
 ## BOD
 Base path: `/api/bod`

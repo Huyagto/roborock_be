@@ -44,7 +44,7 @@
 
 ## Branch/store/warehouse models
 - `Branch`
-  - has staff assignments, warehouses, orders, POS orders, shifts, images, tickets
+  - has staff assignments, warehouses, orders, POS orders, images, tickets
 - `BranchStaff`
   - join table between users and branches
 - `BranchImage`
@@ -78,8 +78,6 @@
 - `OrderStatusHistory`
 - `PosOrder`
 - `PosOrderItem`
-- `Shift`
-- `ShiftStaff`
 
 ## Customer service / tech models
 - `CustomerTicket`
@@ -89,8 +87,6 @@
 - likely evidence/media references connect through `MediaAsset` or related metadata in tech controller logic
 
 ## HR / business models
-- `Attendance`
-- `Payroll`
 - `Candidate`
 - `Partner`
 - `Campaign`

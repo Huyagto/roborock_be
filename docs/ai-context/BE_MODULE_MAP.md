@@ -88,14 +88,14 @@
   - warehouses, inventory, inventory history, low stock alerts
   - transfers, import receipts, stocktakings
   - faulty products and escalation
-  - shifts, POS sales/orders, invoices, warehouse pick requests
+  - POS sales/orders, invoices, warehouse pick requests
   - online orders
   - customers and customer tickets
   - procurement requests and approval history
   - reports and BOD summary
 
 ## hr
-- Purpose: attendance, payroll, recruitment/candidates.
+- Purpose: recruitment and candidate management.
 - Routes: `src/modules/hr/routes/hr.route.js`
 - Controller: `src/modules/hr/controller/hr.controller.js`
 - Permission style: permission-based only

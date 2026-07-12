@@ -87,21 +87,6 @@ router.post(
   controller.escalateFaultyProductToBod,
 );
 router.get(
-  "/shifts",
-  canAny("pos.sale.create", "analytics.read", "user.read"),
-  validate(validation.statusFilterSchema, "query"),
-  controller.listShifts,
-);
-router.post("/shifts/open", canAny("pos.sale.create", "user.update"), validate(validation.shiftOpenSchema), controller.openShift);
-router.patch("/shifts/:id", canAny("pos.sale.create", "user.update"), validate(validation.shiftUpdateSchema), controller.updateShift);
-router.patch("/shifts/:id/close", canAny("pos.sale.create", "user.update"), controller.closeShift);
-router.post(
-  "/shifts/:id/staffs",
-  canAny("workflow.approve", "user.read"),
-  validate(validation.shiftAssignStaffSchema),
-  controller.assignShiftStaff,
-);
-router.get(
   "/pos-orders",
   canAny("pos.sale.read", "pos.sale.create", "analytics.read", "user.read"),
   validate(validation.statusFilterSchema, "query"),

@@ -301,7 +301,6 @@ async function getOverview({ branchIds }) {
         ],
       }
     : {};
-  const shiftWhere = branchIds ? { branchId: { in: branchIds } } : {};
   const posOrderWhere = branchIds ? { branchId: { in: branchIds } } : {};
   const faultyWhere = branchIds ? { warehouse: { branchId: { in: branchIds } } } : {};
   const orderWhere = branchIds ? { branchId: { in: branchIds } } : {};
@@ -311,7 +310,6 @@ async function getOverview({ branchIds }) {
     inventoryAgg,
     pendingTransfers,
     stocktakingDrafts,
-    openShifts,
     posRevenue,
     onlineRevenue,
     pendingFaulty,
@@ -325,7 +323,6 @@ async function getOverview({ branchIds }) {
     }),
     prisma.transferRequest.count({ where: { ...transferWhere, status: "PENDING" } }),
     prisma.stocktaking.count({ where: { ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}), status: "DRAFT" } }),
-    prisma.shift.count({ where: { ...shiftWhere, status: "OPEN" } }),
     prisma.posOrder.aggregate({
       where: { ...posOrderWhere, status: { in: POS_REVENUE_STATUSES } },
       _sum: { totalAmount: true },
@@ -345,7 +342,6 @@ async function getOverview({ branchIds }) {
     faultyUnits: inventoryAgg._sum.faultyQuantity || 0,
     pendingTransfers,
     stocktakingDrafts,
-    openShifts,
     posRevenue: decimalToNumber(posRevenue._sum.totalAmount),
     onlineRevenue: decimalToNumber(onlineRevenue._sum.totalAmount),
     pendingFaulty,
@@ -1030,77 +1026,6 @@ async function createFaultyProduct({ warehouseId, productId, reportedBy, quantit
   });
 }
 
-async function listShifts({ branchIds, status }) {
-  return prisma.shift.findMany({
-    where: {
-      ...(branchIds ? { branchId: { in: branchIds } } : {}),
-      ...(status ? { status } : {}),
-    },
-    select: {
-      id: true,
-      name: true,
-      status: true,
-      startTime: true,
-      endTime: true,
-      closedAt: true,
-      totalRevenue: true,
-      branch: { select: { id: true, name: true } },
-      opener: { select: { id: true, fullName: true } },
-      closer: { select: { id: true, fullName: true } },
-      shiftStaffs: {
-        select: {
-          id: true,
-          staff: { select: { id: true, fullName: true } },
-        },
-      },
-    },
-    orderBy: { startTime: "desc" },
-    take: 80,
-  });
-}
-
-async function openShift({ branchId, name, openedBy }) {
-  return prisma.shift.create({
-    data: {
-      branchId: Number(branchId),
-      name,
-      startTime: new Date(),
-      openedBy: Number(openedBy),
-    },
-    select: {
-      id: true,
-      name: true,
-      status: true,
-      startTime: true,
-      branch: { select: { id: true, name: true } },
-      opener: { select: { id: true, fullName: true } },
-    },
-  });
-}
-
-async function closeShift(id, { closedBy }) {
-  return prisma.shift.update({
-    where: { id: Number(id) },
-    data: {
-      status: "CLOSED",
-      endTime: new Date(),
-      closedAt: new Date(),
-      closedBy: Number(closedBy),
-    },
-    select: {
-      id: true,
-      name: true,
-      status: true,
-      startTime: true,
-      endTime: true,
-      closedAt: true,
-      branch: { select: { id: true, name: true } },
-      opener: { select: { id: true, fullName: true } },
-      closer: { select: { id: true, fullName: true } },
-    },
-  });
-}
-
 async function listPosOrders({ branchIds, status }) {
   const orders = await prisma.posOrder.findMany({
     where: {
@@ -1118,7 +1043,6 @@ async function listPosOrders({ branchIds, status }) {
       branch: { select: { id: true, name: true } },
       customer: { select: CUSTOMER_CONTACT_SELECT },
       staff: { select: { id: true, fullName: true } },
-      shift: { select: { id: true, name: true, status: true } },
       items: {
         select: {
           id: true,
@@ -1159,7 +1083,7 @@ async function listPosOrders({ branchIds, status }) {
   return orders.map(normalizePosOrder);
 }
 
-async function createPosSale({ branchId, shiftId, staffId, customerId, paymentMethod, note, items, markAsPaid = true, discountCode, discountType, discountValue }) {
+async function createPosSale({ branchId, staffId, customerId, paymentMethod, note, items, markAsPaid = true, discountCode, discountType, discountValue }) {
   return prisma.$transaction(async (tx) => {
     const products = await tx.product.findMany({
       where: { id: { in: items.map((item) => Number(item.productId)) } },
@@ -1183,7 +1107,6 @@ async function createPosSale({ branchId, shiftId, staffId, customerId, paymentMe
       data: {
         branchId: Number(branchId),
         staffId: Number(staffId),
-        shiftId: Number(shiftId),
         customerId: customerId ? Number(customerId) : null,
         paymentMethod,
         status: markAsPaid ? "PAID" : "PENDING_PAYMENT",
@@ -1208,13 +1131,6 @@ async function createPosSale({ branchId, shiftId, staffId, customerId, paymentMe
       include: { items: true },
     });
 
-    if (markAsPaid) {
-      await tx.shift.update({
-        where: { id: Number(shiftId) },
-        data: { totalRevenue: { increment: totalAmount } },
-      });
-    }
-
     await notifyRole(tx, {
       roleName: ROLES.WAREHOUSE_STAFF,
       branchId: Number(branchId),
@@ -1238,7 +1154,6 @@ async function updatePosOrderStatus(id, { status }) {
       select: {
         id: true,
         branchId: true,
-        shiftId: true,
         totalAmount: true,
         status: true,
       },
@@ -1250,10 +1165,6 @@ async function updatePosOrderStatus(id, { status }) {
       await tx.payment.updateMany({
         where: { posOrderId: Number(id) },
         data: { status: "SUCCEEDED", paidAt: new Date() },
-      });
-      await tx.shift.update({
-        where: { id: current.shiftId },
-        data: { totalRevenue: { increment: current.totalAmount } },
       });
       await notifyRole(tx, {
         roleName: ROLES.WAREHOUSE_STAFF,
@@ -1412,95 +1323,6 @@ async function completePosPickRequest(id, { actorId }) {
   }
 
   return result.updated;
-}
-
-async function updateShift(id, { branchId, name, status, actorId }) {
-  const data = {};
-  if (branchId !== undefined) data.branchId = Number(branchId);
-  if (name !== undefined) data.name = name;
-  if (status !== undefined) data.status = status;
-  if (status === "CLOSED") {
-    data.endTime = new Date();
-    data.closedAt = new Date();
-    data.closedBy = Number(actorId);
-  }
-
-  return prisma.shift.update({
-    where: { id: Number(id) },
-    data,
-    select: {
-      id: true,
-      name: true,
-      status: true,
-      startTime: true,
-      endTime: true,
-      closedAt: true,
-      totalRevenue: true,
-      branch: { select: { id: true, name: true } },
-      opener: { select: { id: true, fullName: true } },
-      closer: { select: { id: true, fullName: true } },
-      shiftStaffs: {
-        select: {
-          id: true,
-          staff: { select: { id: true, fullName: true } },
-        },
-      },
-    },
-  });
-}
-
-async function assignShiftStaff(id, { staffId }) {
-  return prisma.$transaction(async (tx) => {
-    const shift = await tx.shift.findUnique({
-      where: { id: Number(id) },
-      select: {
-        id: true,
-        branchId: true,
-      },
-    });
-
-    if (!shift) return null;
-
-    const existingAssignment = await tx.shiftStaff.findFirst({
-      where: {
-        shiftId: Number(id),
-        staffId: Number(staffId),
-        leftAt: null,
-      },
-      select: { id: true },
-    });
-
-    if (!existingAssignment) {
-      await tx.shiftStaff.create({
-        data: {
-          shiftId: Number(id),
-          staffId: Number(staffId),
-        },
-      });
-    }
-
-    return tx.shift.findUnique({
-      where: { id: Number(id) },
-      select: {
-        id: true,
-        name: true,
-        status: true,
-        startTime: true,
-        endTime: true,
-        closedAt: true,
-        totalRevenue: true,
-        branch: { select: { id: true, name: true } },
-        opener: { select: { id: true, fullName: true } },
-        closer: { select: { id: true, fullName: true } },
-        shiftStaffs: {
-          select: {
-            id: true,
-            staff: { select: { id: true, fullName: true, email: true } },
-          },
-        },
-      },
-    });
-  });
 }
 
 const completeOnlinePickOrderSelect = {
@@ -2827,7 +2649,6 @@ async function getStaffSalesReport({ branchIds, branchId, limit = 20 }) {
       createdAt: true,
       branch: { select: { id: true, name: true } },
       staff: { select: { id: true, fullName: true, email: true } },
-      shift: { select: { id: true, name: true } },
       items: { select: { quantity: true } },
     },
     orderBy: { createdAt: "desc" },
@@ -3030,7 +2851,6 @@ async function getPosOrderInvoice({ branchIds, id }) {
         },
       },
       staff: { select: { id: true, fullName: true, email: true } },
-      shift: { select: { id: true, name: true, startTime: true, endTime: true, status: true } },
       items: {
         select: {
           id: true,
@@ -3197,7 +3017,6 @@ function deriveBranchIds(userScope) {
 
 export {
   cancelPosOrder,
-  closeShift,
   createCustomer,
   createFaultyProduct,
   createImportReceipt,
@@ -3207,7 +3026,6 @@ export {
   createStocktaking,
   createTransferRequest,
   escalateFaultyProductToBod,
-  assignShiftStaff,
   deriveBranchIds,
   findUserScope,
   getBranchPerformanceReport,
@@ -3238,13 +3056,10 @@ export {
   reportStocktakingDiscrepancy,
   reviewStocktakingDiscrepancy,
   listWarehousePickRequests,
-  listShifts,
   listSuppliers,
   listStocktakings,
   listTransfers,
   listWarehousesByScope,
-  openShift,
-  updateShift,
   markNotificationRead,
   sendBranchReport,
   updateOnlineOrderDetails,

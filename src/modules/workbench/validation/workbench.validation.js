@@ -61,7 +61,6 @@ const faultyCreateSchema = z.object({
 
 const posSaleCreateSchema = z.object({
   branchId: z.coerce.number().int().positive(),
-  shiftId: z.coerce.number().int().positive(),
   customerId: z.coerce.number().int().positive().optional(),
   paymentMethod: z.enum(["CASH", "CARD", "BANK_TRANSFER", "MOMO", "VNPAY"]),
   note: z.string().trim().max(500).optional(),
@@ -220,21 +219,6 @@ const procurementStatusUpdateSchema = z.object({
   })).optional(),
 });
 
-const shiftOpenSchema = z.object({
-  branchId: z.coerce.number().int().positive(),
-  name: z.string().trim().min(2).max(100),
-});
-
-const shiftUpdateSchema = z.object({
-  branchId: z.coerce.number().int().positive().optional(),
-  name: z.string().trim().min(2).max(100).optional(),
-  status: z.enum(["OPEN", "CLOSED"]).optional(),
-});
-
-const shiftAssignStaffSchema = z.object({
-  staffId: z.coerce.number().int().positive(),
-});
-
 const stocktakingStatusUpdateSchema = z.object({
   status: z.enum(["SUBMITTED", "CONFIRMED"]),
   note: z.string().trim().max(500).optional(),
@@ -307,9 +291,6 @@ export {
   procurementCreateSchema,
   procurementStatusUpdateSchema,
   branchReportSendSchema,
-  shiftAssignStaffSchema,
-  shiftOpenSchema,
-  shiftUpdateSchema,
   slowMovingInventoryQuerySchema,
   staffSalesQuerySchema,
   stocktakingStatusUpdateSchema,

@@ -52,32 +52,31 @@ model RolePermission {
 }
 
 model Branch {
-  id           Int           @id @default(autoincrement())
-  name         String        @db.VarChar(100)
-  address      String        @db.VarChar(255)
-  city         String?       @db.VarChar(100)
-  district     String?       @db.VarChar(100)
-  phone        String?       @db.VarChar(20)
-  email        String?       @db.VarChar(100)
-  openingHours String?       @map("opening_hours") @db.VarChar(120)
-  zaloUrl      String?       @map("zalo_url") @db.VarChar(500)
-  mapEmbedUrl  String?       @map("map_embed_url") @db.VarChar(1000)
-  storeType    StoreType     @default(AUTHORIZED) @map("store_type")
-  sortOrder    Int           @default(0) @map("sort_order")
-  managerId    Int?          @map("manager_id")
-  status       BranchStatus  @default(ACTIVE)
-  latitude     Decimal?      @db.Decimal(10, 7)
-  longitude    Decimal?      @db.Decimal(10, 7)
-  createdAt    DateTime      @default(now()) @map("created_at")
-  updatedAt    DateTime      @updatedAt @map("updated_at")
-  branchStaffs BranchStaff[]
+  id              Int              @id @default(autoincrement())
+  name            String           @db.VarChar(100)
+  address         String           @db.VarChar(255)
+  city            String?          @db.VarChar(100)
+  district        String?          @db.VarChar(100)
+  phone           String?          @db.VarChar(20)
+  email           String?          @db.VarChar(100)
+  openingHours    String?          @map("opening_hours") @db.VarChar(120)
+  zaloUrl         String?          @map("zalo_url") @db.VarChar(500)
+  mapEmbedUrl     String?          @map("map_embed_url") @db.VarChar(1000)
+  storeType       StoreType        @default(AUTHORIZED) @map("store_type")
+  sortOrder       Int              @default(0) @map("sort_order")
+  managerId       Int?             @map("manager_id")
+  status          BranchStatus     @default(ACTIVE)
+  latitude        Decimal?         @db.Decimal(10, 7)
+  longitude       Decimal?         @db.Decimal(10, 7)
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  branchStaffs    BranchStaff[]
   customerTickets CustomerTicket[]
-  manager      User?         @relation("BranchManager", fields: [managerId], references: [id])
-  orders       Order[]
-  posOrders    PosOrder[]
-  shifts       Shift[]
-  warehouses   Warehouse[]
-  images       BranchImage[]
+  manager         User?            @relation("BranchManager", fields: [managerId], references: [id])
+  orders          Order[]
+  posOrders       PosOrder[]
+  warehouses      Warehouse[]
+  images          BranchImage[]
 
   @@index([city, district], map: "idx_branches_location")
   @@index([status, sortOrder], map: "idx_branches_status_sort")
@@ -85,59 +84,54 @@ model Branch {
 }
 
 model User {
-  id                    Int                    @id @default(autoincrement())
-  roleId                Int                    @map("role_id")
-  fullName              String                 @map("full_name") @db.VarChar(100)
-  email                 String                 @unique @db.VarChar(100)
+  id                            Int                    @id @default(autoincrement())
+  roleId                        Int                    @map("role_id")
+  fullName                      String                 @map("full_name") @db.VarChar(100)
+  email                         String                 @unique @db.VarChar(100)
   // nullable: user login bằng Google sẽ không có password
-  password              String?                @db.VarChar(255)
-  status                UserStatus             @default(ACTIVE)
-  createdAt             DateTime               @default(now()) @map("created_at")
-  updatedAt             DateTime               @updatedAt @map("updated_at")
-  auditLogs             AuditLog[]
-  branchStaffs          BranchStaff[]
-  managedBranches       Branch[]               @relation("BranchManager")
-  carts                 Cart[]
-  faultyReported        FaultyProduct[]        @relation("FaultyReportedBy")
-  faultyResolved        FaultyProduct[]        @relation("FaultyResolvedBy")
-  importReceipts        ImportReceipt[]
-  inventoryTransactions InventoryTransaction[]
-  notifications         Notification[]
-  oauthAccounts         OAuthAccount[]
-  refreshTokens         RefreshToken[]
-  passwordResetCodes    PasswordResetCode[]
-  orderStatusChanges    OrderStatusHistory[]
-  assignedOrders        Order[]                @relation("OrderAssignedStaff")
-  orders                Order[]                @relation("OrderCustomer")
-  posOrdersCreated      PosOrder[]             @relation("PosOrderStaff")
-  posOrders             PosOrder[]             @relation("PosOrderCustomer")
-  profiles              Profile[]
-  shiftStaffs           ShiftStaff[]
-  closedShifts          Shift[]                @relation("ShiftClosedBy")
-  openedShifts          Shift[]                @relation("ShiftOpenedBy")
-  stocktakingsConfirmed Stocktaking[]          @relation("StocktakingConfirmedBy")
-  stocktakingsCreated   Stocktaking[]          @relation("StocktakingCreatedBy")
-  transfersApproved     TransferRequest[]      @relation("TransferApprovedBy")
-  transfersReceived     TransferRequest[]      @relation("TransferReceivedBy")
-  transfersRequested    TransferRequest[]      @relation("TransferRequestedBy")
-  role                  Role                   @relation(fields: [roleId], references: [id])
-  deletedAt             DateTime?              @map("deleted_at")
-  permissions           UserPermission[]
-  attendances           Attendance[]
-  payrolls              Payroll[]
-  contractsCreated      Contract[]             @relation("ContractCreatedBy")
-  contractsApproved     Contract[]             @relation("ContractApprovedBy")
-  appointments          Appointment[]          @relation("AppointmentCustomer")
-  diagnostics           DiagnosticResult[]     @relation("DiagnosticTechnician")
-  ticketsCreated        CustomerTicket[]       @relation("TicketCustomer")
-  ticketsAssignedService CustomerTicket[]      @relation("TicketAssignedService")
-  ticketsAssignedTech   CustomerTicket[]       @relation("TicketAssignedTech")
-  ticketsResolved       CustomerTicket[]       @relation("TicketResolvedBy")
-  chatSessions          ChatSession[]
-  procurementRequested  ProcurementRequest[]   @relation("ProcurementRequestedBy")
-  procurementSupervisorApproved ProcurementRequest[] @relation("ProcurementSupervisorApprovedBy")
-  procurementOpsReviewed ProcurementRequest[]  @relation("ProcurementOpsReviewedBy")
-  procurementBodApproved ProcurementRequest[]  @relation("ProcurementBodApprovedBy")
+  password                      String?                @db.VarChar(255)
+  status                        UserStatus             @default(ACTIVE)
+  createdAt                     DateTime               @default(now()) @map("created_at")
+  updatedAt                     DateTime               @updatedAt @map("updated_at")
+  auditLogs                     AuditLog[]
+  branchStaffs                  BranchStaff[]
+  managedBranches               Branch[]               @relation("BranchManager")
+  carts                         Cart[]
+  faultyReported                FaultyProduct[]        @relation("FaultyReportedBy")
+  faultyResolved                FaultyProduct[]        @relation("FaultyResolvedBy")
+  importReceipts                ImportReceipt[]
+  inventoryTransactions         InventoryTransaction[]
+  notifications                 Notification[]
+  oauthAccounts                 OAuthAccount[]
+  refreshTokens                 RefreshToken[]
+  passwordResetCodes            PasswordResetCode[]
+  orderStatusChanges            OrderStatusHistory[]
+  assignedOrders                Order[]                @relation("OrderAssignedStaff")
+  orders                        Order[]                @relation("OrderCustomer")
+  posOrdersCreated              PosOrder[]             @relation("PosOrderStaff")
+  posOrders                     PosOrder[]             @relation("PosOrderCustomer")
+  profiles                      Profile[]
+  stocktakingsConfirmed         Stocktaking[]          @relation("StocktakingConfirmedBy")
+  stocktakingsCreated           Stocktaking[]          @relation("StocktakingCreatedBy")
+  transfersApproved             TransferRequest[]      @relation("TransferApprovedBy")
+  transfersReceived             TransferRequest[]      @relation("TransferReceivedBy")
+  transfersRequested            TransferRequest[]      @relation("TransferRequestedBy")
+  role                          Role                   @relation(fields: [roleId], references: [id])
+  deletedAt                     DateTime?              @map("deleted_at")
+  permissions                   UserPermission[]
+  contractsCreated              Contract[]             @relation("ContractCreatedBy")
+  contractsApproved             Contract[]             @relation("ContractApprovedBy")
+  appointments                  Appointment[]          @relation("AppointmentCustomer")
+  diagnostics                   DiagnosticResult[]     @relation("DiagnosticTechnician")
+  ticketsCreated                CustomerTicket[]       @relation("TicketCustomer")
+  ticketsAssignedService        CustomerTicket[]       @relation("TicketAssignedService")
+  ticketsAssignedTech           CustomerTicket[]       @relation("TicketAssignedTech")
+  ticketsResolved               CustomerTicket[]       @relation("TicketResolvedBy")
+  chatSessions                  ChatSession[]
+  procurementRequested          ProcurementRequest[]   @relation("ProcurementRequestedBy")
+  procurementSupervisorApproved ProcurementRequest[]   @relation("ProcurementSupervisorApprovedBy")
+  procurementOpsReviewed        ProcurementRequest[]   @relation("ProcurementOpsReviewedBy")
+  procurementBodApproved        ProcurementRequest[]   @relation("ProcurementBodApprovedBy")
 
   @@map("users")
 }
@@ -220,45 +214,45 @@ model Category {
 }
 
 model Product {
-  id                    Int                    @id @default(autoincrement())
-  categoryId            Int                    @map("category_id")
-  name                  String                 @db.VarChar(200)
-  slug                  String                 @unique @db.VarChar(220)
-  sku                   String                 @unique @db.VarChar(50)
-  brand                 String?                @db.VarChar(100)
-  badge                 String?                @db.VarChar(80)
-  shortDescription      String?                @map("short_description") @db.VarChar(500)
-  description           String?
-  features              Json?
-  specifications        Json?
-  priceOnline           Decimal                @default(0) @map("price_online") @db.Decimal(15, 2)
-  pricePos              Decimal                @default(0) @map("price_pos") @db.Decimal(15, 2)
-  weight                Decimal?               @db.Decimal(8, 2)
-  warrantyMonths        Int?                   @map("warranty_months")
-  thumbnail             String?                @db.VarChar(500)
-  metaTitle             String?                @map("meta_title") @db.VarChar(200)
-  metaDescription       String?                @map("meta_description") @db.VarChar(300)
-  isFeatured            Boolean                @default(false) @map("is_featured")
-  sortOrder             Int                    @default(0) @map("sort_order")
-  displayStatus         WebDisplayStatus       @default(ACTIVE) @map("display_status")
-  status                ProductStatus          @default(DRAFT)
-  deletedAt             DateTime?              @map("deleted_at")
-  createdAt             DateTime               @default(now()) @map("created_at")
-  updatedAt             DateTime               @updatedAt @map("updated_at")
-  cartItems             CartItem[]
-  customerTicketProducts CustomerTicket[]
-  faultyProducts        FaultyProduct[]
-  importReceiptItems    ImportReceiptItem[]
-  inventories           Inventory[]
-  inventoryTransactions InventoryTransaction[]
-  orderItems            OrderItem[]
-  posOrderItems         PosOrderItem[]
-  images                ProductImage[]
-  variants              ProductVariant[]
-  category              Category               @relation(fields: [categoryId], references: [id])
-  stocktakingItems      StocktakingItem[]
+  id                      Int                      @id @default(autoincrement())
+  categoryId              Int                      @map("category_id")
+  name                    String                   @db.VarChar(200)
+  slug                    String                   @unique @db.VarChar(220)
+  sku                     String                   @unique @db.VarChar(50)
+  brand                   String?                  @db.VarChar(100)
+  badge                   String?                  @db.VarChar(80)
+  shortDescription        String?                  @map("short_description") @db.VarChar(500)
+  description             String?
+  features                Json?
+  specifications          Json?
+  priceOnline             Decimal                  @default(0) @map("price_online") @db.Decimal(15, 2)
+  pricePos                Decimal                  @default(0) @map("price_pos") @db.Decimal(15, 2)
+  weight                  Decimal?                 @db.Decimal(8, 2)
+  warrantyMonths          Int?                     @map("warranty_months")
+  thumbnail               String?                  @db.VarChar(500)
+  metaTitle               String?                  @map("meta_title") @db.VarChar(200)
+  metaDescription         String?                  @map("meta_description") @db.VarChar(300)
+  isFeatured              Boolean                  @default(false) @map("is_featured")
+  sortOrder               Int                      @default(0) @map("sort_order")
+  displayStatus           WebDisplayStatus         @default(ACTIVE) @map("display_status")
+  status                  ProductStatus            @default(DRAFT)
+  deletedAt               DateTime?                @map("deleted_at")
+  createdAt               DateTime                 @default(now()) @map("created_at")
+  updatedAt               DateTime                 @updatedAt @map("updated_at")
+  cartItems               CartItem[]
+  customerTicketProducts  CustomerTicket[]
+  faultyProducts          FaultyProduct[]
+  importReceiptItems      ImportReceiptItem[]
+  inventories             Inventory[]
+  inventoryTransactions   InventoryTransaction[]
+  orderItems              OrderItem[]
+  posOrderItems           PosOrderItem[]
+  images                  ProductImage[]
+  variants                ProductVariant[]
+  category                Category                 @relation(fields: [categoryId], references: [id])
+  stocktakingItems        StocktakingItem[]
   procurementRequestItems ProcurementRequestItem[]
-  transferRequestItems  TransferRequestItem[]
+  transferRequestItems    TransferRequestItem[]
 
   @@index([status], map: "idx_products_status")
   @@index([categoryId], map: "idx_products_category")
@@ -319,15 +313,15 @@ model BranchImage {
 }
 
 model Supplier {
-  id             Int             @id @default(autoincrement())
-  name           String          @db.VarChar(150)
-  contactName    String?         @map("contact_name") @db.VarChar(100)
-  phone          String?         @db.VarChar(20)
-  email          String?         @db.VarChar(100)
-  address        String?         @db.VarChar(255)
-  status         SupplierStatus  @default(ACTIVE)
-  createdAt      DateTime        @default(now()) @map("created_at")
-  importReceipts ImportReceipt[]
+  id                  Int                  @id @default(autoincrement())
+  name                String               @db.VarChar(150)
+  contactName         String?              @map("contact_name") @db.VarChar(100)
+  phone               String?              @db.VarChar(20)
+  email               String?              @db.VarChar(100)
+  address             String?              @db.VarChar(255)
+  status              SupplierStatus       @default(ACTIVE)
+  createdAt           DateTime             @default(now()) @map("created_at")
+  importReceipts      ImportReceipt[]
   procurementRequests ProcurementRequest[]
 
   @@map("suppliers")
@@ -463,40 +457,6 @@ model TransferRequestItem {
   @@map("transfer_request_items")
 }
 
-model Shift {
-  id           Int          @id @default(autoincrement())
-  branchId     Int          @map("branch_id")
-  name         String       @db.VarChar(100)
-  startTime    DateTime     @map("start_time")
-  endTime      DateTime?    @map("end_time")
-  openedBy     Int          @map("opened_by")
-  closedBy     Int?         @map("closed_by")
-  closedAt     DateTime?    @map("closed_at")
-  totalRevenue Decimal      @default(0) @map("total_revenue") @db.Decimal(15, 2)
-  status       ShiftStatus  @default(OPEN)
-  createdAt    DateTime     @default(now()) @map("created_at")
-  posOrders    PosOrder[]
-  shiftStaffs  ShiftStaff[]
-  branch       Branch       @relation(fields: [branchId], references: [id])
-  closer       User?        @relation("ShiftClosedBy", fields: [closedBy], references: [id])
-  opener       User         @relation("ShiftOpenedBy", fields: [openedBy], references: [id])
-
-  @@index([branchId, status], map: "idx_shifts_branch_status")
-  @@map("shifts")
-}
-
-model ShiftStaff {
-  id       Int       @id @default(autoincrement())
-  shiftId  Int       @map("shift_id")
-  staffId  Int       @map("staff_id")
-  joinedAt DateTime  @default(now()) @map("joined_at")
-  leftAt   DateTime? @map("left_at")
-  shift    Shift     @relation(fields: [shiftId], references: [id])
-  staff    User      @relation(fields: [staffId], references: [id])
-
-  @@map("shift_staffs")
-}
-
 model BranchStaff {
   id         Int      @id @default(autoincrement())
   branchId   Int      @map("branch_id")
@@ -513,7 +473,6 @@ model PosOrder {
   id                    Int                    @id @default(autoincrement())
   branchId              Int                    @map("branch_id")
   staffId               Int                    @map("staff_id")
-  shiftId               Int                    @map("shift_id")
   customerId            Int?                   @map("customer_id")
   totalAmount           Decimal                @default(0) @map("total_amount") @db.Decimal(15, 2)
   paymentMethod         PosPaymentMethod       @map("payment_method")
@@ -525,11 +484,9 @@ model PosOrder {
   items                 PosOrderItem[]
   customerTickets       CustomerTicket[]
   branch                Branch                 @relation(fields: [branchId], references: [id])
-  shift                 Shift                  @relation(fields: [shiftId], references: [id])
   staff                 User                   @relation("PosOrderStaff", fields: [staffId], references: [id])
   customer              User?                  @relation("PosOrderCustomer", fields: [customerId], references: [id])
 
-  @@index([shiftId], map: "idx_pos_orders_shift")
   @@index([branchId, createdAt], map: "idx_pos_orders_branch_date")
   @@index([customerId], map: "idx_pos_orders_customer")
   @@map("pos_orders")
@@ -676,33 +633,33 @@ model FaultyProduct {
 }
 
 model CustomerTicket {
-  id                Int           @id @default(autoincrement())
-  customerId        Int?          @map("customer_id")
-  branchId          Int?          @map("branch_id")
-  orderId           Int?          @map("order_id")
-  posOrderId        Int?          @map("pos_order_id")
-  productId         Int?          @map("product_id")
-  assignedServiceId Int?          @map("assigned_service_id")
-  assignedTechId    Int?          @map("assigned_tech_id")
-  resolvedBy        Int?          @map("resolved_by")
-  type              TicketType    @default(GENERAL)
-  status            TicketStatus  @default(OPEN)
-  subject           String        @db.VarChar(200)
+  id                Int          @id @default(autoincrement())
+  customerId        Int?         @map("customer_id")
+  branchId          Int?         @map("branch_id")
+  orderId           Int?         @map("order_id")
+  posOrderId        Int?         @map("pos_order_id")
+  productId         Int?         @map("product_id")
+  assignedServiceId Int?         @map("assigned_service_id")
+  assignedTechId    Int?         @map("assigned_tech_id")
+  resolvedBy        Int?         @map("resolved_by")
+  type              TicketType   @default(GENERAL)
+  status            TicketStatus @default(OPEN)
+  subject           String       @db.VarChar(200)
   message           String
   resolution        String?
-  source            String?       @db.VarChar(100)
+  source            String?      @db.VarChar(100)
   metadata          Json?
-  createdAt         DateTime      @default(now()) @map("created_at")
-  updatedAt         DateTime      @updatedAt @map("updated_at")
-  resolvedAt        DateTime?     @map("resolved_at")
-  branch            Branch?       @relation(fields: [branchId], references: [id])
-  customer          User?         @relation("TicketCustomer", fields: [customerId], references: [id])
-  assignedService   User?         @relation("TicketAssignedService", fields: [assignedServiceId], references: [id])
-  assignedTech      User?         @relation("TicketAssignedTech", fields: [assignedTechId], references: [id])
-  resolver          User?         @relation("TicketResolvedBy", fields: [resolvedBy], references: [id])
-  order             Order?        @relation(fields: [orderId], references: [id])
-  posOrder          PosOrder?     @relation(fields: [posOrderId], references: [id])
-  product           Product?      @relation(fields: [productId], references: [id])
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+  resolvedAt        DateTime?    @map("resolved_at")
+  branch            Branch?      @relation(fields: [branchId], references: [id])
+  customer          User?        @relation("TicketCustomer", fields: [customerId], references: [id])
+  assignedService   User?        @relation("TicketAssignedService", fields: [assignedServiceId], references: [id])
+  assignedTech      User?        @relation("TicketAssignedTech", fields: [assignedTechId], references: [id])
+  resolver          User?        @relation("TicketResolvedBy", fields: [resolvedBy], references: [id])
+  order             Order?       @relation(fields: [orderId], references: [id])
+  posOrder          PosOrder?    @relation(fields: [posOrderId], references: [id])
+  product           Product?     @relation(fields: [productId], references: [id])
 
   @@index([branchId, status], map: "idx_customer_tickets_branch_status")
   @@index([customerId, createdAt], map: "idx_customer_tickets_customer_date")
@@ -711,29 +668,29 @@ model CustomerTicket {
 }
 
 model ProcurementRequest {
-  id                    Int                    @id @default(autoincrement())
-  warehouseId           Int                    @map("warehouse_id")
-  supplierId            Int?                   @map("supplier_id")
-  requestedBy           Int                    @map("requested_by")
-  supervisorApprovedBy  Int?                   @map("supervisor_approved_by")
-  opsReviewedBy         Int?                   @map("ops_reviewed_by")
-  bodApprovedBy         Int?                   @map("bod_approved_by")
-  importReceiptId       Int?                   @unique @map("import_receipt_id")
-  status                ProcurementStatus      @default(PENDING_SUPERVISOR_APPROVAL)
-  note                  String?
-  createdAt             DateTime               @default(now()) @map("created_at")
-  supervisorApprovedAt  DateTime?              @map("supervisor_approved_at")
-  opsReviewedAt         DateTime?              @map("ops_reviewed_at")
-  bodApprovedAt         DateTime?              @map("bod_approved_at")
-  completedAt           DateTime?              @map("completed_at")
-  warehouse             Warehouse              @relation(fields: [warehouseId], references: [id])
-  supplier              Supplier?              @relation(fields: [supplierId], references: [id])
-  requester             User                   @relation("ProcurementRequestedBy", fields: [requestedBy], references: [id])
-  supervisorApprover    User?                  @relation("ProcurementSupervisorApprovedBy", fields: [supervisorApprovedBy], references: [id])
-  opsReviewer           User?                  @relation("ProcurementOpsReviewedBy", fields: [opsReviewedBy], references: [id])
-  bodApprover           User?                  @relation("ProcurementBodApprovedBy", fields: [bodApprovedBy], references: [id])
-  importReceipt         ImportReceipt?         @relation("ProcurementImportReceipt", fields: [importReceiptId], references: [id])
-  items                 ProcurementRequestItem[]
+  id                   Int                      @id @default(autoincrement())
+  warehouseId          Int                      @map("warehouse_id")
+  supplierId           Int?                     @map("supplier_id")
+  requestedBy          Int                      @map("requested_by")
+  supervisorApprovedBy Int?                     @map("supervisor_approved_by")
+  opsReviewedBy        Int?                     @map("ops_reviewed_by")
+  bodApprovedBy        Int?                     @map("bod_approved_by")
+  importReceiptId      Int?                     @unique @map("import_receipt_id")
+  status               ProcurementStatus        @default(PENDING_SUPERVISOR_APPROVAL)
+  note                 String?
+  createdAt            DateTime                 @default(now()) @map("created_at")
+  supervisorApprovedAt DateTime?                @map("supervisor_approved_at")
+  opsReviewedAt        DateTime?                @map("ops_reviewed_at")
+  bodApprovedAt        DateTime?                @map("bod_approved_at")
+  completedAt          DateTime?                @map("completed_at")
+  warehouse            Warehouse                @relation(fields: [warehouseId], references: [id])
+  supplier             Supplier?                @relation(fields: [supplierId], references: [id])
+  requester            User                     @relation("ProcurementRequestedBy", fields: [requestedBy], references: [id])
+  supervisorApprover   User?                    @relation("ProcurementSupervisorApprovedBy", fields: [supervisorApprovedBy], references: [id])
+  opsReviewer          User?                    @relation("ProcurementOpsReviewedBy", fields: [opsReviewedBy], references: [id])
+  bodApprover          User?                    @relation("ProcurementBodApprovedBy", fields: [bodApprovedBy], references: [id])
+  importReceipt        ImportReceipt?           @relation("ProcurementImportReceipt", fields: [importReceiptId], references: [id])
+  items                ProcurementRequestItem[]
 
   @@index([warehouseId, status], map: "idx_procurement_requests_warehouse_status")
   @@index([status, createdAt], map: "idx_procurement_requests_status_date")
@@ -741,13 +698,13 @@ model ProcurementRequest {
 }
 
 model ProcurementRequestItem {
-  id                   Int                 @id @default(autoincrement())
-  requestId            Int                 @map("request_id")
-  productId            Int                 @map("product_id")
+  id                   Int                @id @default(autoincrement())
+  requestId            Int                @map("request_id")
+  productId            Int                @map("product_id")
   quantity             Int
-  estimatedImportPrice Decimal             @default(0) @map("estimated_import_price") @db.Decimal(15, 2)
-  request              ProcurementRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  product              Product             @relation(fields: [productId], references: [id])
+  estimatedImportPrice Decimal            @default(0) @map("estimated_import_price") @db.Decimal(15, 2)
+  request              ProcurementRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  product              Product            @relation(fields: [productId], references: [id])
 
   @@unique([requestId, productId], name: "uq_procurement_request_product")
   @@map("procurement_request_items")
@@ -984,17 +941,17 @@ model Article {
 }
 
 model ChatSession {
-  id          Int               @id @default(autoincrement())
-  publicId    String            @unique @default(uuid()) @map("public_id") @db.VarChar(50)
-  customerId  Int?              @map("customer_id")
-  title       String?           @db.VarChar(200)
-  status      ChatSessionStatus @default(ACTIVE)
-  locale      String?           @db.VarChar(20)
-  metadata    Json?
-  createdAt   DateTime          @default(now()) @map("created_at")
-  updatedAt   DateTime          @updatedAt @map("updated_at")
-  customer    User?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  messages    ChatMessage[]
+  id         Int               @id @default(autoincrement())
+  publicId   String            @unique @default(uuid()) @map("public_id") @db.VarChar(50)
+  customerId Int?              @map("customer_id")
+  title      String?           @db.VarChar(200)
+  status     ChatSessionStatus @default(ACTIVE)
+  locale     String?           @db.VarChar(20)
+  metadata   Json?
+  createdAt  DateTime          @default(now()) @map("created_at")
+  updatedAt  DateTime          @updatedAt @map("updated_at")
+  customer   User?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  messages   ChatMessage[]
 
   @@index([customerId, createdAt], map: "idx_chat_sessions_customer_date")
   @@index([status, updatedAt], map: "idx_chat_sessions_status_updated")
@@ -1002,18 +959,18 @@ model ChatSession {
 }
 
 model ChatMessage {
-  id         Int             @id @default(autoincrement())
-  publicId   String          @unique @default(uuid()) @map("public_id") @db.VarChar(50)
-  sessionId  Int             @map("session_id")
-  role       ChatMessageRole
-  content    String
-  intent     String?         @db.VarChar(80)
-  actions    Json?
-  sources    Json?
-  toolCalls  Json?           @map("tool_calls")
-  metadata   Json?
-  createdAt  DateTime        @default(now()) @map("created_at")
-  session    ChatSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  id        Int             @id @default(autoincrement())
+  publicId  String          @unique @default(uuid()) @map("public_id") @db.VarChar(50)
+  sessionId Int             @map("session_id")
+  role      ChatMessageRole
+  content   String
+  intent    String?         @db.VarChar(80)
+  actions   Json?
+  sources   Json?
+  toolCalls Json?           @map("tool_calls")
+  metadata  Json?
+  createdAt DateTime        @default(now()) @map("created_at")
+  session   ChatSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt], map: "idx_chat_messages_session_date")
   @@map("chat_messages")
@@ -1181,11 +1138,6 @@ enum TransferStatus {
   CANCELLED
 }
 
-enum ShiftStatus {
-  OPEN
-  CLOSED
-}
-
 enum PosPaymentMethod {
   CASH
   CARD
@@ -1284,51 +1236,17 @@ enum ProcurementStatus {
   CANCELLED
 }
 
-model Attendance {
+model Candidate {
   id        Int      @id @default(autoincrement())
-  userId    Int      @map("user_id")
-  date      DateTime @db.Date
-  checkIn   DateTime @map("check_in")
-  checkOut  DateTime? @map("check_out")
-  status    String   @default("PRESENT") @db.VarChar(50)
-  note      String?
+  fullName  String   @map("full_name") @db.VarChar(100)
+  email     String   @db.VarChar(100)
+  phone     String?  @db.VarChar(20)
+  position  String   @db.VarChar(100)
+  status    String   @default("NEW") @db.VarChar(50)
+  resumeUrl String?  @map("resume_url") @db.VarChar(500)
+  notes     String?
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, date], map: "idx_attendance_user_date")
-  @@map("attendances")
-}
-
-model Payroll {
-  id          Int      @id @default(autoincrement())
-  userId      Int      @map("user_id")
-  month       Int
-  year        Int
-  baseSalary  Decimal  @map("base_salary") @db.Decimal(15, 2)
-  allowance   Decimal  @default(0) @db.Decimal(15, 2)
-  deduction   Decimal  @default(0) @db.Decimal(15, 2)
-  netSalary   Decimal  @map("net_salary") @db.Decimal(15, 2)
-  status      String   @default("DRAFT") @db.VarChar(50)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, month, year], name: "uq_payroll_user_month_year")
-  @@map("payrolls")
-}
-
-model Candidate {
-  id          Int      @id @default(autoincrement())
-  fullName    String   @map("full_name") @db.VarChar(100)
-  email       String   @db.VarChar(100)
-  phone       String?  @db.VarChar(20)
-  position    String   @db.VarChar(100)
-  status      String   @default("NEW") @db.VarChar(50)
-  resumeUrl   String?  @map("resume_url") @db.VarChar(500)
-  notes       String?
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("candidates")
 }
@@ -1350,50 +1268,50 @@ model Partner {
 }
 
 model Campaign {
-  id          Int      @id @default(autoincrement())
-  name        String   @db.VarChar(200)
-  partnerId   Int?     @map("partner_id")
-  budget      Decimal  @default(0) @db.Decimal(15, 2)
-  startDate   DateTime @map("start_date") @db.Date
-  endDate     DateTime @map("end_date") @db.Date
-  status      String   @default("DRAFT") @db.VarChar(50)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  partner     Partner? @relation(fields: [partnerId], references: [id])
-  leads       Lead[]
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(200)
+  partnerId Int?     @map("partner_id")
+  budget    Decimal  @default(0) @db.Decimal(15, 2)
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+  status    String   @default("DRAFT") @db.VarChar(50)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  partner   Partner? @relation(fields: [partnerId], references: [id])
+  leads     Lead[]
 
   @@map("campaigns")
 }
 
 model Contract {
-  id          Int      @id @default(autoincrement())
-  partnerId   Int      @map("partner_id")
-  title       String   @db.VarChar(200)
-  value       Decimal  @default(0) @db.Decimal(15, 2)
-  status      String   @default("PENDING") @db.VarChar(50)
-  signedDate  DateTime? @map("signed_date") @db.Date
-  createdBy   Int      @map("created_by")
-  approvedBy  Int?     @map("approved_by")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  partner     Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
-  creator     User     @relation("ContractCreatedBy", fields: [createdBy], references: [id])
-  approver    User?    @relation("ContractApprovedBy", fields: [approvedBy], references: [id])
+  id         Int       @id @default(autoincrement())
+  partnerId  Int       @map("partner_id")
+  title      String    @db.VarChar(200)
+  value      Decimal   @default(0) @db.Decimal(15, 2)
+  status     String    @default("PENDING") @db.VarChar(50)
+  signedDate DateTime? @map("signed_date") @db.Date
+  createdBy  Int       @map("created_by")
+  approvedBy Int?      @map("approved_by")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  partner    Partner   @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  creator    User      @relation("ContractCreatedBy", fields: [createdBy], references: [id])
+  approver   User?     @relation("ContractApprovedBy", fields: [approvedBy], references: [id])
 
   @@map("contracts")
 }
 
 model Lead {
-  id          Int       @id @default(autoincrement())
-  campaignId  Int?      @map("campaign_id")
-  name        String    @db.VarChar(100)
-  phone       String?   @db.VarChar(20)
-  email       String?   @db.VarChar(100)
-  status      String    @default("NEW") @db.VarChar(50)
-  source      String?   @db.VarChar(100)
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
-  campaign    Campaign? @relation(fields: [campaignId], references: [id])
+  id         Int       @id @default(autoincrement())
+  campaignId Int?      @map("campaign_id")
+  name       String    @db.VarChar(100)
+  phone      String?   @db.VarChar(20)
+  email      String?   @db.VarChar(100)
+  status     String    @default("NEW") @db.VarChar(50)
+  source     String?   @db.VarChar(100)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  campaign   Campaign? @relation(fields: [campaignId], references: [id])
 
   @@map("leads")
 }
@@ -1413,27 +1331,27 @@ model Appointment {
 }
 
 model DiagnosticResult {
-  id              Int      @id @default(autoincrement())
-  faultyProductId Int      @map("faulty_product_id")
-  technicianId    Int      @map("technician_id")
-  issue           String   @db.VarChar(500)
-  actionTaken     String?  @map("action_taken")
-  status          String   @default("COMPLETED") @db.VarChar(50)
-  createdAt       DateTime @default(now()) @map("created_at")
+  id              Int           @id @default(autoincrement())
+  faultyProductId Int           @map("faulty_product_id")
+  technicianId    Int           @map("technician_id")
+  issue           String        @db.VarChar(500)
+  actionTaken     String?       @map("action_taken")
+  status          String        @default("COMPLETED") @db.VarChar(50)
+  createdAt       DateTime      @default(now()) @map("created_at")
   faultyProduct   FaultyProduct @relation(fields: [faultyProductId], references: [id])
-  technician      User     @relation("DiagnosticTechnician", fields: [technicianId], references: [id])
+  technician      User          @relation("DiagnosticTechnician", fields: [technicianId], references: [id])
 
   @@map("diagnostic_results")
 }
 
 model Part {
-  id          Int      @id @default(autoincrement())
-  name        String   @db.VarChar(150)
-  sku         String   @unique @db.VarChar(100)
-  quantity    Int      @default(0)
-  price       Decimal  @default(0) @db.Decimal(15, 2)
-  status      String   @default("ACTIVE") @db.VarChar(50)
-  createdAt   DateTime @default(now()) @map("created_at")
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(150)
+  sku       String   @unique @db.VarChar(100)
+  quantity  Int      @default(0)
+  price     Decimal  @default(0) @db.Decimal(15, 2)
+  status    String   @default("ACTIVE") @db.VarChar(50)
+  createdAt DateTime @default(now()) @map("created_at")
 
   @@map("parts")
 }
