@@ -565,7 +565,7 @@ const HOME_SHOP_THE_LOOK_SECTION = {
       itemKey: "roborock-saros-20-sonic",
       title: "Roborock Saros 20 Sonic",
       subtitle: "Roborock Vietnam",
-      href: "/products/roborock-saros-20-sonic",
+      href: "/products/robot-hut-bui/roborock-saros-20-sonic",
       badge: "Flagship",
       imageUrl:
         "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168444/roborock/db-media/thumbnail-website-o-tech-6-eed229ae-3cfe-4281-b07a-731f31963a8b-1d271bfa7d1a.png",
@@ -583,7 +583,7 @@ const HOME_SHOP_THE_LOOK_SECTION = {
       itemKey: "roborock-saros-20",
       title: "Roborock Saros 20",
       subtitle: "Roborock Vietnam",
-      href: "/products/roborock-saros-20",
+      href: "/products/robot-hut-bui/roborock-saros-20",
       badge: "Flagship",
       imageUrl:
         "https://res.cloudinary.com/dklotqbdy/image/upload/v1783168447/roborock/db-media/thumbnail-roborock-1-4cdfa3b42fe8.png",
@@ -1548,10 +1548,11 @@ async function main() {
       ctaHref: "/products",
       sortOrder: 10,
       media: [{
-        role: "background",
-        mediaType: "IMAGE",
-        url: PRODUCTS_JSON[0]?.thumbnail,
-        alt: "Sản phẩm Roborock nổi bật",
+        role: "video",
+        mediaType: "VIDEO",
+        url: "https://res.cloudinary.com/dklotqbdy/video/upload/v1783168439/roborock/db-media/312177d5d70c4b0e93479f2be79f7baa-hd-1080p-7-2mbps-82170092-c31c94d6cda2.mp4",
+        posterUrl: PRODUCTS_JSON[0]?.thumbnail,
+        alt: "Video giới thiệu công nghệ Roborock",
       }],
     },
     {
@@ -1585,12 +1586,24 @@ async function main() {
       title: "Roborock Việt Nam",
       description: "Điều hướng mua sắm và hỗ trợ khách hàng.",
       sortOrder: 10,
+      media: [{
+        role: "logo",
+        mediaType: "IMAGE",
+        url: "https://roborock.com.vn/cdn/shop/files/logo.png?v=1724140218",
+        alt: "Roborock Việt Nam",
+      }],
     },
     {
       sectionKey: "customer-footer",
       title: "Roborock Việt Nam",
       description: "Sản phẩm chính hãng, bảo hành và hỗ trợ sau bán hàng.",
       sortOrder: 20,
+      media: [{
+        role: "logo",
+        mediaType: "IMAGE",
+        url: "https://roborock.com.vn/cdn/shop/files/logo.png?v=1724140218",
+        alt: "Roborock Việt Nam",
+      }],
     },
   ]) {
     await upsertStructuredPageSection(layoutPage.id, sectionDefinition);
@@ -1654,6 +1667,30 @@ async function main() {
     await prisma.clientVideo.update({ where: { id: existingDemoVideo.id }, data: demoVideoData });
   } else {
     await prisma.clientVideo.create({ data: demoVideoData });
+  }
+
+  const heroVideoData = {
+    pageKey: "home",
+    sectionKey: "home.hero",
+    title: "Video hero Roborock",
+    description: "Video giới thiệu công nghệ làm sạch Roborock trên trang chủ.",
+    videoUrl: demoVideoData.videoUrl,
+    posterUrl: null,
+    autoplay: true,
+    muted: true,
+    loop: true,
+    sortOrder: 1,
+    status: "ACTIVE",
+    deletedAt: null,
+  };
+  const existingHeroVideo = await prisma.clientVideo.findFirst({
+    where: { sectionKey: heroVideoData.sectionKey, title: heroVideoData.title },
+    select: { id: true },
+  });
+  if (existingHeroVideo) {
+    await prisma.clientVideo.update({ where: { id: existingHeroVideo.id }, data: heroVideoData });
+  } else {
+    await prisma.clientVideo.create({ data: heroVideoData });
   }
 
   const homeShopTheLookSection = resolveSeedMediaDeep(HOME_SHOP_THE_LOOK_SECTION);
