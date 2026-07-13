@@ -29,8 +29,6 @@ async function sendPasswordResetCode(email, code) {
     const mailer = getTransporter();
 
     await mailer.verify();
-    console.log("SMTP OK");
-
     return await mailer.sendMail({
       from: env.MAIL_FROM,
       to: email,

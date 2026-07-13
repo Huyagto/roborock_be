@@ -1,0 +1,3 @@
+import success from "@/shared/responses/success.js"; import * as s from "../service/stock-replenishment.service.js";
+const w=(m,f,c=200)=>async(req,res,next)=>{try{return success(res,c,m,await f(req));}catch(e){return next(e);}};
+export const list=w("Shortages retrieved",r=>s.list(r.user.id,r.validated)); export const get=w("Shortage retrieved",r=>s.get(r.user.id,r.params.id)); export const create=w("Shortage created",r=>s.create(r.user.id,r.validated),201); export const action=w("Shortage updated",r=>s.action(r.user.id,r.params.id,r.params.action,r.validated)); export const sources=w("Sources retrieved",r=>s.sources(r.user.id,r.params.id));

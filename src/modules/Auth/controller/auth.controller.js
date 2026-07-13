@@ -1,7 +1,7 @@
 import * as service from "@/modules/Auth/service/auth.service.js";
 import MESSAGES from "@/shared/constants/messages.js";
 import success from "@/shared/responses/success.js";
-import { registerRealtimeClient } from "@/shared/realtime/event-bus.js";
+import { assertRealtimeCapacity, registerRealtimeClient } from "@/shared/realtime/event-bus.js";
 import env from "@/config/env.js";
 
 function requestMeta(req) {
@@ -64,6 +64,11 @@ function setRefreshCookie(res, refreshToken) {
   });
 }
 
+function publicSession(result) {
+  const { refreshToken: _refreshToken, ...session } = result;
+  return session;
+}
+
 function clearRefreshCookie(res) {
   return res.clearCookie(env.AUTH_REFRESH_COOKIE_NAME, refreshCookieOptions());
 }
@@ -81,7 +86,7 @@ async function loginCustomer(req, res, next) {
   try {
     const result = await service.loginAs("customer", req.validated, requestMeta(req));
     setRefreshCookie(res, result.refreshToken);
-    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
+    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, publicSession(result));
   } catch (err) {
     next(err);
   }
@@ -91,7 +96,7 @@ async function loginStaff(req, res, next) {
   try {
     const result = await service.loginAs("staff", req.validated, requestMeta(req));
     setRefreshCookie(res, result.refreshToken);
-    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
+    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, publicSession(result));
   } catch (err) {
     next(err);
   }
@@ -101,7 +106,7 @@ async function loginAdmin(req, res, next) {
   try {
     const result = await service.loginAs("admin", req.validated, requestMeta(req));
     setRefreshCookie(res, result.refreshToken);
-    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
+    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, publicSession(result));
   } catch (err) {
     next(err);
   }
@@ -111,7 +116,7 @@ async function login(req, res, next) {
   try {
     const result = await service.login(req.validated, requestMeta(req));
     setRefreshCookie(res, result.refreshToken);
-    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
+    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, publicSession(result));
   } catch (err) {
     next(err);
   }
@@ -122,7 +127,7 @@ async function refresh(req, res, next) {
     const refreshToken = readRefreshToken(req);
     const result = await service.refreshAuthTokens(refreshToken, requestMeta(req));
     setRefreshCookie(res, result.refreshToken);
-    return success(res, 200, MESSAGES.AUTH.REFRESH_SUCCESS, result);
+    return success(res, 200, MESSAGES.AUTH.REFRESH_SUCCESS, publicSession(result));
   } catch (err) {
     next(err);
   }
@@ -172,23 +177,46 @@ async function permissions(req, res, next) {
   }
 }
 
-async function events(req, res) {
+async function events(req, res, next) {
+  try {
+    assertRealtimeCapacity(req.user, {
+      perUser: env.SSE_MAX_CONNECTIONS_PER_USER,
+      total: env.SSE_MAX_CONNECTIONS_TOTAL,
+    });
+  } catch (error) {
+    return next(error);
+  }
   res.set({
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
   });
   res.flushHeaders?.();
+  res.write("retry: 5000\n\n");
 
   const unregister = registerRealtimeClient(req.user, res);
   const heartbeat = setInterval(() => {
     res.write(": heartbeat\n\n");
   }, 25000);
 
-  req.on("close", () => {
+  let cleaned = false;
+  let maxLifetime;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
     clearInterval(heartbeat);
+    clearTimeout(maxLifetime);
     unregister();
-  });
+  };
+  maxLifetime = setTimeout(() => {
+    cleanup();
+    if (!res.writableEnded) res.end();
+  }, env.SSE_MAX_CONNECTION_MS);
+
+  req.once("close", cleanup);
+  res.once("error", cleanup);
+  return undefined;
 }
 
 async function changePassword(req, res, next) {
@@ -204,7 +232,7 @@ async function googleLogin(req, res, next) {
    
     const result = await service.loginWithGoogle(req.validated, requestMeta(req));
     setRefreshCookie(res, result.refreshToken);
-    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, result);
+    return success(res, 200, MESSAGES.AUTH.LOGIN_SUCCESS, publicSession(result));
   } catch (err) {
     next(err);
   }

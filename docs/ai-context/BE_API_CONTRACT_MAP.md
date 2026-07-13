@@ -174,7 +174,7 @@ Base path: `/api/workbench`
 - `POST /transfers`: body `fromWarehouseId,toWarehouseId,note?,items[]`
 - `PATCH /transfers/:id/status`: body `status`
 - `GET /import-receipts`
-- `POST /import-receipts`: body `warehouseId,supplierId,note?,items[]`
+  - Read-only legacy receipt history. There is no direct-create endpoint; use purchase-order goods receipts.
 - `GET /stocktakings`
 - `POST /stocktakings`: body `warehouseId,note?,items[]`
 - `PATCH /stocktakings/:id/status`: body `status,note?,items?`
@@ -228,13 +228,6 @@ Base path: `/api/workbench`
 - Authorization is permission-based with mixed `requirePermission` and `requireAnyPermission`.
 - Exact permission names are in `BE_RBAC_PERMISSION_MAP.md`.
 
-## HR
-Base path: `/api/hr`
-
-- `GET /candidates`, `POST /candidates`, `PATCH /candidates/:id`
-- Response: standard success envelope
-- Auth: bearer auth + permission-based (`hr.recruitment.*`)
-
 ## BOD
 Base path: `/api/bod`
 
@@ -249,7 +242,6 @@ Base path: `/api/bod`
 ## Tech
 Base path: `/api/tech`
 
-- `GET /appointments`
 - `GET /diagnostics`
 - `POST /diagnostics`
 - `POST /escalations`
@@ -272,3 +264,34 @@ Base path: `/api/payment`
 ## Endpoint usage notes
 - Client/public endpoints likely consumed by a separate frontend repo: `frontend verification needed`
 - Canonical ownership is singular: access management owns staff users, content management owns product administration, and client owns storefront product reads.
+# Workflow APIs added (2026-07-12)
+
+- `POST /payment/*` creates a durable payment attempt; provider callbacks are idempotent. `POST /payment/reconcile` expires/reconciles pending sandbox attempts.
+- `/stock-replenishment/shortages` manages shortage requests, source suggestions, inter-branch routing, and escalation to procurement.
+- `/purchase-orders` manages supplier confirmation. Goods receipts use `DRAFT -> COUNTED -> QC_PENDING -> POSTED`; only `POSTED` changes inventory. `Idempotency-Key` uniquely identifies a receipt.
+- `/after-sales/cases` manages return, exchange, warranty, evidence, sandbox refund, and a single linked replacement order.
+- `/supplier-returns` manages faulty-goods return from warehouse through Ops/BOD approval, RMA, shipment, supplier receipt, and settlement.
+- Goods receipts and supplier returns expose URL-based evidence endpoints. Transfer discrepancy status creates a durable discrepancy record with an item snapshot.
+- New workflow endpoints use granular permissions (`stock_shortage.*`, `purchase_order.*`, `goods_receipt.*`, `after_sales.*`, `supplier_return.*`) instead of the generic approval permission.
+# Deep workflow additions (2026-07-12)
+
+- `GET /workbench/inventory-allocations`: list scoped allocation proposals.
+- `POST /workbench/inventory-allocations/:id/action`: Warehouse confirms or cancels a proposal.
+- `POST /workbench/transfers/:id/discrepancies/:discrepancyId/resolve`: Operations resolves missing stock with `WRITE_OFF_LOSS`, `RECEIVE_FOUND`, or `RETURN_TO_SOURCE` and item quantities.
+- Purchase-order receipt creation accepts supplier invoice metadata, shipping/other costs, lot number and serial numbers.
+- Payment reconciliation also runs through `PAYMENT_RECONCILIATION_CRON` when `PAYMENT_RECONCILIATION_ENABLED` is enabled.
+- `GET /payment/reconciliation-runs`: returns persisted manual/scheduled reconciliation summaries.
+- `GET /workbench/transfers` includes immutable `movements` with per-product receipt/dispatch quantities.
+
+# Closed-loop API rules (2026-07-13)
+
+- Completing online/POS picking assigns physical serials and consumes the confirmed allocation in the same transaction.
+- Cancelling an approved, not-yet-dispatched transfer releases source reservation. Shipping transfers can no longer be cancelled after physical dispatch.
+- Transfer discrepancy resolution rejects partial, duplicate or excess coverage.
+- After-sales creation validates completed-sale eligibility, remaining claim quantity, warranty period and exact serial ownership.
+- After-sales receive posts faulty stock; repair completion releases it. Refund amount is capped by both the paid amount and the case-item value.
+- Supplier return `settle` accepts one or more typed settlement rows without exceeding each return item. `receive-replacement` accepts unique settlement receipts and requires `supplier_return.receive_replacement`.
+- After-sales creation accepts `componentType`, original-box/seal declarations and unauthorized-repair disclosure. Main-device warranty/exchange requires a serial; exchange expires after 15 days.
+- `GET /after-sales/my-warranty-items` returns one customer-owned physical item per quantity/serial from delivered online orders and completed POS orders, including component coverage and linked after-sales cases.
+- Reject actions require `rejectionReasonCode`. Exceptional return approval is exposed only through `after_sales.exception_approve` and remains BOD-only in the backend workflow.
+- Supplier settlement accepts a `referenceCode`; replacement receipt identifies the exact immutable `settlementId` rather than a product aggregate.

@@ -1,0 +1,13 @@
+import { Router } from "express";
+import { authMiddleware, requireAnyPermission, validate } from "@/middleware/index.js";
+import * as controller from "../controller/purchase-orders.controller.js";
+import * as validation from "../validation/purchase-orders.validation.js";
+const router = Router();
+router.use(authMiddleware);
+router.get("/", requireAnyPermission("purchase_order.read", "goods_receipt.read"), validate(validation.listSchema, "query"), controller.list);
+router.get("/:id", requireAnyPermission("purchase_order.read", "goods_receipt.read"), controller.get);
+router.post("/:id/actions/:action", requireAnyPermission("purchase_order.send", "purchase_order.confirm"), validate(validation.actionSchema), controller.action);
+router.post("/:id/receipts", requireAnyPermission("goods_receipt.create"), validate(validation.receiptSchema), controller.createReceipt);
+router.post("/:id/receipts/:receiptId/evidence", requireAnyPermission("goods_receipt.create", "goods_receipt.qc"), validate(validation.evidenceSchema), controller.addReceiptEvidence);
+router.post("/:id/receipts/:receiptId/actions/:action", requireAnyPermission("goods_receipt.count", "goods_receipt.qc", "goods_receipt.post"), controller.receiptAction);
+export default router;

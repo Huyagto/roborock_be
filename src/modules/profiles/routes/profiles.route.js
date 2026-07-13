@@ -1,29 +1,28 @@
 import express from "express";
 import * as controller from "@/modules/profiles/controller/profiles.controller.js";
 import * as validation from "@/modules/profiles/validation/profiles.validation.js";
-import { authMiddleware, requireRole, validate } from "@/middleware/index.js";
-import { ROLES } from "@/shared/constants/roles.js";
+import { authMiddleware, requirePermission, validate } from "@/middleware/index.js";
 
 const router = express.Router();
 
 router.get(
   "/",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("profile.read"),
   controller.getAll
 );
 
 router.get(
   "/:id",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("profile.read"),
   controller.getById
 );
 
 router.post(
   "/",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("profile.update"),
   validate(validation.createProfileSchema),
   controller.create
 );
@@ -31,7 +30,7 @@ router.post(
 router.put(
   "/:id",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("profile.update"),
   validate(validation.updateProfileSchema),
   controller.update
 );
@@ -39,14 +38,14 @@ router.put(
 router.delete(
   "/:id",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("profile.update"),
   controller.remove
 );
 
 router.patch(
   "/:id/set-default",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("profile.update"),
   controller.setDefault
 );
 

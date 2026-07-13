@@ -1,7 +1,7 @@
 import express from "express";
 import * as controller from "@/modules/client/controller/client.controller.js";
 import * as validation from "@/modules/client/validation/client.validation.js";
-import { authMiddleware, mediaUpload, validate } from "@/middleware/index.js";
+import { authMiddleware, createRateLimiter, customerMediaUpload, validate, validateUploadSignatures } from "@/middleware/index.js";
 
 const router = express.Router();
 
@@ -18,7 +18,7 @@ router.get("/notifications", authMiddleware, controller.listNotifications);
 router.patch("/notifications/:id/read", authMiddleware, controller.markNotificationRead);
 router.get("/tickets", authMiddleware, validate(validation.customerTicketQuerySchema, "query"), controller.listCustomerTickets);
 router.get("/tickets/:id/attachments", authMiddleware, controller.listCustomerTicketAttachments);
-router.post("/tickets/:id/attachments", authMiddleware, mediaUpload.array("files", 5), controller.uploadCustomerTicketAttachments);
+router.post("/tickets/:id/attachments", authMiddleware, createRateLimiter({ windowMs: 60_000, max: 10 }), customerMediaUpload.array("files", 5), validateUploadSignatures, controller.uploadCustomerTicketAttachments);
 router.post("/support-assistant/analyze", authMiddleware, validate(validation.supportAssistantAnalyzeSchema), controller.analyzeSupportAssistant);
 router.post("/support-assistant/tickets", authMiddleware, validate(validation.supportAssistantTicketCreateSchema), controller.createCustomerTicketWithAssistant);
 router.post("/tickets", authMiddleware, validate(validation.customerTicketCreateSchema), controller.createCustomerTicket);

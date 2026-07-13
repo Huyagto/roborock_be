@@ -2,7 +2,7 @@ import express from "express";
 
 import prisma from "@/config/prisma.js";
 import { verifyAccessToken } from "@/config/jwt.js";
-import { validate } from "@/middleware/index.js";
+import { createRateLimiter, validate } from "@/middleware/index.js";
 
 import * as controller from "../controller/chat.controller.js";
 import * as validation from "../validation/chat.validation.js";
@@ -39,9 +39,10 @@ async function optionalAuth(req, res, next) {
 }
 
 router.use(optionalAuth);
+const chatLimiter = createRateLimiter({ windowMs: 60_000, max: 30, code: "CHAT_RATE_LIMITED" });
 
-router.post("/sessions", validate(validation.createChatSessionSchema), controller.createSession);
-router.post("/messages", validate(validation.chatMessageSchema), controller.sendMessage);
+router.post("/sessions", chatLimiter, validate(validation.createChatSessionSchema), controller.createSession);
+router.post("/messages", chatLimiter, validate(validation.chatMessageSchema), controller.sendMessage);
 router.get("/sessions/:id/messages", validate(validation.chatSessionMessagesParamsSchema, "params"), controller.listMessages);
 
 export default router;

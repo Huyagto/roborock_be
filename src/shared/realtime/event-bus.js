@@ -1,5 +1,18 @@
 const clients = new Map();
 
+function getConnectionCount() {
+  let total = 0;
+  for (const userClients of clients.values()) total += userClients.size;
+  return total;
+}
+
+function assertRealtimeCapacity(user, { perUser = 3, total = 1000 } = {}) {
+  const userCount = clients.get(Number(user.id))?.size || 0;
+  if (userCount >= perUser || getConnectionCount() >= total) {
+    throw { status: 429, code: "SSE_CONNECTION_LIMIT", message: "Too many realtime connections" };
+  }
+}
+
 function eventPayload(type, data = {}, actor = null, scope = {}) {
   return {
     eventId: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -12,8 +25,10 @@ function eventPayload(type, data = {}, actor = null, scope = {}) {
 }
 
 function writeEvent(res, event) {
+  if (res.destroyed || res.writableEnded) return false;
   res.write(`event: ${event.type}\n`);
   res.write(`data: ${JSON.stringify(event)}\n\n`);
+  return true;
 }
 
 function registerRealtimeClient(user, res) {
@@ -59,4 +74,4 @@ function publishToRole(role, type, data = {}, actor = null, scope = {}) {
   return event;
 }
 
-export { eventPayload, publishToRole, publishToUser, registerRealtimeClient };
+export { assertRealtimeCapacity, eventPayload, getConnectionCount, publishToRole, publishToUser, registerRealtimeClient };

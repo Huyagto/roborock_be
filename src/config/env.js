@@ -2,13 +2,29 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+const configuredCorsOrigins = String(process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/$/, ""))
+  .filter(Boolean);
+if (process.env.NODE_ENV === "production" && !configuredCorsOrigins.length) {
+  throw new Error("CORS_ORIGINS is required in production");
+}
+if (configuredCorsOrigins.includes("*")) {
+  throw new Error("CORS_ORIGINS cannot contain '*' when credentials are enabled");
+}
+
 const env = {
   PORT: process.env.PORT || 5000,
-  CORS_ORIGINS: (process.env.CORS_ORIGINS || "http://localhost:3000,http://127.0.0.1:3000")
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+  CORS_ORIGINS: configuredCorsOrigins.length
+    ? configuredCorsOrigins
+    : ["http://localhost:3000", "http://127.0.0.1:3000"],
   REQUEST_LOGGING: process.env.REQUEST_LOGGING === "true",
+  ERROR_LOG_STDOUT: process.env.ERROR_LOG_STDOUT !== "false",
+  SSE_MAX_CONNECTIONS_PER_USER: Number(process.env.SSE_MAX_CONNECTIONS_PER_USER || 3),
+  SSE_MAX_CONNECTIONS_TOTAL: Number(process.env.SSE_MAX_CONNECTIONS_TOTAL || 1000),
+  SSE_MAX_CONNECTION_MS: Number(process.env.SSE_MAX_CONNECTION_MS || 2 * 60 * 60 * 1000),
+  PAYMENT_RECONCILIATION_ENABLED: process.env.PAYMENT_RECONCILIATION_ENABLED !== "false",
+  PAYMENT_RECONCILIATION_CRON: process.env.PAYMENT_RECONCILIATION_CRON || "*/10 * * * *",
 
   JWT_SECRET: process.env.JWT_SECRET,
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET,

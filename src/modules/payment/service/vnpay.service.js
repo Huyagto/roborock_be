@@ -45,7 +45,6 @@ function createVnpayPayment({ orderId, amount, description, ipAddress }) {
     vnp_Version: "2.1.0",
   };
   const signData = createSignedQuery(params);
-  console.log("VNPAY signData:", signData);
   const secureHash = createVnpaySecureHash(signData, env.VNPAY_HASH_SECRET);
   const separator = env.VNPAY_URL.includes("?") ? "&" : "?";
 
@@ -71,4 +70,25 @@ function verifyVnpayCallback(query = {}) {
   };
 }
 
-export { createVnpayPayment, verifyVnpayCallback };
+async function queryVnpayPayment({ providerReference, transactionDate, orderInfo, ipAddress = "127.0.0.1" }) {
+  requireVnpayConfig();
+  const createDate = formatVnpayDate();
+  const params = {
+    vnp_RequestId: `${Date.now()}`.slice(-12), vnp_Version: "2.1.0", vnp_Command: "querydr",
+    vnp_TmnCode: env.VNPAY_TMN_CODE, vnp_TxnRef: String(providerReference),
+    vnp_TransactionDate: transactionDate, vnp_CreateDate: createDate,
+    vnp_IpAddr: normalizeClientIp(ipAddress), vnp_OrderInfo: orderInfo || `Query ${providerReference}`,
+  };
+  const signData = [params.vnp_RequestId, params.vnp_Version, params.vnp_Command, params.vnp_TmnCode, params.vnp_TxnRef, params.vnp_TransactionDate, params.vnp_CreateDate, params.vnp_IpAddr, params.vnp_OrderInfo].join("|");
+  params.vnp_SecureHash = createVnpaySecureHash(signData, env.VNPAY_HASH_SECRET);
+  const endpoint = process.env.VNPAY_QUERY_URL || "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction";
+  const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params) });
+  const raw = await response.json().catch(() => ({}));
+  if (!response.ok) throw { status: 502, code: "VNPAY_QUERY_FAILED", message: "VNPAY query request failed" };
+  const responseSignData = [raw.vnp_ResponseId, raw.vnp_Command, raw.vnp_ResponseCode, raw.vnp_Message, raw.vnp_TmnCode, raw.vnp_TxnRef, raw.vnp_Amount, raw.vnp_BankCode, raw.vnp_PayDate, raw.vnp_TransactionNo, raw.vnp_TransactionType, raw.vnp_TransactionStatus, raw.vnp_OrderInfo, raw.vnp_PromotionCode, raw.vnp_PromotionAmount].map((value) => value ?? "").join("|");
+  const valid = safelyCompareHash(raw.vnp_SecureHash, createVnpaySecureHash(responseSignData, env.VNPAY_HASH_SECRET));
+  if (!valid) throw { status: 502, code: "VNPAY_QUERY_INVALID_SIGNATURE", message: "Invalid VNPAY query response signature" };
+  return { pending: raw.vnp_ResponseCode === "00" && ["01", "05", "06"].includes(raw.vnp_TransactionStatus), succeeded: raw.vnp_ResponseCode === "00" && raw.vnp_TransactionStatus === "00", failed: raw.vnp_ResponseCode === "00" && !["00", "01", "05", "06"].includes(raw.vnp_TransactionStatus), amount: Number(raw.vnp_Amount || 0) / 100, transaction: raw.vnp_TransactionNo, raw };
+}
+
+export { createVnpayPayment, queryVnpayPayment, verifyVnpayCallback };

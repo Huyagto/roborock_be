@@ -81,13 +81,11 @@
 
 ## Customer service / tech models
 - `CustomerTicket`
-- `Appointment`
 - `DiagnosticResult`
 - `Part`
 - likely evidence/media references connect through `MediaAsset` or related metadata in tech controller logic
 
-## HR / business models
-- `Candidate`
+## Business models
 - `Partner`
 - `Campaign`
 - `Lead`
@@ -158,3 +156,30 @@
 
 ## FE dependency note
 - Which frontend screens use which tables is not fully inferable here: `frontend verification needed`
+# Workflow entities added (2026-07-12)
+
+- Payments: `payment_attempts`, `payment_callback_events`.
+- Replenishment: `stock_shortage_requests`, `stock_shortage_items`, `stock_shortage_histories`, `inventory_alerts`.
+- Procurement: `purchase_orders`, `purchase_order_items`; `import_receipts` now supports receipt code and receive/QC/post states.
+- After sales: `after_sales_cases`, histories, refunds, evidence, and `replacement_order_links`.
+- Supplier returns: `supplier_return_cases`, items, and histories.
+- Workflow documents: `import_receipt_evidence`, `supplier_return_evidence`; transfer exceptions are stored in `transfer_discrepancies`.
+- Inventory can remain negative by business design. Negative stock raises operational alerts/shortage requests instead of blocking demand.
+# Deep workflow storage additions (2026-07-12)
+
+- `transfer_discrepancies`: resolution type and resolution item snapshot.
+- `inventory_transactions`: transfer loss, found and return transaction types.
+- `inventory_allocations`: confirmation/cancellation actor, timestamp and note.
+- `order_items.allocated_quantity`: confirmed customer-order allocation quantity.
+- `payment_attempts.reconciliation_failures`: consecutive provider query failures.
+- `import_receipts` and `import_receipt_items`: supplier invoice, costs, landed cost, lot and serial data.
+
+# Closed-loop storage additions (2026-07-13)
+
+- `inventory_allocations.consumed_at`, `released_at`, `release_reason`: final allocation outcome and audit reason.
+- `product_serials`: globally unique serial master linked to receipt item and, after picking, one online or POS order item.
+- `faulty_products.after_sales_case_id`: one-to-one trace from customer case to received faulty stock.
+- `supplier_return_items.replacement_received_quantity`: actual replacement quantity received separately from supplier-approved quantity.
+- `import_receipts` has a unique supplier/invoice constraint to prevent duplicate supplier invoices.
+- `after_sales_cases.component_type`, SLA deadlines and standardized rejection reason align cases with the published Roborock Vietnam policy.
+- `supplier_return_settlements` stores each credit/refund/replacement commitment and its actual replacement receipt independently.

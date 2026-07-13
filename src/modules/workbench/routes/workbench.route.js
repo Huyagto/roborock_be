@@ -25,6 +25,14 @@ router.patch(
   canAny("inventory.read", "pos.sale.create", "repair.read", "user.read", "analytics.read", "branch.read", "customer.read"),
   controller.markNotificationRead,
 );
+router.post(
+  "/transfers/:id/discrepancies/:discrepancyId/resolve",
+  canAll("workflow.approve"),
+  validate(validation.transferDiscrepancyResolutionSchema),
+  controller.resolveTransferDiscrepancy,
+);
+router.get("/inventory-allocations", canAll("inventory.read"), controller.listInventoryAllocations);
+router.post("/inventory-allocations/:id/action", canAll("transfer.update"), validate(validation.allocationActionSchema), controller.actOnInventoryAllocation);
 router.get("/warehouses", canAny("inventory.read", "stocktake.read"), controller.listWarehouses);
 router.get(
   "/inventory",
@@ -48,17 +56,11 @@ router.get("/transfers", canAll("inventory.read"), validate(validation.statusFil
 router.post("/transfers", canAny("inventory.outbound.create", "workflow.approve"), validate(validation.transferCreateSchema), controller.createTransfer);
 router.patch(
   "/transfers/:id/status",
-  canAll("workflow.approve"),
+  canAny("workflow.approve", "transfer.update"),
   validate(validation.transferStatusUpdateSchema),
   controller.updateTransferStatus,
 );
 router.get("/import-receipts", canAny("inventory.inbound.create", "workflow.approve"), controller.listImportReceipts);
-router.post(
-  "/import-receipts",
-  canAll("inventory.inbound.create"),
-  validate(validation.importReceiptCreateSchema),
-  controller.createImportReceipt,
-);
 router.get("/stocktakings", canAny("stocktake.read", "workflow.approve"), validate(validation.statusFilterSchema, "query"), controller.listStocktakings);
 router.post(
   "/stocktakings",
@@ -117,19 +119,19 @@ router.patch(
 );
 router.get(
   "/online-orders",
-  canAny("pos.sale.read", "customer.read", "analytics.read", "user.read"),
+  canAll("online_order.read"),
   validate(validation.statusFilterSchema, "query"),
   controller.listOnlineOrders,
 );
 router.patch(
   "/online-orders/:id/status",
-  canAny("pos.sale.read", "customer.read", "workflow.approve"),
+  canAll("online_order.update"),
   validate(validation.onlineOrderStatusUpdateSchema),
   controller.updateOnlineOrderStatus,
 );
 router.patch(
   "/online-orders/:id/details",
-  canAny("customer.read", "workflow.approve"),
+  canAll("online_order.update"),
   validate(validation.onlineOrderDetailUpdateSchema),
   controller.updateOnlineOrderDetails,
 );

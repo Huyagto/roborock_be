@@ -18,7 +18,7 @@ const diagnosticSaveSchema = z.object({
 
 const escalationCreateSchema = z.object({
   faultyProductId: z.coerce.number().int().positive(),
-  targetRole: z.enum(["STORE_SUPERVISOR", "OPERATIONS_MANAGER", "BOD"]),
+  targetRole: z.literal("STORE_SUPERVISOR").optional().default("STORE_SUPERVISOR"),
   note: z.string().trim().max(2000).optional(),
 });
 

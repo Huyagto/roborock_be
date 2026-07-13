@@ -1,0 +1,111 @@
+import prisma from "@/config/prisma.js";
+import supplierReturnWorkflow from "../domain/supplier-return.workflow.js";
+
+const include = { items: { include: { settlements: { orderBy: { createdAt: "asc" } } } }, history: { orderBy: { createdAt: "asc" } }, evidence: { orderBy: { createdAt: "desc" } } };
+const terminalStatuses = ["COMPLETED", "BOD_REJECTED"];
+
+async function actorScope(userId) {
+  const user = await prisma.user.findUnique({ where: { id: Number(userId) }, select: { role: { select: { name: true } }, branchStaffs: { select: { branchId: true } }, managedBranches: { select: { id: true } } } });
+  if (!user) throw { status: 401, message: "Unauthorized" };
+  const global = ["SYSTEM_ADMIN", "OPERATIONS_MANAGER", "BOD"].includes(user.role.name);
+  return { role: user.role.name, branchIds: global ? null : [...new Set([...user.branchStaffs.map((row) => row.branchId), ...user.managedBranches.map((row) => row.id)])] };
+}
+
+async function list(userId, query = {}) {
+  const scope = await actorScope(userId);
+  const warehouseIds = scope.branchIds ? (await prisma.warehouse.findMany({ where: { branchId: { in: scope.branchIds } }, select: { id: true } })).map((row) => row.id) : null;
+  return prisma.supplierReturnCase.findMany({ where: { ...(query.status ? { status: query.status } : {}), ...(warehouseIds ? { warehouseId: { in: warehouseIds } } : {}) }, include, orderBy: { createdAt: "desc" }, take: Number(query.limit) || 100 });
+}
+
+async function get(userId, id) {
+  const scope = await actorScope(userId);
+  const warehouseIds = scope.branchIds ? (await prisma.warehouse.findMany({ where: { branchId: { in: scope.branchIds } }, select: { id: true } })).map((row) => row.id) : null;
+  const result = await prisma.supplierReturnCase.findFirst({ where: { id: Number(id), ...(warehouseIds ? { warehouseId: { in: warehouseIds } } : {}) }, include });
+  if (!result) throw { status: 404, message: "Supplier return not found" };
+  return result;
+}
+
+async function create(userId, payload) {
+  const scope = await actorScope(userId);
+  if (!["WAREHOUSE_STAFF", "OPERATIONS_MANAGER", "SYSTEM_ADMIN"].includes(scope.role)) throw { status: 403, message: "Role cannot create supplier return" };
+  if (scope.branchIds) {
+    const warehouse = await prisma.warehouse.findFirst({ where: { id: Number(payload.warehouseId), branchId: { in: scope.branchIds } } });
+    if (!warehouse) throw { status: 403, code: "WAREHOUSE_SCOPE_FORBIDDEN", message: "Warehouse is outside the user's branch scope" };
+  }
+  return prisma.$transaction(async (tx) => {
+    const ids = payload.items.map((item) => Number(item.faultyProductId));
+    if (new Set(ids).size !== ids.length) throw { status: 400, code: "DUPLICATE_FAULTY_ITEM", message: "Faulty products must be unique" };
+    const faulty = await tx.faultyProduct.findMany({ where: { id: { in: ids }, warehouseId: Number(payload.warehouseId) } });
+    if (faulty.length !== payload.items.length) throw { status: 400, message: "Invalid faulty items" };
+    for (const request of payload.items) {
+      const source = faulty.find((row) => row.id === Number(request.faultyProductId));
+      const committed = await tx.supplierReturnItem.aggregate({ where: { faultyProductId: source.id, case: { status: { notIn: terminalStatuses } } }, _sum: { quantity: true } });
+      if (Number(request.quantity) + Number(committed._sum.quantity || 0) > Number(source.quantity)) throw { status: 409, code: "FAULTY_RETURN_QUANTITY_COMMITTED", message: "Faulty quantity is already committed to another open supplier return" };
+    }
+    return tx.supplierReturnCase.create({ data: { code: `SRN-${Date.now()}`, supplierId: payload.supplierId, warehouseId: payload.warehouseId, requestedBy: Number(userId), reason: payload.reason, note: payload.note, items: { create: payload.items.map((request) => { const source = faulty.find((row) => row.id === Number(request.faultyProductId)); return { faultyProductId: source.id, productId: source.productId, quantity: request.quantity }; }) }, history: { create: { toStatus: "DRAFT", changedBy: Number(userId), note: payload.note } } }, include });
+  }, { isolationLevel: "Serializable" });
+}
+
+async function shipItems(tx, supplierReturn, actorId) {
+  for (const item of supplierReturn.items) {
+    const faulty = await tx.faultyProduct.findUnique({ where: { id: item.faultyProductId } });
+    if (!faulty || faulty.quantity < item.quantity) throw { status: 409, code: "FAULTY_STOCK_CHANGED", message: "Faulty stock changed before shipment" };
+    await tx.faultyProduct.update({ where: { id: faulty.id }, data: { quantity: { decrement: item.quantity } } });
+    await tx.inventory.update({ where: { uq_inventories_wh_prod: { warehouseId: supplierReturn.warehouseId, productId: item.productId } }, data: { faultyQuantity: { decrement: item.quantity } } });
+    await tx.inventoryTransaction.create({ data: { warehouseId: supplierReturn.warehouseId, productId: item.productId, type: "SUPPLIER_RETURN", quantity: item.quantity, faultyProductId: faulty.id, createdBy: actorId } });
+  }
+}
+
+function settlementState(lines) {
+  const allSettled = lines.every((line) => line.settlements.reduce((sum, row) => sum + row.quantity, 0) >= line.quantity);
+  const awaitingReplacement = lines.some((line) => line.settlements.some((row) => row.type === "REPLACEMENT" && row.replacementReceivedQuantity < row.quantity));
+  return allSettled ? (awaitingReplacement ? "WAITING_SUPPLIER_RESOLUTION" : "SETTLED") : "PARTIALLY_SETTLED";
+}
+
+async function action(userId, id, name, payload = {}) {
+  const scope = await actorScope(userId);
+  const supplierReturn = await get(userId, id);
+  let nextStatus = supplierReturnWorkflow.resolve(name, supplierReturn.status, scope.role);
+  return prisma.$transaction(async (tx) => {
+    const claimed = await tx.supplierReturnCase.updateMany({ where: { id: supplierReturn.id, status: supplierReturn.status }, data: { status: supplierReturn.status } });
+    if (claimed.count !== 1) throw { status: 409, code: "STALE_WORKFLOW_STATE", message: "Supplier return was changed by another user" };
+    if (name === "ship") await shipItems(tx, supplierReturn, Number(userId));
+    if (name === "settle") {
+      const settlements = payload.settlements || [];
+      if (!settlements.length) throw { status: 400, code: "SETTLEMENT_ITEMS_INVALID", message: "Settlement rows are required" };
+      const requestedByLine = new Map();
+      for (const settlement of settlements) {
+        const line = supplierReturn.items.find((item) => item.faultyProductId === Number(settlement.faultyProductId));
+        const settled = line?.settlements.reduce((sum, row) => sum + Number(row.quantity), 0) || 0;
+        const requested = Number(requestedByLine.get(line?.id) || 0) + Number(settlement.quantity);
+        if (!line || requested > Number(line.quantity) - settled) throw { status: 409, code: "SETTLEMENT_QUANTITY_EXCEEDED", message: "Settlement quantity exceeds unsettled return quantity" };
+        requestedByLine.set(line.id, requested);
+        await tx.supplierReturnSettlement.create({ data: { supplierReturnItemId: line.id, type: settlement.type, quantity: Number(settlement.quantity), amount: Number(settlement.amount), referenceCode: settlement.referenceCode, recordedBy: Number(userId) } });
+        await tx.supplierReturnItem.update({ where: { id: line.id }, data: { approvedQuantity: { increment: Number(settlement.quantity) }, settlementAmount: { increment: Number(settlement.amount) }, settlementType: settlement.type } });
+      }
+      const lines = await tx.supplierReturnItem.findMany({ where: { caseId: supplierReturn.id }, include: { settlements: true } });
+      nextStatus = settlementState(lines);
+    }
+    if (name === "receive-replacement") {
+      const replacements = payload.replacements || [];
+      if (!replacements.length || new Set(replacements.map((row) => Number(row.settlementId))).size !== replacements.length) throw { status: 400, code: "REPLACEMENT_ITEMS_INVALID", message: "Replacement receipts must identify unique settlement rows" };
+      for (const replacement of replacements) {
+        const settlement = await tx.supplierReturnSettlement.findFirst({ where: { id: Number(replacement.settlementId), type: "REPLACEMENT", item: { caseId: supplierReturn.id } }, include: { item: true } });
+        const remaining = settlement ? settlement.quantity - settlement.replacementReceivedQuantity : 0;
+        if (!settlement || Number(replacement.quantity) > remaining) throw { status: 409, code: "REPLACEMENT_QUANTITY_EXCEEDED", message: "Replacement receipt exceeds supplier commitment" };
+        await tx.supplierReturnSettlement.update({ where: { id: settlement.id }, data: { replacementReceivedQuantity: { increment: Number(replacement.quantity) } } });
+        await tx.supplierReturnItem.update({ where: { id: settlement.item.id }, data: { replacementReceivedQuantity: { increment: Number(replacement.quantity) } } });
+        await tx.inventory.upsert({ where: { uq_inventories_wh_prod: { warehouseId: supplierReturn.warehouseId, productId: settlement.item.productId } }, update: { availableQuantity: { increment: Number(replacement.quantity) } }, create: { warehouseId: supplierReturn.warehouseId, productId: settlement.item.productId, availableQuantity: Number(replacement.quantity) } });
+        await tx.inventoryTransaction.create({ data: { warehouseId: supplierReturn.warehouseId, productId: settlement.item.productId, type: "GOODS_RECEIPT", quantity: Number(replacement.quantity), createdBy: Number(userId) } });
+      }
+      const lines = await tx.supplierReturnItem.findMany({ where: { caseId: supplierReturn.id }, include: { settlements: true } });
+      nextStatus = settlementState(lines);
+    }
+    await tx.supplierReturnCase.update({ where: { id: supplierReturn.id }, data: { status: nextStatus, opsReviewedBy: ["ops-review", "submit-bod"].includes(name) ? Number(userId) : undefined, bodApprovedBy: name === "bod-approve" ? Number(userId) : undefined, packedBy: name === "pack" ? Number(userId) : undefined, shippedBy: name === "ship" ? Number(userId) : undefined, completedBy: name === "complete" ? Number(userId) : undefined, supplierRmaCode: payload.supplierRmaCode, trackingNumber: payload.trackingNumber } });
+    await tx.supplierReturnHistory.create({ data: { caseId: supplierReturn.id, fromStatus: supplierReturn.status, toStatus: nextStatus, changedBy: Number(userId), note: payload.note } });
+    return tx.supplierReturnCase.findUnique({ where: { id: supplierReturn.id }, include });
+  }, { isolationLevel: "Serializable" });
+}
+
+async function addEvidence(userId, id, payload) { await get(userId, id); return prisma.supplierReturnEvidence.create({ data: { caseId: Number(id), type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }
+export { action, addEvidence, create, get, list };

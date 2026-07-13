@@ -254,7 +254,6 @@ const PERMISSION_MODULES = {
   pos_order: ["pos", "POS", 20],
   customer_ticket: ["service", "Service", 15],
   warranty: ["service", "Service", 20],
-  appointment: ["service", "Service", 30],
   handover: ["service", "Service", 40],
   quality: ["service", "Service", 50],
   partner: ["business-development", "Business development", 10],
@@ -431,6 +430,10 @@ const PERMISSIONS = [
   ["branch.update", "Update branches"],
   ["customer.read", "View customers"],
   ["customer.update", "Update customers"],
+  ["cart.read", "View own shopping cart"],
+  ["cart.update", "Manage own shopping cart"],
+  ["profile.read", "View own delivery profiles"],
+  ["profile.update", "Manage own delivery profiles"],
   ["notification.read", "View notifications"],
   ["notification.update", "Update notifications"],
   ["pos.sale.create", "Create POS sales"],
@@ -453,6 +456,33 @@ const PERMISSIONS = [
   ["procurement.create", "Create procurement requests"],
   ["procurement.update", "Update procurement requests"],
   ["workflow.approve", "Approve workflow requests"],
+  ["stock_shortage.read", "View stock shortage requests"],
+  ["stock_shortage.create", "Create stock shortage requests"],
+  ["stock_shortage.store_approve", "Approve branch stock shortages"],
+  ["stock_shortage.ops_review", "Source stock across branches"],
+  ["purchase_order.read", "View purchase orders"],
+  ["purchase_order.send", "Send purchase orders to suppliers"],
+  ["purchase_order.confirm", "Record supplier purchase-order responses"],
+  ["goods_receipt.read", "View supplier goods receipts"],
+  ["goods_receipt.create", "Create supplier goods receipts"],
+  ["goods_receipt.count", "Count received supplier goods"],
+  ["goods_receipt.qc", "Inspect received supplier goods"],
+  ["goods_receipt.post", "Post accepted supplier goods to inventory"],
+  ["after_sales.read", "View after-sales cases"],
+  ["after_sales.create", "Create after-sales cases"],
+  ["after_sales.service_review", "Review after-sales requests"],
+  ["after_sales.receive", "Receive after-sales products"],
+  ["after_sales.diagnose", "Diagnose and repair after-sales products"],
+  ["after_sales.approve", "Approve after-sales resolutions"],
+  ["after_sales.refund", "Process sandbox after-sales refunds"],
+  ["after_sales.exception_approve", "Approve exceptional return and refund cases"],
+  ["supplier_return.read", "View supplier return cases"],
+  ["supplier_return.create", "Create supplier return cases"],
+  ["supplier_return.ops_review", "Review supplier return cases"],
+  ["supplier_return.bod_approve", "Approve supplier returns"],
+  ["supplier_return.ship", "Pack and ship supplier returns"],
+  ["supplier_return.settle", "Record supplier return settlement"],
+  ["supplier_return.receive_replacement", "Receive supplier replacement goods"],
   ["stocktake.read", "View stocktakes"],
   ["stocktake.create", "Create stocktakes"],
   ["stocktake.update", "Update stocktakes"],
@@ -466,7 +496,6 @@ const PERMISSIONS = [
   ["repair.media.delete", "Delete repair evidence media"],
   ["warranty.read", "View warranty cases"],
   ["warranty.create", "Create warranty cases"],
-  ["appointment.read", "View service appointments"],
   ["handover.read", "View device handovers"],
   ["quality.read", "View quality checks"],
   ["partner.read", "View partners"],
@@ -836,6 +865,7 @@ const INTRODUCE_SECTION_DEFINITIONS_V2 = INTRODUCE_SECTION_DEFINITIONS;
 const ROLE_PERMISSION_KEYS = {
   SYSTEM_ADMIN: PERMISSIONS.map(([key]) => key),
   PRODUCT_MANAGER: PRODUCT_MANAGER_PERMISSIONS,
+  CUSTOMER: ["cart.read", "cart.update", "profile.read", "profile.update"],
   POS_STAFF: [
     "customer.read",
     "customer.update",
@@ -849,6 +879,8 @@ const ROLE_PERMISSION_KEYS = {
     "customer_ticket.read",
     "warranty.create",
     "warranty.read",
+    "after_sales.create",
+    "after_sales.read",
   ],
   WAREHOUSE_STAFF: [
     "inventory.read",
@@ -864,14 +896,24 @@ const ROLE_PERMISSION_KEYS = {
     "transfer.read",
     "transfer.create",
     "transfer.update",
+    "stock_shortage.read",
+    "stock_shortage.create",
+    "purchase_order.read",
+    "goods_receipt.read",
+    "goods_receipt.create",
+    "goods_receipt.count",
+    "goods_receipt.qc",
+    "goods_receipt.post",
+    "after_sales.read",
+    "after_sales.receive",
+    "supplier_return.read",
+    "supplier_return.create",
+    "supplier_return.receive_replacement",
+    "supplier_return.ship",
   ],
   TECHNICAL_STAFF: [
-    "appointment.read",
     "customer_ticket.read",
-    "handover.read",
-    "inventory.read",
     "notification.read",
-    "quality.read",
     "repair.read",
     "repair.update",
     "repair.diagnose",
@@ -880,6 +922,8 @@ const ROLE_PERMISSION_KEYS = {
     "repair.media.delete",
     "repair.part.read",
     "warranty.read",
+    "after_sales.read",
+    "after_sales.diagnose",
   ],
   CUSTOMER_SERVICE_STAFF: [
     "customer.read",
@@ -894,6 +938,9 @@ const ROLE_PERMISSION_KEYS = {
     "repair.read",
     "warranty.create",
     "warranty.read",
+    "after_sales.read",
+    "after_sales.create",
+    "after_sales.service_review",
   ],
   STORE_SUPERVISOR: [
     "analytics.read",
@@ -921,6 +968,14 @@ const ROLE_PERMISSION_KEYS = {
     "user.read",
     "user.update",
     "workflow.approve",
+    "stock_shortage.read",
+    "stock_shortage.create",
+    "stock_shortage.store_approve",
+    "after_sales.read",
+    "after_sales.create",
+    "after_sales.service_review",
+    "after_sales.approve",
+    "after_sales.refund",
   ],
   OPERATIONS_MANAGER: [
     "analytics.read",
@@ -945,6 +1000,16 @@ const ROLE_PERMISSION_KEYS = {
     "transfer.read",
     "transfer.update",
     "workflow.approve",
+    "stock_shortage.read",
+    "stock_shortage.create",
+    "stock_shortage.ops_review",
+    "purchase_order.read",
+    "purchase_order.send",
+    "purchase_order.confirm",
+    "supplier_return.read",
+    "supplier_return.create",
+    "supplier_return.ops_review",
+    "supplier_return.settle",
   ],
   BOD: [
     "analytics.read",
@@ -966,6 +1031,17 @@ const ROLE_PERMISSION_KEYS = {
     "report.branch.read",
     "transfer.read",
     "workflow.approve",
+    "stock_shortage.read",
+    "purchase_order.read",
+    "purchase_order.send",
+    "purchase_order.confirm",
+    "after_sales.read",
+    "after_sales.approve",
+    "after_sales.refund",
+    "after_sales.exception_approve",
+    "supplier_return.read",
+    "supplier_return.bod_approve",
+    "supplier_return.settle",
   ],
 };
 
@@ -1321,7 +1397,7 @@ async function main() {
       priceOnline: product.price ?? 0,
       pricePos: product.price ?? 0,
       weight: null,
-      warrantyMonths: null,
+      warrantyMonths: 24,
       status: product.available === false ? "INACTIVE" : "ACTIVE",
     };
 
@@ -1461,6 +1537,124 @@ async function main() {
     },
     select: { id: true },
   });
+
+  const homeCoreSections = [
+    {
+      sectionKey: "hero",
+      eyebrow: "Roborock Việt Nam",
+      title: "Thiết bị làm sạch thông minh cho ngôi nhà hiện đại",
+      subtitle: "Khám phá robot hút bụi và máy hút bụi lau sàn chính hãng.",
+      ctaLabel: "Xem sản phẩm",
+      ctaHref: "/products",
+      sortOrder: 10,
+      media: [{
+        role: "background",
+        mediaType: "IMAGE",
+        url: PRODUCTS_JSON[0]?.thumbnail,
+        alt: "Sản phẩm Roborock nổi bật",
+      }],
+    },
+    {
+      sectionKey: "featured_products",
+      title: "Sản phẩm nổi bật",
+      subtitle: "Các lựa chọn được quan tâm tại Roborock Việt Nam.",
+      ctaLabel: "Xem tất cả",
+      ctaHref: "/products",
+      sortOrder: 20,
+    },
+    {
+      sectionKey: "brand_video",
+      title: "Công nghệ làm sạch Roborock",
+      description: "Giới thiệu trải nghiệm làm sạch tự động và đồng bộ trong hệ sinh thái Roborock.",
+      sortOrder: 30,
+    },
+  ];
+  for (const sectionDefinition of homeCoreSections) {
+    await upsertStructuredPageSection(homePage.id, sectionDefinition);
+  }
+
+  const layoutPage = await prisma.page.upsert({
+    where: { key: "layout" },
+    update: { title: "Bố cục dùng chung", status: "PUBLISHED" },
+    create: { key: "layout", title: "Bố cục dùng chung", status: "PUBLISHED" },
+    select: { id: true },
+  });
+  for (const sectionDefinition of [
+    {
+      sectionKey: "customer-navbar",
+      title: "Roborock Việt Nam",
+      description: "Điều hướng mua sắm và hỗ trợ khách hàng.",
+      sortOrder: 10,
+    },
+    {
+      sectionKey: "customer-footer",
+      title: "Roborock Việt Nam",
+      description: "Sản phẩm chính hãng, bảo hành và hỗ trợ sau bán hàng.",
+      sortOrder: 20,
+    },
+  ]) {
+    await upsertStructuredPageSection(layoutPage.id, sectionDefinition);
+  }
+
+  const productsPage = await prisma.page.upsert({
+    where: { key: "products" },
+    update: { title: "Sản phẩm", status: "PUBLISHED" },
+    create: { key: "products", slug: "products", title: "Sản phẩm", status: "PUBLISHED" },
+    select: { id: true },
+  });
+  await upsertStructuredPageSection(productsPage.id, {
+    sectionKey: "banner",
+    title: "Sản phẩm Roborock",
+    subtitle: "So sánh và chọn thiết bị phù hợp với nhu cầu làm sạch.",
+    sortOrder: 10,
+  });
+
+  const demoBannerData = {
+    pageKey: "home",
+    title: "Roborock Saros 20",
+    subtitle: "Làm sạch mạnh mẽ, vận hành tự động và gọn gàng hơn mỗi ngày.",
+    ctaText: "Xem sản phẩm",
+    ctaLink: `/products/${PRODUCTS_JSON[0]?.slug || ""}`,
+    desktopImageUrl: PRODUCTS_JSON[0]?.thumbnail || null,
+    mobileImageUrl: PRODUCTS_JSON[0]?.thumbnail || null,
+    alt: "Roborock Saros 20",
+    sortOrder: 10,
+    status: "ACTIVE",
+    deletedAt: null,
+  };
+  const existingDemoBanner = await prisma.clientBanner.findFirst({
+    where: { pageKey: demoBannerData.pageKey, title: demoBannerData.title },
+    select: { id: true },
+  });
+  if (existingDemoBanner) {
+    await prisma.clientBanner.update({ where: { id: existingDemoBanner.id }, data: demoBannerData });
+  } else {
+    await prisma.clientBanner.create({ data: demoBannerData });
+  }
+
+  const demoVideoData = {
+    pageKey: "home",
+    sectionKey: "home.brand_video",
+    title: "Trải nghiệm công nghệ Roborock",
+    description: "Video thương hiệu dùng cho dữ liệu demo và kiểm tra màn quản lý nội dung.",
+    videoUrl: "https://res.cloudinary.com/dklotqbdy/video/upload/v1783168439/roborock/db-media/312177d5d70c4b0e93479f2be79f7baa-hd-1080p-7-2mbps-82170092-c31c94d6cda2.mp4",
+    posterUrl: PRODUCTS_JSON[0]?.thumbnail || null,
+    autoplay: false,
+    muted: true,
+    loop: false,
+    sortOrder: 10,
+    status: "ACTIVE",
+    deletedAt: null,
+  };
+  const existingDemoVideo = await prisma.clientVideo.findFirst({
+    where: { sectionKey: demoVideoData.sectionKey, title: demoVideoData.title },
+    select: { id: true },
+  });
+  if (existingDemoVideo) {
+    await prisma.clientVideo.update({ where: { id: existingDemoVideo.id }, data: demoVideoData });
+  } else {
+    await prisma.clientVideo.create({ data: demoVideoData });
+  }
 
   const homeShopTheLookSection = resolveSeedMediaDeep(HOME_SHOP_THE_LOOK_SECTION);
   const homeRoborockAppSection = resolveSeedMediaDeep(HOME_ROBOROCK_APP_SECTION);
@@ -1796,6 +1990,102 @@ async function main() {
   }
 
   // ── Suppliers ──────────────────────────────────────────
+  // A completed counter-sale order gives POS staff a deterministic record for
+  // invoice lookup and for opening an after-sales request from order context.
+  const demoPosOrderSeed = {
+    branchId: branchIdQ1,
+    staffId: userMap["pos.q1@roborock.com"],
+    customerId: userMap["customer1@gmail.com"],
+    productId: productBySlugMap["roborock-f25-gen-2"],
+    quantity: 1,
+    price: 9490000,
+    paymentMethod: "CASH",
+    status: "COMPLETED",
+    note: "[seed-pos-order] Đơn tại quầy hoàn tất cho customer1",
+    createdAt: orderDateOffset(3),
+  };
+
+  if (
+    demoPosOrderSeed.branchId &&
+    demoPosOrderSeed.staffId &&
+    demoPosOrderSeed.customerId &&
+    demoPosOrderSeed.productId
+  ) {
+    const totalAmount = demoPosOrderSeed.price * demoPosOrderSeed.quantity;
+    const existingPosOrder = await prisma.posOrder.findFirst({
+      where: { note: demoPosOrderSeed.note },
+      select: { id: true },
+      orderBy: { id: "desc" },
+    });
+    const posOrderData = {
+      branchId: demoPosOrderSeed.branchId,
+      staffId: demoPosOrderSeed.staffId,
+      customerId: demoPosOrderSeed.customerId,
+      totalAmount,
+      paymentMethod: demoPosOrderSeed.paymentMethod,
+      status: demoPosOrderSeed.status,
+      note: demoPosOrderSeed.note,
+      createdAt: demoPosOrderSeed.createdAt,
+    };
+    const posOrder = existingPosOrder
+      ? await prisma.posOrder.update({
+          where: { id: existingPosOrder.id },
+          data: posOrderData,
+          select: { id: true },
+        })
+      : await prisma.posOrder.create({
+          data: posOrderData,
+          select: { id: true },
+        });
+
+    const existingPosOrderItem = await prisma.posOrderItem.findFirst({
+      where: {
+        posOrderId: posOrder.id,
+        productId: demoPosOrderSeed.productId,
+      },
+      select: { id: true },
+    });
+    const posOrderItemData = {
+      posOrderId: posOrder.id,
+      productId: demoPosOrderSeed.productId,
+      quantity: demoPosOrderSeed.quantity,
+      price: demoPosOrderSeed.price,
+    };
+    if (existingPosOrderItem) {
+      await prisma.posOrderItem.update({
+        where: { id: existingPosOrderItem.id },
+        data: posOrderItemData,
+      });
+    } else {
+      await prisma.posOrderItem.create({ data: posOrderItemData });
+    }
+
+    const existingPosPayment = await prisma.payment.findFirst({
+      where: {
+        posOrderId: posOrder.id,
+        method: demoPosOrderSeed.paymentMethod,
+      },
+      select: { id: true },
+    });
+    const posPaymentData = {
+      orderId: null,
+      posOrderId: posOrder.id,
+      method: demoPosOrderSeed.paymentMethod,
+      amount: totalAmount,
+      status: "SUCCEEDED",
+      transactionCode: `SEED-POS-${posOrder.id}`,
+      paidAt: demoPosOrderSeed.createdAt,
+    };
+    if (existingPosPayment) {
+      await prisma.payment.update({
+        where: { id: existingPosPayment.id },
+        data: posPaymentData,
+      });
+    } else {
+      await prisma.payment.create({ data: posPaymentData });
+    }
+  }
+
   const supplierSeeds = [
     {
       name: "Roborock Vietnam",

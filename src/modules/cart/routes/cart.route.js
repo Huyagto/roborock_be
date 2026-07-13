@@ -1,22 +1,21 @@
 import express from "express";
 import * as controller from "@/modules/cart/controller/cart.controller.js";
 import * as validation from "@/modules/cart/validation/cart.validation.js";
-import { authMiddleware, requireRole, validate } from "@/middleware/index.js";
-import { ROLES } from "@/shared/constants/roles.js";
+import { authMiddleware, requirePermission, validate } from "@/middleware/index.js";
 
 const router = express.Router();
 
 router.get(
   "/",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("cart.read"),
   controller.getCart
 );
 
 router.post(
   "/items",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("cart.update"),
   validate(validation.addToCartSchema),
   controller.addToCart
 );
@@ -24,7 +23,7 @@ router.post(
 router.patch(
   "/items",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("cart.update"),
   validate(validation.updateCartItemSchema),
   controller.updateCartItem
 );
@@ -32,14 +31,14 @@ router.patch(
 router.delete(
   "/items/:productId",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("cart.update"),
   controller.removeFromCart
 );
 
 router.delete(
   "/",
   authMiddleware,
-  requireRole(ROLES.CUSTOMER),
+  requirePermission("cart.update"),
   controller.clearCart
 );
 

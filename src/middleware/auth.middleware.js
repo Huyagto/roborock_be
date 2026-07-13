@@ -18,16 +18,18 @@ async function authMiddleware(req, res, next) {
         status: "ACTIVE",
         deletedAt: null,
       },
-      include: {
+      select: {
+        id: true,
         role: {
-          include: {
+          select: {
+            name: true,
             permissions: {
-              include: { permission: true },
+              select: { permission: { select: { key: true } } },
             },
           },
         },
         permissions: {
-          include: { permission: true },
+          select: { permission: { select: { key: true } } },
         },
       },
     });

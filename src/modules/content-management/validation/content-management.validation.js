@@ -85,7 +85,7 @@ const productCreateSchema = z.object({
   priceOnline: numberLike(z.number().nonnegative()),
   pricePos: numberLike(z.number().nonnegative().optional()),
   categoryId: numberLike(z.number().int().positive()),
-  warrantyMonths: numberLike(z.number().int().nonnegative().optional()),
+  warrantyMonths: numberLike(z.number().int().min(0).max(120)),
   metaTitle: z.string().max(200).optional().nullable(),
   metaDescription: z.string().max(300).optional().nullable(),
   status: productStatusSchema.default("ACTIVE"),

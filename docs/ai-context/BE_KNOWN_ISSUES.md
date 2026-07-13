@@ -1,65 +1,25 @@
 # Backend Known Issues
 
-## High
+Last reviewed: 2026-07-13
 
-No unresolved high-severity contract issue is currently documented. Payment creation is authenticated and verifies order access. Legacy `/users` and `/products` modules have been retired in favor of their canonical domain modules.
+## Open application defects
 
-## Medium
+No unresolved high, medium or low application defect is currently documented after the security and workflow hardening pass.
 
-### 5. CORS requires deployment configuration
-- File:
-  - `src/config/env.js`
-  - `src/app.js`
-- Risk:
-  - Non-local frontend environments fail unless `CORS_ORIGINS` contains their comma-separated origins.
-- Note:
-  - Exact production FE origins are not present here: `frontend verification needed`.
+## Deployment requirements
 
-### 6. Auth middleware loads full role + direct permission graph on every request
-- File:
-  - `src/middleware/auth.middleware.js:15`
-- Risk:
-  - Extra database cost for high-traffic APIs.
-- Suggestion:
-  - Consider slimmer auth context caching or token claims strategy after measuring.
+These are environment responsibilities, not code defects:
 
-### 7. Error logs are file-based in local storage only
-- File:
-  - `src/shared/system/error-log.service.js:4`
-- Risk:
-  - Local-only durability and operational visibility limitations in multi-instance deployment.
-- Suggestion:
-  - Add centralized logging transport or database-backed audit/error sink.
+- Production must define an explicit comma-separated `CORS_ORIGINS`. Startup fails fast when it is missing or contains `*` while credentials are enabled.
+- Production should collect the structured JSON error events emitted to stdout. The local JSON-lines file remains available for the System Admin error-log screen.
+- Refresh cookies require HTTPS with `AUTH_COOKIE_SECURE=true` in production.
+- Payment and shipping stay sandbox/mock for this thesis system; do not replace the configured endpoints with live providers.
 
-## Low
+## Controls now implemented
 
-### 9. Some source files contain mojibake/encoding artifacts in comments and messages
-- Files:
-  - `src/app.js`
-  - several route/controller files with Vietnamese text
-- Risk:
-  - Lower readability and maintainability.
-- Suggestion:
-  - Normalize file encoding to UTF-8 and clean comments/messages.
-
-### 10. SSE endpoint has minimal operational controls
-- File:
-  - `src/modules/Auth/controller/auth.controller.js`
-- Risk:
-  - No explicit connection cap / auth refresh strategy / observability noted in current repo.
-- Suggestion:
-  - Add operational documentation and heartbeat monitoring.
-
-### 11. Customer-only modules still depend on hard role name instead of capability
-- Files:
-  - `src/modules/cart/routes/cart.route.js`
-  - `src/modules/profiles/routes/profiles.route.js`
-- Risk:
-  - Less flexible if future non-customer actors need scoped support access.
-- Suggestion:
-  - Keep for now if intentional, otherwise introduce capability-based checks.
-
-## Suggested issue triage order
-1. Configure `CORS_ORIGINS` for each deployed frontend.
-2. Measure and optimize auth permission loading.
-3. Improve logging/error observability.
+- Auth loads only the user id, role name and permission keys needed by authorization. It deliberately avoids permission TTL caching so revocations take effect on the next request.
+- Cart and delivery-profile routes use capabilities instead of hard-coded customer role checks while service ownership remains scoped to the authenticated user.
+- SSE applies per-user/global connection caps, heartbeat, reconnect delay, proxy no-buffer header, maximum connection lifetime and deterministic cleanup.
+- Upload routes apply byte limits, request rate limits and file-signature verification in addition to MIME checks.
+- Error logs are sanitized structured records written to both the local admin-readable log and stdout for centralized collection.
+- Source files under `src` were scanned for common mojibake sequences; none remain.

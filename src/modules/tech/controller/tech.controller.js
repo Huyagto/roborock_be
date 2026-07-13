@@ -4,6 +4,7 @@ import { ROLES } from "@/shared/constants/roles.js";
 import { deriveBranchIds, findUserScope } from "@/modules/workbench/repository/workbench.repository.js";
 import { uploadImage, uploadVideo, cloudinary } from "@/config/cloudinary.js";
 import success from "@/shared/responses/success.js";
+import { assertFaultyProductTransition } from "@/modules/tech/domain/tech-workflow.policy.js";
 
 const BRANCH_SCOPED_TECH_TARGETS = new Set([ROLES.STORE_SUPERVISOR, ROLES.TECHNICAL_STAFF]);
 const ISSUE_CLASSIFICATIONS = new Set(["USER_ERROR", "TECHNICAL_ERROR", "MANUFACTURER_ERROR"]);
@@ -169,41 +170,6 @@ async function findScopedFaultyProduct(userId, faultyProductId) {
   return { branchIds, faultyProduct };
 }
 
-async function listAppointments(req, res) {
-  const appointments = await prisma.appointment.findMany({
-    include: {
-      customer: {
-        select: {
-          id: true,
-          fullName: true,
-          email: true,
-          profiles: {
-            select: { phone: true },
-            orderBy: { isDefault: "desc" },
-            take: 1,
-          },
-        },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-  });
-
-  return success(res, 200, "Technical appointments retrieved successfully",
-    appointments.map((appointment) => ({
-      ...appointment,
-      customer: appointment.customer
-        ? {
-            id: appointment.customer.id,
-            fullName: appointment.customer.fullName,
-            email: appointment.customer.email,
-            phone: appointment.customer.profiles?.[0]?.phone || "",
-          }
-        : null,
-    })),
-  );
-}
-
 async function listDiagnostics(req, res) {
   const branchIds = await getBranchIds(req.user.id);
   const diagnostics = await prisma.diagnosticResult.findMany({
@@ -246,7 +212,15 @@ async function saveDiagnostic(req, res) {
     faultyStatus,
   } = req.validated;
 
-  const { faultyProduct } = await findScopedFaultyProduct(req.user.id, faultyProductId);
+  const { faultyProduct: scopedFaultyProduct } = await findScopedFaultyProduct(req.user.id, faultyProductId);
+
+  if (faultyStatus) {
+    assertFaultyProductTransition({
+      roleName: ROLES.TECHNICAL_STAFF,
+      fromStatus: scopedFaultyProduct.status,
+      toStatus: faultyStatus,
+    });
+  }
 
   const diagnostic = await prisma.$transaction(async (tx) => {
     const diagnosticPayload = {
@@ -358,7 +332,8 @@ async function saveDiagnostic(req, res) {
 }
 
 async function escalateCase(req, res) {
-  const { faultyProductId, targetRole, note } = req.validated;
+  const { faultyProductId, note } = req.validated;
+  const targetRole = ROLES.STORE_SUPERVISOR;
 
   const { faultyProduct } = await findScopedFaultyProduct(req.user.id, faultyProductId);
   const branchId = faultyProduct.warehouse?.branch?.id ? Number(faultyProduct.warehouse.branch.id) : null;
@@ -563,7 +538,6 @@ async function deleteDiagnosticEvidence(req, res) {
 }
 
 export default {
-  listAppointments,
   listDiagnostics,
   saveDiagnostic,
   escalateCase,

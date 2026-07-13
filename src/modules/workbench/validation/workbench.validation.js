@@ -24,20 +24,29 @@ const transferCreateSchema = z.object({
 });
 
 const transferStatusUpdateSchema = z.object({
-  status: z.enum(["APPROVED", "REJECTED", "COMPLETED", "CANCELLED"]),
+  status: z.enum(["APPROVED", "SOURCE_WAREHOUSE_PICKING", "PARTIALLY_DISPATCHED", "DISPATCHED", "IN_TRANSIT", "DESTINATION_RECEIVING", "PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "REJECTED", "COMPLETED", "CANCELLED"]),
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
+  note: z.string().trim().max(1000).optional(),
+  items: z.array(z.object({
+    productId: z.coerce.number().int().positive(),
+    quantity: z.coerce.number().int().nonnegative(),
+    damagedQuantity: z.coerce.number().int().nonnegative().default(0),
+    missingQuantity: z.coerce.number().int().nonnegative().default(0),
+  })).optional(),
 });
 
-const importReceiptCreateSchema = z.object({
-  warehouseId: z.coerce.number().int().positive(),
-  supplierId: z.coerce.number().int().positive(),
+const transferDiscrepancyResolutionSchema = z.object({
+  resolutionType: z.enum(["WRITE_OFF_LOSS", "RECEIVE_FOUND", "RETURN_TO_SOURCE"]),
+  resolution: z.string().trim().min(5).max(1000),
+  items: z.array(z.object({
+    productId: z.coerce.number().int().positive(),
+    quantity: z.coerce.number().int().positive(),
+  })).min(1),
+});
+
+const allocationActionSchema = z.object({
+  action: z.enum(["CONFIRM", "CANCEL"]),
   note: z.string().trim().max(500).optional(),
-  items: z.array(
-    z.object({
-      productId: z.coerce.number().int().positive(),
-      quantity: z.coerce.number().int().positive(),
-      importPrice: z.coerce.number().nonnegative().optional(),
-    }),
-  ).min(1),
 });
 
 const stocktakingCreateSchema = z.object({
@@ -209,9 +218,11 @@ const procurementStatusUpdateSchema = z.object({
     "WAITING_BOD_APPROVAL",
     "BOD_APPROVED",
     "REJECTED",
-    "COMPLETED",
     "CANCELLED",
   ]),
+  sourcingDecision: z.enum(["NO_INTERNAL_STOCK", "TRANSFER_NOT_FEASIBLE"]).optional(),
+  sourcingJustification: z.string().trim().max(2000).optional(),
+  shortageRequestIds: z.array(z.coerce.number().int().positive()).default([]),
   items: z.array(z.object({
     productId: z.coerce.number().int().positive(),
     quantity: z.coerce.number().int().positive(),
@@ -220,7 +231,7 @@ const procurementStatusUpdateSchema = z.object({
 });
 
 const stocktakingStatusUpdateSchema = z.object({
-  status: z.enum(["SUBMITTED", "CONFIRMED"]),
+  status: z.enum(["COUNTING", "SUBMITTED", "STORE_REVIEWING", "RECOUNT_REQUIRED", "CONFIRMED", "POSTED", "REJECTED"]),
   note: z.string().trim().max(500).optional(),
   items: z.array(
     z.object({
@@ -268,6 +279,7 @@ const approvalHistoryQuerySchema = z.object({
 });
 
 export {
+  allocationActionSchema,
   branchPerformanceQuerySchema,
   customerQuerySchema,
   customerCreateSchema,
@@ -277,7 +289,6 @@ export {
   faultyEscalationSchema,
   faultyStatusUpdateSchema,
   faultyCreateSchema,
-  importReceiptCreateSchema,
   inventoryHistoryQuerySchema,
   inventoryQuerySchema,
   lowStockQuerySchema,
@@ -299,5 +310,6 @@ export {
   statusFilterSchema,
   stocktakingCreateSchema,
   transferCreateSchema,
+  transferDiscrepancyResolutionSchema,
   transferStatusUpdateSchema,
 };

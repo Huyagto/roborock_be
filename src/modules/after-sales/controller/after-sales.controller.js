@@ -1,0 +1,23 @@
+import success from "@/shared/responses/success.js";
+import * as service from "../service/after-sales.service.js";
+
+const wrap = (message, handler, statusCode = 200) => async (req, res, next) => {
+  try {
+    return success(res, statusCode, message, await handler(req));
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const list = wrap("Cases retrieved", (req) => service.list(req.user.id, req.validated));
+export const get = wrap("Case retrieved", (req) => service.get(req.user.id, req.params.id));
+export const create = wrap("Case created", (req) => service.create(req.user.id, req.validated), 201);
+export const action = wrap("Case updated", (req) => service.action(req.user.id, req.params.id, req.params.action, req.validated));
+export const refund = wrap("Refund completed", (req) => service.refund(req.user.id, req.params.id, req.validated, req.get("Idempotency-Key")));
+export const addEvidence = wrap("Evidence added", (req) => service.addEvidence(req.user.id, req.params.id, req.validated), 201);
+export const createReplacement = wrap("Replacement order created", (req) => service.createReplacement(req.user.id, req.params.id, req.validated), 201);
+export const listSelf = wrap("My cases retrieved", (req) => service.listSelf(req.user.id, req.validated));
+export const listWarrantyItems = wrap("My warranty items retrieved", (req) => service.listWarrantyItems(req.user.id));
+export const getSelf = wrap("My case retrieved", (req) => service.getSelf(req.user.id, req.params.id));
+export const createSelf = wrap("After-sales request submitted", (req) => service.createSelf(req.user.id, req.validated), 201);
+export const addSelfEvidence = wrap("Evidence added", (req) => service.addSelfEvidence(req.user.id, req.params.id, req.validated), 201);

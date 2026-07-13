@@ -49,7 +49,7 @@ const pageSectionQuerySchema = z.object({
 });
 
 const onlineOrderCreateSchema = z.object({
-  paymentMethod: z.literal("COD"),
+  paymentMethod: z.enum(["COD", "ZALOPAY", "VNPAY"]),
   shipping: z.object({
     name: z.string().trim().min(2).max(100),
     phone: z.string().trim().min(8).max(20),

@@ -120,7 +120,6 @@
 - Controller: `src/modules/tech/controller/tech.controller.js`
 - Validation: `src/modules/tech/validation/tech.validation.js`
 - Functional areas:
-  - appointments
   - diagnostics
   - escalation
   - parts

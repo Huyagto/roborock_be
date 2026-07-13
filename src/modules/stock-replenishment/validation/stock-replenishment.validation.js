@@ -1,0 +1,5 @@
+import { z } from "zod";
+const item = z.object({ productId: z.coerce.number().int().positive(), requestedQuantity: z.coerce.number().int().positive(), actualQuantitySnapshot: z.coerce.number().int().optional(), openDemandQuantity: z.coerce.number().int().nonnegative().default(0) });
+export const createShortageSchema = z.object({ warehouseId: z.coerce.number().int().positive(), sourceType: z.enum(["STOCKTAKING", "CUSTOMER_DEMAND", "LOW_STOCK_ALERT", "MANUAL"]), priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).default("NORMAL"), reason: z.string().trim().max(1000).optional(), note: z.string().trim().max(2000).optional(), items: z.array(item).min(1).max(100) });
+export const listShortageSchema = z.object({ status: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(100) });
+export const actionSchema = z.object({ note: z.string().trim().max(2000).optional(), approvedItems: z.array(z.object({ productId: z.coerce.number().int().positive(), approvedQuantity: z.coerce.number().int().nonnegative() })).optional() });

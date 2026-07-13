@@ -1,10 +1,11 @@
 import express from "express";
 import * as controller from "@/modules/content-management/controller/content-management.controller.js";
 import * as validation from "@/modules/content-management/validation/content-management.validation.js";
-import { authMiddleware, mediaUpload, requirePermission, upload, validate } from "@/middleware/index.js";
+import { authMiddleware, createRateLimiter, mediaUpload, requirePermission, upload, validate, validateUploadSignatures } from "@/middleware/index.js";
 
 const router = express.Router();
 const can = (...permissions) => requirePermission(...permissions);
+const uploadLimiter = createRateLimiter({ windowMs: 60_000, max: 30, code: "CONTENT_UPLOAD_RATE_LIMITED" });
 
 const bannerUpload = upload.fields([
   { name: "desktopImage", maxCount: 1 },
@@ -26,8 +27,8 @@ router.use(authMiddleware);
 router.get("/categories", can("category.read"), validate(validation.categoryQuerySchema, "query"), controller.listCategories);
 router.get("/categories/slug/:slug", can("category.read"), controller.getCategoryBySlug);
 router.get("/categories/:id", can("category.read"), controller.getCategory);
-router.post("/categories", can("category.create"), categoryUpload, validate(validation.categoryCreateSchema), controller.createCategory);
-router.patch("/categories/:id", can("category.update"), categoryUpload, validate(validation.categoryUpdateSchema), controller.updateCategory);
+router.post("/categories", can("category.create"), uploadLimiter, categoryUpload, validateUploadSignatures, validate(validation.categoryCreateSchema), controller.createCategory);
+router.patch("/categories/:id", can("category.update"), uploadLimiter, categoryUpload, validateUploadSignatures, validate(validation.categoryUpdateSchema), controller.updateCategory);
 router.delete("/categories/:id", can("category.delete"), controller.deleteCategory);
 
 router.get("/products", can("product.read"), validate(validation.productQuerySchema, "query"), controller.listProducts);
@@ -41,7 +42,9 @@ router.get("/products/:productId/images", can("product_image.read"), controller.
 router.post(
   "/products/:productId/images",
   can("product_image.create"),
+  uploadLimiter,
   upload.single("image"),
+  validateUploadSignatures,
   validate(validation.imageCreateSchema),
   controller.createProductImage,
 );
@@ -70,14 +73,14 @@ router.delete("/product-variants/:variantId", can("product.update"), controller.
 
 router.get("/banners", can("banner.read"), validate(validation.bannerQuerySchema, "query"), controller.listBanners);
 router.get("/banners/:id", can("banner.read"), controller.getBanner);
-router.post("/banners", can("banner.create"), bannerUpload, validate(validation.bannerCreateSchema), controller.createBanner);
-router.patch("/banners/:id", can("banner.update"), bannerUpload, validate(validation.bannerUpdateSchema), controller.updateBanner);
+router.post("/banners", can("banner.create"), uploadLimiter, bannerUpload, validateUploadSignatures, validate(validation.bannerCreateSchema), controller.createBanner);
+router.patch("/banners/:id", can("banner.update"), uploadLimiter, bannerUpload, validateUploadSignatures, validate(validation.bannerUpdateSchema), controller.updateBanner);
 router.delete("/banners/:id", can("banner.delete"), controller.deleteBanner);
 
 router.get("/videos", can("video.read"), validate(validation.videoQuerySchema, "query"), controller.listVideos);
 router.get("/videos/:id", can("video.read"), controller.getVideo);
-router.post("/videos", can("video.create"), videoUpload, validate(validation.videoCreateSchema), controller.createVideo);
-router.patch("/videos/:id", can("video.update"), videoUpload, validate(validation.videoUpdateSchema), controller.updateVideo);
+router.post("/videos", can("video.create"), uploadLimiter, videoUpload, validateUploadSignatures, validate(validation.videoCreateSchema), controller.createVideo);
+router.patch("/videos/:id", can("video.update"), uploadLimiter, videoUpload, validateUploadSignatures, validate(validation.videoUpdateSchema), controller.updateVideo);
 router.delete("/videos/:id", can("video.delete"), controller.deleteVideo);
 
 router.get("/page-sections", can("page_section.read"), validate(validation.pageSectionQuerySchema, "query"), controller.listPageSections);

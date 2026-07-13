@@ -72,7 +72,7 @@
 - Status: `Gap`
 
 ### 5. `tech/*` now follows the repo-wide success envelope
-- BE returns `{ success, message, data }` consistently for appointments, diagnostics, escalation, parts, and evidence endpoints.
+- BE returns `{ success, message, data }` consistently for diagnostics, escalation, parts, and evidence endpoints.
 - The shared FE API client unwraps `data`, so existing feature consumers continue to receive arrays/objects.
 - Diagnostic and escalation request validation is now route-level and canonical.
 - Status: `Match`
@@ -176,12 +176,10 @@
 | procurement-requests/status | exists | exists | Match | |
 | bod-summary/branch-reports/send | exists | exists | Match | |
 
-## HR / Tech / BOD
+## Tech / BOD
 
 | Endpoint | FE needs | BE current | Status | Notes |
 |---|---|---|---|---|
-| `/hr/candidates` GET/POST | exists | exists | Match | |
-| `/tech/appointments` GET | list query | exists | Match | standard success envelope; FE receives unwrapped array |
 | `/tech/diagnostics` GET/POST | list/save payload | exists | Match | POST data is `{ diagnostic, faultyProduct }` |
 | `/tech/escalations` POST | escalation payload, optional `notifiedCount` | exists | Match | standard success envelope |
 | `/tech/parts` GET | list query | exists | Match | standard success envelope; FE receives unwrapped array |

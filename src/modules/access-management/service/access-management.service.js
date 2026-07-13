@@ -292,6 +292,47 @@ function ensureActorCanManageUser(actor, user) {
   ensureActorCanManageRole(actor, roleName);
 }
 
+function forbiddenSystemAdminMutation(message, details = {}) {
+  throw {
+    status: 403,
+    message,
+    code: "SYSTEM_ADMIN_SAFETY_GUARD",
+    details,
+  };
+}
+
+async function ensureSystemAdminContinuity({ actor, targetUser, nextRoleName, nextStatus }) {
+  if (!targetUser) return;
+
+  const targetRoleName = targetUser.role?.name;
+  const isSelf = Number(actor?.userId) === Number(targetUser.id);
+  const removesSystemAdminRole = targetRoleName === ROLES.SYSTEM_ADMIN
+    && nextRoleName
+    && nextRoleName !== ROLES.SYSTEM_ADMIN;
+  const disablesSystemAdmin = targetRoleName === ROLES.SYSTEM_ADMIN
+    && nextStatus
+    && nextStatus !== "ACTIVE";
+
+  if (isSelf && removesSystemAdminRole) {
+    forbiddenSystemAdminMutation("You cannot remove your own System Admin role", { userId: targetUser.id });
+  }
+  if (isSelf && disablesSystemAdmin) {
+    forbiddenSystemAdminMutation("You cannot disable your own System Admin account", { userId: targetUser.id });
+  }
+  if (!removesSystemAdminRole && !disablesSystemAdmin) return;
+
+  const users = await repo.listUsers({ scope: "all" });
+  const activeSystemAdmins = users.filter(
+    (user) => user.role?.name === ROLES.SYSTEM_ADMIN && user.status === "ACTIVE",
+  );
+  if (activeSystemAdmins.length <= 1) {
+    forbiddenSystemAdminMutation("At least one active System Admin account is required", {
+      userId: targetUser.id,
+      activeSystemAdminCount: activeSystemAdmins.length,
+    });
+  }
+}
+
 function topologicalSortTables(tableNames, dependencies) {
   const names = [...new Set(tableNames)];
   const incoming = new Map(names.map((name) => [name, 0]));
@@ -430,6 +471,9 @@ async function listPermissionTree() {
 async function replaceRolePermissions(roleId, { permissions }, actor) {
   const role = await repo.getRole(roleId);
   if (!role) throw { status: 404, message: "Role not found", code: "RESOURCE_NOT_FOUND" };
+  if (role.name === ROLES.SYSTEM_ADMIN) {
+    forbiddenSystemAdminMutation("System Admin permissions are protected and cannot be changed", { roleId: role.id });
+  }
   if (isRemovedRole(role.name)) {
     throw {
       status: 400,
@@ -708,6 +752,7 @@ async function updateUserRole(userId, { roleId }, actor) {
   const currentUsers = await repo.listUsers();
   const currentUser = currentUsers.find((item) => Number(item.id) === Number(userId));
   ensureActorCanManageUser(actor, currentUser);
+  await ensureSystemAdminContinuity({ actor, targetUser: currentUser, nextRoleName: role.name });
   const user = await repo.updateUserRole(userId, roleId);
   publishToUser(
     user.id,
@@ -769,6 +814,7 @@ async function updateUserProfile(userId, payload, actor) {
   const currentUser = await repo.getUserWithRole(userId);
   if (!currentUser) throw { status: 404, message: "User not found", code: "RESOURCE_NOT_FOUND" };
   ensureActorCanManageUser(actor, currentUser);
+  await ensureSystemAdminContinuity({ actor, targetUser: currentUser, nextStatus: payload.status });
 
   const data = {};
   if (payload.fullName !== undefined) data.fullName = payload.fullName.trim();

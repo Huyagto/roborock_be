@@ -25,6 +25,21 @@ async function findRoleByName(name) {
   return prisma.role.findUnique({ where: { name } });
 }
 
+async function findOAuthAccount(provider, providerUid) {
+  return prisma.oAuthAccount.findUnique({
+    where: { uq_oauth_provider_uid: { provider, providerUid } },
+    include: { user: { include: userWithAccess } },
+  });
+}
+
+async function upsertOAuthAccount({ userId, provider, providerUid }, client = prisma) {
+  return client.oAuthAccount.upsert({
+    where: { uq_oauth_provider_uid: { provider, providerUid } },
+    update: { userId },
+    create: { userId, provider, providerUid },
+  });
+}
+
 async function runTransaction(callback) {
   return prisma.$transaction(callback);
 }
@@ -111,6 +126,8 @@ export {
   findUserByEmail,
   findUserById,
   findRoleByName,
+  findOAuthAccount,
+  upsertOAuthAccount,
   runTransaction,
   createUser,
   createProfile,

@@ -296,7 +296,6 @@ async function resetPassword({ email, code, newPassword }) {
   return true;
 }
 async function loginWithGoogle({ token }, meta = {}) {
-  console.log(process.env.GOOGLE_CLIENT_ID);
   const ticket = await googleClient.verifyIdToken({
     idToken: token,
     audience: env.GOOGLE_CLIENT_ID,
@@ -313,19 +312,27 @@ async function loginWithGoogle({ token }, meta = {}) {
     throw { status: 500, message: "Default role CUSTOMER not found" };
   }
 
-  let user = await repo.findUserByEmail(payload.email);
+  if (!payload.sub) {
+    throw { status: 401, message: "Google account identifier is missing" };
+  }
 
-  if (!user) {
-    user = await repo.runTransaction(async (transaction) => {
-      const createdUser = await repo.createUser(
-        {
-          fullName: payload.name || payload.email,
-          email: payload.email,
-          password: null,
-          roleId: customerRole.id,
-        },
-        transaction
-      );
+  const provider = "google";
+  const linkedAccount = await repo.findOAuthAccount(provider, payload.sub);
+  let user = linkedAccount?.user || await repo.findUserByEmail(payload.email);
+
+  if (user && user.role?.name !== ROLES.CUSTOMER) {
+    throw { status: 403, message: "Google login is only available for customer accounts" };
+  }
+
+  user = await repo.runTransaction(async (transaction) => {
+    let resolvedUser = user;
+    if (!resolvedUser) {
+      const createdUser = await repo.createUser({
+        fullName: payload.name || payload.email,
+        email: payload.email,
+        password: null,
+        roleId: customerRole.id,
+      }, transaction);
 
       await repo.createProfile(
         {
@@ -336,10 +343,16 @@ async function loginWithGoogle({ token }, meta = {}) {
         },
         transaction
       );
+      resolvedUser = createdUser;
+    }
 
-      return repo.findUserById(createdUser.id);
-    });
-  }
+    await repo.upsertOAuthAccount({
+      userId: resolvedUser.id,
+      provider,
+      providerUid: payload.sub,
+    }, transaction);
+    return repo.findUserById(resolvedUser.id);
+  });
 
   const { accessToken, refreshToken } = await issueTokens(user, meta);
 

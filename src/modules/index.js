@@ -13,4 +13,8 @@ export { default as techRouter } from "@/modules/tech/index.js";
 export { default as profilesRouter } from "@/modules/profiles/index.js";
 export { default as paymentRouter } from "@/modules/payment/index.js";
 export { default as shippingRouter } from "@/modules/shipping/index.js";
+export { default as stockReplenishmentRouter } from "@/modules/stock-replenishment/index.js";
+export { default as afterSalesRouter } from "@/modules/after-sales/index.js";
+export { default as supplierReturnsRouter } from "@/modules/supplier-returns/index.js";
+export { default as purchaseOrdersRouter } from "@/modules/purchase-orders/index.js";
 

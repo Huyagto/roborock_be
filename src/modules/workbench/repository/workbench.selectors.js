@@ -30,6 +30,12 @@ export const PRODUCT_WITH_STOCK_PRICING_SELECT = {
 export const TRANSFER_ITEM_SELECT = {
   id: true,
   quantity: true,
+  approvedQuantity: true,
+  committedQuantity: true,
+  dispatchedQuantity: true,
+  receivedQuantity: true,
+  damagedQuantity: true,
+  missingQuantity: true,
   product: { select: PRODUCT_BASIC_SELECT },
 };
 
@@ -182,6 +188,11 @@ export const PROCUREMENT_REQUEST_WORKBENCH_SELECT = {
   id: true,
   status: true,
   note: true,
+  sourcingSnapshot: true,
+  sourcingDecision: true,
+  sourcingJustification: true,
+  shortageRequestIds: true,
+  sourcedAt: true,
   createdAt: true,
   supervisorApprovedAt: true,
   opsReviewedAt: true,

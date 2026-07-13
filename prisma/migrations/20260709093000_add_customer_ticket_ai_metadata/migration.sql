@@ -1,3 +1,0 @@
-ALTER TABLE "customer_tickets"
-  ADD COLUMN IF NOT EXISTS "source" VARCHAR(100),
-  ADD COLUMN IF NOT EXISTS "metadata" JSONB;

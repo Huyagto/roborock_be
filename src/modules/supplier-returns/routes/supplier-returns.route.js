@@ -1,0 +1,12 @@
+import { Router } from "express";
+import { authMiddleware, requireAnyPermission, validate } from "@/middleware/index.js";
+import * as controller from "../controller/supplier-returns.controller.js";
+import * as validation from "../validation/supplier-returns.validation.js";
+const router = Router();
+router.use(authMiddleware);
+router.get("/", requireAnyPermission("supplier_return.read"), validate(validation.listSchema, "query"), controller.list);
+router.post("/", requireAnyPermission("supplier_return.create"), validate(validation.createSchema), controller.create);
+router.get("/:id", requireAnyPermission("supplier_return.read"), controller.get);
+router.post("/:id/evidence", requireAnyPermission("supplier_return.create", "supplier_return.ops_review", "supplier_return.ship", "supplier_return.settle"), validate(validation.evidenceSchema), controller.addEvidence);
+router.post("/:id/actions/:action", requireAnyPermission("supplier_return.ops_review", "supplier_return.bod_approve", "supplier_return.ship", "supplier_return.settle", "supplier_return.receive_replacement"), validate(validation.actionSchema), controller.action);
+export default router;

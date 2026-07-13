@@ -1,6 +1,8 @@
 import * as repo from "@/modules/workbench/repository/workbench.repository.js";
+import { assertInventoryTransition } from "@/modules/inventory-workflows/domain/inventory-workflows.policy.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
 import { ROLES } from "@/shared/constants/roles.js";
+import { assertFaultyProductTransition } from "@/modules/tech/domain/tech-workflow.policy.js";
 import bcrypt from "bcryptjs";
 import env from "@/config/env.js";
 import { createShippingOrder } from "@/shared/services/shipping.service.js";
@@ -314,6 +316,7 @@ async function updateTransferStatus(userId, id, payload) {
   if (!existed) {
     throw { status: 404, message: "Transfer not found", code: "RESOURCE_NOT_FOUND" };
   }
+  assertInventoryTransition("transfer", existed.status, payload.status);
 
   if (payload.status === "APPROVED") {
     assertRole(roleName, [ROLES.STORE_SUPERVISOR], "Only store supervisor can approve branch transfer requests");
@@ -321,16 +324,34 @@ async function updateTransferStatus(userId, id, payload) {
     if (branchIds !== null && !branchIds.includes(Number(existed.fromWarehouse.branch.id))) {
       throw { status: 403, message: "Supervisor can only approve requests from their managed branch", code: "PERMISSION_DENIED" };
     }
-  } else if (payload.status === "COMPLETED") {
-    assertRole(roleName, [ROLES.OPERATIONS_MANAGER], "Only operations manager can complete inter-branch transfers");
-    assertStatusTransition(existed.status, payload.status, { APPROVED: ["COMPLETED", "CANCELLED"] });
+  } else if (payload.status === "SOURCE_WAREHOUSE_PICKING") {
+    assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only source warehouse can start picking");
+    assertStatusTransition(existed.status, payload.status, { APPROVED: ["SOURCE_WAREHOUSE_PICKING"] });
+    if (branchIds !== null && !branchIds.includes(Number(existed.fromWarehouse.branch.id))) throw { status: 403, message: "Only source branch warehouse can pick", code: "PERMISSION_DENIED" };
+  } else if (["PARTIALLY_DISPATCHED", "DISPATCHED"].includes(payload.status)) {
+    assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only source warehouse can dispatch transfer");
+    assertStatusTransition(existed.status, payload.status, { SOURCE_WAREHOUSE_PICKING: ["PARTIALLY_DISPATCHED", "DISPATCHED"], PARTIALLY_DISPATCHED: ["PARTIALLY_DISPATCHED", "DISPATCHED"], DISPATCHED: ["DISPATCHED"] });
+    if (branchIds !== null && !branchIds.includes(Number(existed.fromWarehouse.branch.id))) throw { status: 403, message: "Only source branch warehouse can dispatch", code: "PERMISSION_DENIED" };
+  } else if (["IN_TRANSIT", "DESTINATION_RECEIVING"].includes(payload.status)) {
+    assertRole(roleName, [ROLES.OPERATIONS_MANAGER, ROLES.WAREHOUSE_STAFF], "Only operations or destination warehouse can progress transfer");
+    assertStatusTransition(existed.status, payload.status, { DISPATCHED: ["IN_TRANSIT", "DESTINATION_RECEIVING"], IN_TRANSIT: ["DESTINATION_RECEIVING"] });
+    if (roleName === ROLES.WAREHOUSE_STAFF && branchIds !== null && !branchIds.includes(Number(existed.toWarehouse.branch.id))) throw { status: 403, message: "Only destination branch warehouse can receive this transfer", code: "PERMISSION_DENIED" };
+  } else if (["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(payload.status)) {
+    assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only destination warehouse can receive transfer");
+    assertStatusTransition(existed.status, payload.status, { IN_TRANSIT: ["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"], DESTINATION_RECEIVING: ["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"], PARTIALLY_RECEIVED: ["PARTIALLY_RECEIVED", "COMPLETED", "DISCREPANCY_REPORTED"], COMPLETED: ["COMPLETED"] });
+    if (branchIds !== null && !branchIds.includes(Number(existed.toWarehouse.branch.id))) throw { status: 403, message: "Only destination branch warehouse can receive", code: "PERMISSION_DENIED" };
   } else if (payload.status === "REJECTED" || payload.status === "CANCELLED") {
     assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only supervisor or ops can reject/cancel transfer requests");
+    assertStatusTransition(existed.status, payload.status, { PENDING: ["REJECTED", "CANCELLED"], APPROVED: ["CANCELLED"], SOURCE_WAREHOUSE_PICKING: ["CANCELLED"] });
+    if (roleName === ROLES.STORE_SUPERVISOR && branchIds !== null && !branchIds.includes(Number(existed.fromWarehouse.branch.id))) throw { status: 403, message: "Supervisor can only cancel source-branch transfers", code: "PERMISSION_DENIED" };
   }
 
   const updated = await repo.updateTransferRequestStatus(id, {
     status: payload.status,
     actorId: userId,
+    items: payload.items,
+    note: payload.note,
+    idempotencyKey: payload.idempotencyKey,
   });
 
   await recordAudit({
@@ -343,6 +364,30 @@ async function updateTransferStatus(userId, id, payload) {
   });
 
   return updated;
+}
+
+async function resolveTransferDiscrepancy(userId, transferId, discrepancyId, payload) {
+  const scope = await getScope(userId);
+  assertRole(getRoleName(scope), [ROLES.OPERATIONS_MANAGER], "Only operations can resolve transfer discrepancies");
+  const transfer = (await repo.listTransfers({ branchIds: scope.branchIds, status: undefined })).find((item) => Number(item.id) === Number(transferId));
+  if (!transfer) throw { status: 404, code: "RESOURCE_NOT_FOUND", message: "Transfer not found" };
+  const result = await repo.resolveTransferDiscrepancy({ transferId, discrepancyId, resolvedBy: userId, ...payload });
+  await recordAudit({ userId, module: "workbench", action: "transfer.discrepancy.resolve", description: `Resolved discrepancy #${discrepancyId} of transfer #${transferId}`, newValue: payload });
+  return result;
+}
+
+async function listInventoryAllocations(userId, query = {}) {
+  const scope = await getScope(userId);
+  assertRole(getRoleName(scope), [ROLES.WAREHOUSE_STAFF, ROLES.OPERATIONS_MANAGER], "Only warehouse or operations can view allocations");
+  return repo.listInventoryAllocations({ branchIds: scope.branchIds, status: query.status || "PROPOSED" });
+}
+
+async function actOnInventoryAllocation(userId, id, payload) {
+  const scope = await getScope(userId);
+  assertRole(getRoleName(scope), [ROLES.WAREHOUSE_STAFF], "Only warehouse can confirm or cancel allocations");
+  const result = await repo.actOnInventoryAllocation({ id, actorId: userId, branchIds: scope.branchIds, ...payload });
+  await recordAudit({ userId, module: "workbench", action: `allocation.${payload.action.toLowerCase()}`, description: `${payload.action} allocation #${id}`, newValue: payload });
+  return result;
 }
 
 function mapImportReceipt(item) {
@@ -366,24 +411,6 @@ async function listImportReceipts(userId) {
     items: items.map(mapImportReceipt),
     suppliers,
   };
-}
-
-async function createImportReceipt(userId, payload) {
-  const { branchIds } = await getScope(userId);
-  const allowedWarehouses = await repo.listWarehousesByScope({ branchIds });
-  const allowedWarehouseIds = new Set(allowedWarehouses.map((warehouse) => warehouse.id));
-
-  if (!allowedWarehouseIds.has(Number(payload.warehouseId))) {
-    throw { status: 403, message: "Warehouse is outside your branch scope", code: "PERMISSION_DENIED" };
-  }
-
-  return mapImportReceipt(await repo.createImportReceipt({
-    warehouseId: payload.warehouseId,
-    supplierId: payload.supplierId,
-    createdBy: userId,
-    note: payload.note,
-    items: payload.items,
-  }));
 }
 
 async function listStocktakings(userId, query = {}) {
@@ -419,13 +446,12 @@ async function updateStocktakingStatus(userId, id, payload) {
   const existed = stocktakings.find((item) => Number(item.id) === Number(id));
 
   if (!existed) throw { status: 404, message: "Stocktaking not found", code: "RESOURCE_NOT_FOUND" };
+  assertInventoryTransition("stocktaking", existed.status, payload.status);
 
-  if (payload.status === "SUBMITTED") {
-    assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only warehouse staff can submit stocktaking reports");
-    assertStatusTransition(existed.status, payload.status, { DRAFT: ["SUBMITTED"] });
-  } else if (payload.status === "CONFIRMED") {
-    assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only supervisor or ops can confirm stocktaking");
-    assertStatusTransition(existed.status, payload.status, { SUBMITTED: ["CONFIRMED"] });
+  if (["COUNTING", "SUBMITTED"].includes(payload.status)) {
+    assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only warehouse staff can count and submit stocktaking reports");
+  } else if (["STORE_REVIEWING", "CONFIRMED", "RECOUNT_REQUIRED", "REJECTED", "POSTED"].includes(payload.status)) {
+    assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only supervisor or operations can review and post stocktaking");
   }
 
   const updated = await repo.updateStocktakingStatus(id, {
@@ -473,6 +499,12 @@ async function updateFaultyProductStatus(userId, id, payload) {
   if (payload.status === "WARRANTY") {
     assertRole(roleName, [ROLES.TECHNICAL_STAFF, ROLES.BOD], "Only technical staff or BOD can classify supplier warranty fault");
   }
+
+  assertFaultyProductTransition({
+    roleName,
+    fromStatus: existed.status,
+    toStatus: payload.status,
+  });
 
   const updated = await repo.updateFaultyProductStatus(id, {
     status: payload.status,
@@ -741,7 +773,7 @@ async function updateOnlineOrderStatus(userId, id, payload) {
     CONFIRMED: ["PREPARING", "CANCELLED"],
     PREPARING: ["CANCELLED"],
     READY_TO_SHIP: ["SHIPPING", "CANCELLED"],
-    SHIPPING: ["DELIVERED", "CANCELLED"],
+    SHIPPING: ["DELIVERED"],
   });
 
   const shipping = payload.status === "SHIPPING"
@@ -1130,7 +1162,7 @@ async function createProcurementRequest(userId, payload) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
   const roleName = getRoleName(scope);
-  assertRole(roleName, [ROLES.WAREHOUSE_STAFF, ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER, ROLES.BOD], "Only warehouse, supervisor, ops or BOD can create procurement requests");
+  assertRole(roleName, [ROLES.WAREHOUSE_STAFF, ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only warehouse, supervisor or operations can create procurement requests");
 
   const allowedWarehouses = await repo.listWarehousesByScope({ branchIds });
   const allowedWarehouseIds = new Set(allowedWarehouses.map((warehouse) => warehouse.id));
@@ -1142,9 +1174,7 @@ async function createProcurementRequest(userId, payload) {
     ? "PENDING_SUPERVISOR_APPROVAL"
     : roleName === ROLES.STORE_SUPERVISOR
       ? "SUPERVISOR_APPROVED"
-      : roleName === ROLES.OPERATIONS_MANAGER
-        ? "WAITING_BOD_APPROVAL"
-        : "BOD_APPROVED";
+      : "OPS_REVIEWING";
 
   const created = await repo.createProcurementRequest({
     warehouseId: payload.warehouseId,
@@ -1204,6 +1234,23 @@ async function updateProcurementRequestStatus(userId, id, payload) {
   const existed = requests.find((item) => Number(item.id) === Number(id));
 
   if (!existed) throw { status: 404, message: "Procurement request not found", code: "RESOURCE_NOT_FOUND" };
+  assertInventoryTransition("procurement", existed.status, payload.status);
+  let sourcingSnapshot;
+  if (payload.status === "WAITING_BOD_APPROVAL") {
+    if (!payload.sourcingDecision) throw { status: 400, code: "SOURCING_DECISION_REQUIRED", message: "Operations must record the internal sourcing decision before BOD review" };
+    sourcingSnapshot = await repo.buildProcurementSourcingSnapshot((existed.items || []).map((item) => item.product?.id || item.productId), existed.warehouse.id);
+    const transferable = sourcingSnapshot.availability.filter((row) => row.transferableQuantity > 0);
+    if (payload.sourcingDecision === "NO_INTERNAL_STOCK" && transferable.length) throw { status: 409, code: "INTERNAL_STOCK_AVAILABLE", message: "Internal transferable stock exists; create a transfer or justify why it is not feasible" };
+    if (payload.sourcingDecision === "TRANSFER_NOT_FEASIBLE" && !payload.sourcingJustification?.trim()) throw { status: 400, code: "SOURCING_JUSTIFICATION_REQUIRED", message: "A justification is required when internal transfer is not feasible" };
+  }
+
+  if (payload.status === "CONFIRMED" && existed.paymentMethod !== "COD") {
+    const hasSuccessfulPayment = (existed.payments || []).some((payment) => payment.status === "SUCCEEDED");
+    if (!hasSuccessfulPayment) {
+      throw { status: 409, code: "PAYMENT_REQUIRED", message: "Electronic payment must succeed before confirming the order" };
+    }
+  }
+  if (payload.status === "BOD_APPROVED" && !existed.sourcingSnapshot) throw { status: 409, code: "SOURCING_SNAPSHOT_REQUIRED", message: "BOD cannot approve procurement without an Operations sourcing snapshot" };
 
   if (payload.status === "SUPERVISOR_APPROVED") {
     assertRole(roleName, [ROLES.STORE_SUPERVISOR], "Only supervisor can approve branch procurement requests");
@@ -1217,9 +1264,6 @@ async function updateProcurementRequestStatus(userId, id, payload) {
   } else if (payload.status === "BOD_APPROVED") {
     assertRole(roleName, [ROLES.BOD], "Only BOD can approve supplier procurement");
     assertStatusTransition(existed.status, payload.status, { WAITING_BOD_APPROVAL: ["BOD_APPROVED", "REJECTED", "CANCELLED"] });
-  } else if (payload.status === "COMPLETED") {
-    assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only warehouse can complete approved procurement receipts");
-    assertStatusTransition(existed.status, payload.status, { BOD_APPROVED: ["COMPLETED"] });
   } else if (payload.status === "REJECTED" || payload.status === "CANCELLED") {
     assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER, ROLES.BOD], "Only approvers can reject/cancel procurement");
   }
@@ -1228,6 +1272,10 @@ async function updateProcurementRequestStatus(userId, id, payload) {
     status: payload.status,
     actorId: userId,
     items: payload.items,
+    sourcingSnapshot,
+    sourcingDecision: payload.sourcingDecision,
+    sourcingJustification: payload.sourcingJustification,
+    shortageRequestIds: payload.shortageRequestIds,
   });
 
   await recordAudit({
@@ -1371,7 +1419,6 @@ export {
   cancelPosOrder,
   createCustomer,
   createFaultyProduct,
-  createImportReceipt,
   createPosSale,
   createCustomerTicket,
   createProcurementRequest,
@@ -1394,6 +1441,7 @@ export {
   listBranches,
   listFaultyProducts,
   listImportReceipts,
+  listInventoryAllocations,
   listInventory,
   listLowStockAlerts,
   listInventoryHistory,
@@ -1409,6 +1457,8 @@ export {
   listWarehousePickRequests,
   reportStocktakingDiscrepancy,
   reviewStocktakingDiscrepancy,
+  resolveTransferDiscrepancy,
+  actOnInventoryAllocation,
   updateCustomer,
   markNotificationRead,
   sendBranchReport,

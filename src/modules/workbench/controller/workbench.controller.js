@@ -81,17 +81,25 @@ async function updateTransferStatus(req, res, next) {
   }
 }
 
+async function resolveTransferDiscrepancy(req, res, next) {
+  try {
+    return ok(res, "Transfer discrepancy resolved successfully", await service.resolveTransferDiscrepancy(req.user.id, req.params.id, req.params.discrepancyId, req.validated));
+  } catch (error) { next(error); }
+}
+
+async function listInventoryAllocations(req, res, next) {
+  try { return ok(res, "Inventory allocations retrieved successfully", await service.listInventoryAllocations(req.user.id, req.query)); }
+  catch (error) { next(error); }
+}
+
+async function actOnInventoryAllocation(req, res, next) {
+  try { return ok(res, "Inventory allocation updated successfully", await service.actOnInventoryAllocation(req.user.id, req.params.id, req.validated)); }
+  catch (error) { next(error); }
+}
+
 async function listImportReceipts(req, res, next) {
   try {
     return ok(res, "Import receipts retrieved successfully", await service.listImportReceipts(req.user.id));
-  } catch (error) {
-    next(error);
-  }
-}
-
-async function createImportReceipt(req, res, next) {
-  try {
-    return created(res, "Import receipt created successfully", await service.createImportReceipt(req.user.id, req.validated));
   } catch (error) {
     next(error);
   }
@@ -489,7 +497,6 @@ export {
   createCustomer,
   createCustomerTicket,
   createFaultyProduct,
-  createImportReceipt,
   createPosSale,
   createProcurementRequest,
   createStocktaking,
@@ -511,6 +518,7 @@ export {
   listBranches,
   listFaultyProducts,
   listImportReceipts,
+  listInventoryAllocations,
   listInventory,
   listLowStockAlerts,
   listInventoryHistory,
@@ -526,6 +534,8 @@ export {
   listWarehousePickRequests,
   reportStocktakingDiscrepancy,
   reviewStocktakingDiscrepancy,
+  resolveTransferDiscrepancy,
+  actOnInventoryAllocation,
   updateCustomer,
   markNotificationRead,
   sendBranchReport,

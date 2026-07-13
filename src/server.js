@@ -1,6 +1,7 @@
 import http from "node:http";
 import app from "@/app.js";
 import env from "@/config/env.js";
+import { startPaymentReconciliationScheduler } from "@/modules/payment/service/payment-reconciliation.scheduler.js";
 
 const port = Number(env.PORT || 5000);
 
@@ -15,4 +16,4 @@ server.on("error", (err) => {
   console.error("Server error:", err);
 });
 
-setInterval(() => {}, 1000 * 60 * 60);
+startPaymentReconciliationScheduler();

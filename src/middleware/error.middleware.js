@@ -1,22 +1,22 @@
 import { ZodError } from "zod";
+import env from "@/config/env.js";
 import errorResponse from "@/shared/responses/error.js";
 import { appendErrorLog } from "@/shared/system/error-log.service.js";
 
 function errorMiddleware(err, req, res, next) {
-  console.error("BACKEND ERROR:", err);
-  console.error("PATH:", req.method, req.originalUrl);
-
-  void appendErrorLog({
+  const entry = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     level: "error",
     method: req.method,
-    path: req.originalUrl,
+    path: req.path,
     message: err?.message || "Internal server error",
     code: err?.code || null,
     status: Number(err?.status || err?.statusCode || 500),
     stack: err?.stack || null,
     createdAt: new Date().toISOString(),
-  });
+  };
+  if (env.ERROR_LOG_STDOUT) console.error(JSON.stringify({ type: "backend.error", ...entry }));
+  void appendErrorLog(entry);
 
   if (res.headersSent) {
     return next(err);

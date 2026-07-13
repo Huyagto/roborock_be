@@ -6,9 +6,20 @@ import { errorMiddleware } from '@/middleware/index.js'
 import env from '@/config/env.js'
 
 const app = express()
+app.disable('x-powered-by')
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
+  next()
+})
 if (env.REQUEST_LOGGING) {
   app.use((req, res, next) => {
-    console.info('REQUEST', req.method, req.originalUrl)
+    console.info('REQUEST', req.method, req.path)
     next()
   })
 }
@@ -19,7 +30,8 @@ const isDevelopment = process.env.NODE_ENV !== 'production'
 
 function isAllowedOrigin(origin) {
   if (!origin) return false
-  if (allowedOrigins.has(origin)) return true
+  const normalizedOrigin = origin.replace(/\/$/, '')
+  if (allowedOrigins.has(normalizedOrigin)) return true
   if (!isDevelopment) return false
   return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)
 }
@@ -36,7 +48,7 @@ app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS')
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type,Authorization,X-Requested-With',
+    'Content-Type,Authorization,X-Requested-With,Idempotency-Key',
   )
   res.setHeader('Access-Control-Max-Age', '86400')
 

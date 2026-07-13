@@ -12,7 +12,11 @@ import {
   techRouter,
   profilesRouter,
   paymentRouter,
-  shippingRouter
+  shippingRouter,
+  stockReplenishmentRouter,
+  afterSalesRouter,
+  supplierReturnsRouter,
+  purchaseOrdersRouter,
 } from "@/modules/index.js";
 
 const router = Router();
@@ -36,5 +40,9 @@ router.use("/tech", techRouter);
 router.use("/profiles", profilesRouter);
 router.use("/payment", paymentRouter);
 router.use("/shipping", shippingRouter);
+router.use("/stock-replenishment", stockReplenishmentRouter);
+router.use("/after-sales", afterSalesRouter);
+router.use("/supplier-returns", supplierReturnsRouter);
+router.use("/purchase-orders", purchaseOrdersRouter);
 
 export default router;

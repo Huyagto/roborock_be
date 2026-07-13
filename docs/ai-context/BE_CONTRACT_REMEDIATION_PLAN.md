@@ -115,7 +115,6 @@
 - Khong mac dinh doi code `tech/*` ngay.
 - Buoc 1:
   - publish canonical response shape per endpoint dung theo implementation hien tai
-  - `GET /tech/appointments` -> raw array
   - `GET /tech/diagnostics` -> raw array
   - `POST /tech/diagnostics` -> raw object `{ diagnostic, faultyProduct }`
   - `POST /tech/escalations` -> raw object with `notifiedCount`
