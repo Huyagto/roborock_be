@@ -24,7 +24,7 @@ const transferCreateSchema = z.object({
 });
 
 const transferStatusUpdateSchema = z.object({
-  status: z.enum(["APPROVED", "SOURCE_WAREHOUSE_PICKING", "PARTIALLY_DISPATCHED", "DISPATCHED", "IN_TRANSIT", "DESTINATION_RECEIVING", "PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "REJECTED", "COMPLETED", "CANCELLED"]),
+  status: z.enum(["WAITING_SOURCE_WAREHOUSE", "APPROVED", "SOURCE_WAREHOUSE_PICKING", "PARTIALLY_DISPATCHED", "DISPATCHED", "IN_TRANSIT", "DESTINATION_RECEIVING", "PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "REJECTED", "COMPLETED", "CANCELLED"]),
   idempotencyKey: z.string().trim().min(8).max(120).optional(),
   note: z.string().trim().max(1000).optional(),
   items: z.array(z.object({
@@ -32,7 +32,12 @@ const transferStatusUpdateSchema = z.object({
     quantity: z.coerce.number().int().nonnegative(),
     damagedQuantity: z.coerce.number().int().nonnegative().default(0),
     missingQuantity: z.coerce.number().int().nonnegative().default(0),
+    discrepancyNote: z.string().trim().max(1000).optional(),
   })).optional(),
+}).superRefine((payload, ctx) => {
+  if (payload.status === "REJECTED" && (!payload.note || payload.note.trim().length < 3)) {
+    ctx.addIssue({ code: "custom", path: ["note"], message: "Rejection reason must contain at least 3 characters" });
+  }
 });
 
 const transferDiscrepancyResolutionSchema = z.object({
@@ -223,11 +228,16 @@ const procurementStatusUpdateSchema = z.object({
   sourcingDecision: z.enum(["NO_SUFFICIENT_INTERNAL_STOCK"]).optional(),
   sourcingJustification: z.string().trim().max(2000).optional(),
   shortageRequestIds: z.array(z.coerce.number().int().positive()).default([]),
+  rejectionReason: z.string().trim().min(3).max(1000).optional(),
   items: z.array(z.object({
     productId: z.coerce.number().int().positive(),
     quantity: z.coerce.number().int().positive(),
     estimatedImportPrice: z.coerce.number().nonnegative().optional(),
   })).optional(),
+}).superRefine((payload, ctx) => {
+  if (payload.status === "REJECTED" && !payload.rejectionReason) {
+    ctx.addIssue({ code: "custom", path: ["rejectionReason"], message: "Rejection reason is required" });
+  }
 });
 
 const procurementInternalTransferSchema = z.object({

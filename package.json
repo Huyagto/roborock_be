@@ -20,6 +20,7 @@
     "media:upload-public": "node --import ./register-alias.mjs scripts/upload-public-media-to-cloudinary-and-db.mjs",
     "db:ensure-inventory": "node --import ./register-alias.mjs scripts/ensure-demo-inventory.mjs",
     "db:repair-branch-scope": "node --import ./register-alias.mjs scripts/repair-branch-scope.mjs",
+    "db:backfill:confirmed-po-receipts": "node --import ./register-alias.mjs scripts/backfill-confirmed-po-receipts.mjs",
     "db:cleanup-branches": "node --import ./register-alias.mjs scripts/cleanup-duplicate-branches.mjs"
   },
   "devDependencies": {

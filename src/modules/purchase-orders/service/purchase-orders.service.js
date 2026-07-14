@@ -13,7 +13,45 @@ async function role(userId) { return (await actorScope(userId)).role; }
 async function list(userId, query = {}) { const scope = await actorScope(userId); return prisma.purchaseOrder.findMany({ where: { ...(query.status ? { status: query.status } : {}), ...(scope.branchIds ? { warehouse: { branchId: { in: scope.branchIds } } } : {}) }, include, orderBy: { createdAt: "desc" }, take: Number(query.limit) || 100 }); }
 async function get(userId, id) { const scope = await actorScope(userId); const po = await prisma.purchaseOrder.findFirst({ where: { id: Number(id), ...(scope.branchIds ? { warehouse: { branchId: { in: scope.branchIds } } } : {}) }, include }); if (!po) throw { status: 404, message: "Purchase order not found" }; return po; }
 
-async function action(userId, id, name, payload) { const userRole = await role(userId); const po = await get(userId, id); const nextStatus = purchaseOrderWorkflow.resolve(name, po.status, userRole); return prisma.purchaseOrder.update({ where: { id: po.id }, data: { status: nextStatus, supplierOrderCode: payload.supplierOrderCode, expectedAt: payload.expectedAt, note: payload.note, orderedAt: name === "send" ? new Date() : undefined, confirmedAt: name === "confirm" ? new Date() : undefined, closedAt: name === "close" ? new Date() : undefined }, include }); }
+async function createWarehouseReceiptFromConfirmedPo(tx, po, actorId) {
+  const existing = await tx.importReceipt.findFirst({
+    where: { purchaseOrderId: po.id, status: { notIn: ["REJECTED", "CANCELLED"] } },
+    select: { id: true },
+  });
+  if (existing) return existing;
+  const pendingItems = po.items.map((item) => ({ ...item, pendingQuantity: Math.max(0, Number(item.orderedQuantity) - Number(item.receivedQuantity)) })).filter((item) => item.pendingQuantity > 0);
+  if (!pendingItems.length) return null;
+  return tx.importReceipt.create({
+    data: {
+      receiptCode: `GR-PO-${po.id}-${Date.now()}`,
+      warehouseId: po.warehouseId,
+      supplierId: po.supplierId,
+      purchaseOrderId: po.id,
+      createdBy: Number(actorId),
+      status: "DRAFT",
+      note: `Phiếu nhận tự động từ ${po.code} sau khi nhà cung cấp xác nhận`,
+      items: { create: pendingItems.map((item) => ({ productId: item.productId, quantity: item.pendingQuantity, acceptedQuantity: item.pendingQuantity, rejectedQuantity: 0, importPrice: item.unitPrice, landedUnitCost: item.unitPrice })) },
+    },
+    select: { id: true },
+  });
+}
+
+async function action(userId, id, name, payload) {
+  const userRole = await role(userId);
+  const po = await get(userId, id);
+  const nextStatus = purchaseOrderWorkflow.resolve(name, po.status, userRole);
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.purchaseOrder.update({ where: { id: po.id }, data: { status: nextStatus, supplierOrderCode: payload.supplierOrderCode, expectedAt: payload.expectedAt, note: payload.note, orderedAt: name === "send" ? new Date() : undefined, confirmedAt: name === "confirm" ? new Date() : undefined, closedAt: name === "close" ? new Date() : undefined }, include });
+    await tx.auditLog.create({ data: { userId: Number(userId), module: "purchase_order", action: `purchase_order.${name}`, description: `Purchase order ${po.code}: ${po.status} -> ${nextStatus}`, oldValue: { status: po.status }, newValue: { status: nextStatus } } });
+    if (name === "confirm") {
+      const receipt = await createWarehouseReceiptFromConfirmedPo(tx, updated, userId);
+      await tx.procurementRequest.update({ where: { id: po.procurementRequestId }, data: { status: "WAITING_WAREHOUSE_RECEIPT" } });
+      const recipients = await tx.user.findMany({ where: { status: "ACTIVE", role: { name: "WAREHOUSE_STAFF" }, branchStaffs: { some: { branchId: po.warehouse.branchId } } }, select: { id: true } });
+      if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `PO ${po.code} đã được nhà cung cấp xác nhận`, message: `Phiếu nhận #${receipt?.id || "-"} đã được gửi tới ${po.warehouse.name}. Vui lòng xem và xác nhận hoặc từ chối kèm lý do.`, entityType: "PURCHASE_ORDER", entityId: po.id, actionUrl: "/staff/warehouse-staff?section=workflowCenter&domain=purchaseOrders", metadata: { purchaseOrderCode: po.code, receiptId: receipt?.id, warehouseId: po.warehouseId } })) });
+    }
+    return tx.purchaseOrder.findUnique({ where: { id: po.id }, include });
+  }, { isolationLevel: "Serializable" });
+}
 
 async function createReceipt(userId, id, payload, key) {
   if (await role(userId) !== "WAREHOUSE_STAFF") throw { status: 403, message: "Only warehouse can receive supplier goods" };
@@ -74,16 +112,46 @@ async function allocateToShortages(tx, receipt, item, acceptedQuantity, actorId)
   return remaining;
 }
 
-async function receiptAction(userId, poId, receiptId, name) {
-  if (await role(userId) !== "WAREHOUSE_STAFF") throw { status: 403, message: "Only warehouse can process receipts" };
+async function receiptAction(userId, poId, receiptId, name, payload = {}) {
+  const userRole = await role(userId);
+  if (["count", "cancel", "post", "accept", "reject"].includes(name) && userRole !== "WAREHOUSE_STAFF") throw { status: 403, message: "Only destination warehouse can process this receipt" };
+  if (name === "submitQc" && userRole !== "STORE_SUPERVISOR") throw { status: 403, message: "Only destination branch supervisor can perform legacy QC" };
   await get(userId, poId);
   const receipt = await prisma.importReceipt.findFirst({ where: { id: Number(receiptId), purchaseOrderId: Number(poId) }, include: { items: true } });
   if (!receipt) throw { status: 404, message: "Goods receipt not found" };
-  const transitions = { count: ["DRAFT", "COUNTED"], submitQc: ["COUNTED", "QC_PENDING"], reject: ["QC_PENDING", "REJECTED"], cancel: ["DRAFT", "CANCELLED"] };
-  if (name !== "post") { const transition = transitions[name]; if (!transition || receipt.status !== transition[0]) throw { status: 400, message: "Invalid goods receipt transition" }; return prisma.importReceipt.update({ where: { id: receipt.id }, data: { status: transition[1], receivedAt: name === "count" ? new Date() : undefined }, include: { items: true } }); }
-  if (receipt.status !== "QC_PENDING") throw { status: 400, message: "Receipt must pass counting and QC before posting" };
+  if (name === "reject") {
+    const reason = String(payload.reason || "").trim();
+    if (reason.length < 3) throw { status: 400, code: "REJECTION_REASON_REQUIRED", message: "Warehouse must provide a rejection reason" };
+    if (!["DRAFT", "COUNTED", "QC_PENDING"].includes(receipt.status)) throw { status: 409, code: "INVALID_GOODS_RECEIPT_STATE", message: "This receipt can no longer be rejected" };
+    return prisma.$transaction(async (tx) => {
+      const locked = await tx.importReceipt.updateMany({ where: { id: receipt.id, status: receipt.status }, data: { status: "REJECTED", note: reason } });
+      if (locked.count !== 1) throw { status: 409, code: "GOODS_RECEIPT_ALREADY_PROCESSED", message: "Receipt was already processed" };
+      const purchaseOrder = await tx.purchaseOrder.update({ where: { id: Number(poId) }, data: { status: "DELAYED" }, select: { procurementRequestId: true, code: true } });
+      await tx.procurementRequest.update({ where: { id: purchaseOrder.procurementRequestId }, data: { status: "BOD_APPROVED" } });
+      const recipients = await tx.user.findMany({ where: { status: "ACTIVE", role: { name: { in: ["BOD", "OPERATIONS_MANAGER"] } } }, select: { id: true, role: { select: { name: true } } } });
+      if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `Warehouse từ chối nhận ${purchaseOrder.code}`, message: reason, entityType: "PURCHASE_ORDER", entityId: Number(poId), actionUrl: `/${user.role.name === "BOD" ? "admin/bod" : "admin/operations"}?section=workflowCenter&domain=purchaseOrders`, metadata: { receiptId: receipt.id, rejectionReason: reason } })) });
+      await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: "goods_receipt.rejected", description: `Warehouse rejected goods receipt #${receipt.id}`, oldValue: { status: receipt.status }, newValue: { status: "REJECTED", reason } } });
+      return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true } });
+    }, { isolationLevel: "Serializable" });
+  }
+  const transitions = { count: ["DRAFT", "COUNTED"], submitQc: ["COUNTED", "QC_PENDING"], cancel: ["DRAFT", "CANCELLED"] };
+  if (!["post", "accept"].includes(name)) {
+    const transition = transitions[name];
+    if (!transition || receipt.status !== transition[0]) throw { status: 400, message: "Invalid goods receipt transition" };
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.importReceipt.update({ where: { id: receipt.id }, data: { status: transition[1], receivedAt: name === "count" ? new Date() : undefined }, include: { items: true } });
+      const po = await tx.purchaseOrder.findUnique({ where: { id: Number(poId) }, select: { procurementRequestId: true, warehouse: { select: { branchId: true } } } });
+      if (po?.procurementRequestId && name === "count") await tx.procurementRequest.update({ where: { id: po.procurementRequestId }, data: { status: "WAITING_SUPERVISOR_RECEIPT" } });
+      if (po?.procurementRequestId && name === "submitQc") await tx.procurementRequest.update({ where: { id: po.procurementRequestId }, data: { status: "WAITING_WAREHOUSE_RECEIPT" } });
+      if (po?.procurementRequestId && name === "reject") await tx.procurementRequest.update({ where: { id: po.procurementRequestId }, data: { status: "BOD_APPROVED" } });
+      await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: `goods_receipt.${name}`, description: `Goods receipt #${receipt.id}: ${receipt.status} -> ${transition[1]}`, oldValue: { status: receipt.status }, newValue: { status: transition[1] } } });
+      return updated;
+    });
+  }
+  const expectedStatus = name === "accept" ? "DRAFT" : "QC_PENDING";
+  if (receipt.status !== expectedStatus) throw { status: 400, message: name === "accept" ? "Receipt is no longer waiting for Warehouse confirmation" : "Receipt must pass counting and QC before posting" };
   return prisma.$transaction(async (tx) => {
-    const locked = await tx.importReceipt.updateMany({ where: { id: receipt.id, status: "QC_PENDING" }, data: { status: "POSTED", postedAt: new Date() } });
+    const locked = await tx.importReceipt.updateMany({ where: { id: receipt.id, status: expectedStatus }, data: { status: "POSTED", receivedAt: new Date(), postedAt: new Date() } });
     if (locked.count !== 1) return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true } });
     for (const item of receipt.items) {
       const accepted = Number(item.acceptedQuantity || 0);
@@ -95,8 +163,15 @@ async function receiptAction(userId, poId, receiptId, name) {
     }
     const lines = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: Number(poId) } });
     await tx.purchaseOrder.update({ where: { id: Number(poId) }, data: { status: lines.every((line) => line.receivedQuantity >= line.orderedQuantity) ? "FULLY_RECEIVED" : "PARTIALLY_RECEIVED" } });
+    const purchaseOrder = await tx.purchaseOrder.findUnique({ where: { id: Number(poId) }, select: { procurementRequestId: true, code: true } });
+    if (purchaseOrder?.procurementRequestId) {
+      await tx.procurementRequest.update({ where: { id: purchaseOrder.procurementRequestId }, data: { status: "COMPLETED", importReceiptId: receipt.id, completedAt: new Date() } });
+    }
+    const recipients = await tx.user.findMany({ where: { status: "ACTIVE", role: { name: { in: ["BOD", "OPERATIONS_MANAGER"] } } }, select: { id: true, role: { select: { name: true } } } });
+    if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `Warehouse đã xác nhận nhập ${purchaseOrder.code}`, message: `Phiếu nhận #${receipt.id} đã được ghi sổ tồn kho và hoàn tất.`, entityType: "PURCHASE_ORDER", entityId: Number(poId), actionUrl: `/${user.role.name === "BOD" ? "admin/bod" : "admin/operations"}?section=workflowCenter&domain=purchaseOrders`, metadata: { receiptId: receipt.id, status: "POSTED" } })) });
+    await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: "goods_receipt.posted", description: `Posted goods receipt #${receipt.id}`, newValue: { status: "POSTED", purchaseOrderId: Number(poId) } } });
     return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true } });
-  });
+  }, { isolationLevel: "Serializable" });
 }
 async function addReceiptEvidence(userId, poId, receiptId, payload) { await get(userId, poId); const receipt = await prisma.importReceipt.findFirst({ where: { id: Number(receiptId), purchaseOrderId: Number(poId) } }); if (!receipt) throw { status: 404, message: "Goods receipt not found" }; return prisma.importReceiptEvidence.create({ data: { receiptId: receipt.id, type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }
 export { action, addReceiptEvidence, createReceipt, get, list, receiptAction };

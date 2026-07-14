@@ -61,6 +61,11 @@ async function listTransfers(req, res, next) {
   }
 }
 
+async function getTransferDetail(req, res, next) {
+  try { return ok(res, "Transfer retrieved successfully", await service.getTransferDetail(req.user.id, req.params.id)); }
+  catch (error) { next(error); }
+}
+
 async function createTransfer(req, res, next) {
   try {
     return created(res, "Transfer created successfully", await service.createTransferRequest(req.user.id, req.validated));
@@ -333,6 +338,11 @@ async function listProcurementRequests(req, res, next) {
   }
 }
 
+async function getProcurementRequestDetail(req, res, next) {
+  try { return ok(res, "Procurement request retrieved successfully", await service.getProcurementRequestDetail(req.user.id, req.params.id)); }
+  catch (error) { next(error); }
+}
+
 async function createProcurementRequest(req, res, next) {
   try {
     return created(res, "Procurement request created successfully", await service.createProcurementRequest(req.user.id, req.validated));
@@ -532,6 +542,8 @@ export {
   getCustomerCareHistory,
   getOverview,
   getProcurementSourcingOptions,
+  getProcurementRequestDetail,
+  getTransferDetail,
   createProcurementInternalTransfer,
   getFaultyProductAnalytics,
   listFaultyProductDecisionHistory,

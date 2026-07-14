@@ -573,8 +573,13 @@ model TransferRequest {
   approvedBy            Int?                   @map("approved_by")
   dispatchedBy          Int?                   @map("dispatched_by")
   receivedBy            Int?                   @map("received_by")
+  procurementRequestId  Int?                   @map("procurement_request_id")
+  rejectedBy            Int?                   @map("rejected_by")
   status                TransferStatus         @default(PENDING)
   note                  String?
+  rejectionReason       String?                @map("rejection_reason")
+  approvedAt            DateTime?              @map("approved_at")
+  rejectedAt            DateTime?              @map("rejected_at")
   receivedAt            DateTime?              @map("received_at")
   dispatchedAt          DateTime?              @map("dispatched_at")
   version               Int                    @default(1)
@@ -589,8 +594,10 @@ model TransferRequest {
   receiver              User?                  @relation("TransferReceivedBy", fields: [receivedBy], references: [id])
   requester             User                   @relation("TransferRequestedBy", fields: [requestedBy], references: [id])
   toWarehouse           Warehouse              @relation("TransferTo", fields: [toWarehouseId], references: [id])
+  procurementRequest    ProcurementRequest?    @relation(fields: [procurementRequestId], references: [id])
 
   @@index([status], map: "idx_transfer_status")
+  @@index([procurementRequestId, createdAt], map: "idx_transfer_procurement_date")
   @@map("transfer_requests")
 }
 
@@ -624,6 +631,7 @@ model TransferRequestItem {
   damagedQuantity    Int             @default(0) @map("damaged_quantity")
   missingQuantity    Int             @default(0) @map("missing_quantity")
   committedQuantity  Int             @default(0) @map("committed_quantity")
+  discrepancyNote    String?         @map("discrepancy_note")
   product            Product         @relation(fields: [productId], references: [id])
   request            TransferRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
@@ -1170,9 +1178,11 @@ model ProcurementRequest {
   supervisorApprovedBy  Int?                     @map("supervisor_approved_by")
   opsReviewedBy         Int?                     @map("ops_reviewed_by")
   bodApprovedBy         Int?                     @map("bod_approved_by")
+  rejectedBy            Int?                     @map("rejected_by")
   importReceiptId       Int?                     @unique @map("import_receipt_id")
   status                ProcurementStatus        @default(PENDING_SUPERVISOR_APPROVAL)
   note                  String?
+  rejectionReason       String?                  @map("rejection_reason")
   sourcingSnapshot      Json?                    @map("sourcing_snapshot")
   sourcingDecision      String?                  @map("sourcing_decision") @db.VarChar(50)
   sourcingJustification String?                  @map("sourcing_justification")
@@ -1183,6 +1193,7 @@ model ProcurementRequest {
   opsReviewedAt         DateTime?                @map("ops_reviewed_at")
   bodApprovedAt         DateTime?                @map("bod_approved_at")
   completedAt           DateTime?                @map("completed_at")
+  rejectedAt            DateTime?                @map("rejected_at")
   warehouse             Warehouse                @relation(fields: [warehouseId], references: [id])
   supplier              Supplier?                @relation(fields: [supplierId], references: [id])
   requester             User                     @relation("ProcurementRequestedBy", fields: [requestedBy], references: [id])
@@ -1192,6 +1203,7 @@ model ProcurementRequest {
   importReceipt         ImportReceipt?           @relation("ProcurementImportReceipt", fields: [importReceiptId], references: [id])
   items                 ProcurementRequestItem[]
   purchaseOrder         PurchaseOrder?
+  transfers             TransferRequest[]
 
   @@index([warehouseId, status], map: "idx_procurement_requests_warehouse_status")
   @@index([status, createdAt], map: "idx_procurement_requests_status_date")
@@ -1308,15 +1320,20 @@ model AuditLog {
 }
 
 model Notification {
-  id        Int      @id @default(autoincrement())
-  userId    Int      @map("user_id")
-  title     String   @db.VarChar(200)
-  message   String
-  isRead    Boolean  @default(false) @map("is_read")
-  createdAt DateTime @default(now()) @map("created_at")
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  title      String   @db.VarChar(200)
+  message    String
+  entityType String?  @map("entity_type") @db.VarChar(50)
+  entityId   Int?     @map("entity_id")
+  actionUrl  String?  @map("action_url") @db.VarChar(500)
+  metadata   Json?
+  isRead     Boolean  @default(false) @map("is_read")
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, isRead], map: "idx_notifications_user_read")
+  @@index([entityType, entityId], map: "idx_notifications_entity")
   @@map("notifications")
 }
 
@@ -1725,6 +1742,8 @@ enum InventoryAlertStatus {
 }
 
 enum TransferStatus {
+  WAITING_SOURCE_SUPERVISOR
+  WAITING_SOURCE_WAREHOUSE
   PENDING
   APPROVED
   SOURCE_WAREHOUSE_PICKING
@@ -1922,6 +1941,8 @@ enum ProcurementStatus {
   OPS_REVIEWING
   WAITING_BOD_APPROVAL
   BOD_APPROVED
+  WAITING_SUPERVISOR_RECEIPT
+  WAITING_WAREHOUSE_RECEIPT
   REJECTED
   COMPLETED
   CANCELLED

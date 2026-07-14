@@ -59,6 +59,10 @@ async function listTransfers({ branchIds, status }) {
       id: true,
       status: true,
       note: true,
+      rejectionReason: true,
+      rejectedAt: true,
+      approvedAt: true,
+      procurementRequest: { select: { id: true, status: true, note: true } },
       createdAt: true,
       completedAt: true,
       fromWarehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
@@ -131,9 +135,11 @@ async function createProcurementInternalTransfer({ procurementRequestId, sourceW
 
     const transfer = await tx.transferRequest.create({
       data: {
+        procurementRequestId: request.id,
         fromWarehouseId: Number(sourceWarehouseId),
         toWarehouseId: request.warehouseId,
         requestedBy: Number(actorId),
+        status: "WAITING_SOURCE_SUPERVISOR",
         note: `Điều phối cho yêu cầu nhập #${request.id}${request.note ? ` · ${request.note}` : ""}`,
         items: {
           create: request.items.map((item) => ({
@@ -157,11 +163,10 @@ async function createProcurementInternalTransfer({ procurementRequestId, sourceW
     const procurementRequest = await tx.procurementRequest.update({
       where: { id: request.id },
       data: {
-        status: "COMPLETED",
+        status: "OPS_REVIEWING",
         opsReviewedBy: Number(actorId),
         opsReviewedAt: new Date(),
         sourcedAt: new Date(),
-        completedAt: new Date(),
         sourcingSnapshot,
         sourcingDecision: "INTERNAL_TRANSFER",
         sourcingJustification: `Đã tạo yêu cầu chuyển kho #${transfer.id}`,
@@ -172,8 +177,21 @@ async function createProcurementInternalTransfer({ procurementRequestId, sourceW
     await notifyRole(tx, {
       roleName: ROLES.STORE_SUPERVISOR,
       branchId: transfer.fromWarehouse.branch.id,
+      entityType: "TRANSFER_REQUEST",
+      entityId: transfer.id,
+      actionUrl: "/admin/supervisor?section=approvals&view=branch-transfers",
       title: `Yêu cầu chuyển kho #${transfer.id} cần duyệt`,
       message: `OPS chọn ${transfer.fromWarehouse.name} cấp hàng cho ${transfer.toWarehouse.branch.name} theo yêu cầu nhập #${request.id}.`,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        userId: Number(actorId),
+        module: "procurement",
+        action: "ops.source.selected",
+        description: `OPS selected transfer #${transfer.id} for procurement #${request.id}`,
+        newValue: { procurementRequestId: request.id, transferRequestId: transfer.id, sourceWarehouseId: Number(sourceWarehouseId) },
+      },
     });
 
     return { procurementRequest, transfer };
@@ -228,13 +246,31 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
     });
 
     if (!request) return null;
-    if (idempotencyKey && ["PARTIALLY_DISPATCHED", "DISPATCHED", "PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(status)) {
+    if (status === "COMPLETED" && request.status === "COMPLETED") return request;
+    if (status === "WAITING_SOURCE_WAREHOUSE" && request.status !== "WAITING_SOURCE_SUPERVISOR") {
+      throw { status: 409, code: "INVALID_WORKFLOW_STATE", message: "Transfer is no longer waiting for source supervisor" };
+    }
+    if (status === "IN_TRANSIT" && !["WAITING_SOURCE_WAREHOUSE", "DISPATCHED"].includes(request.status)) {
+      throw { status: 409, code: "INVALID_WORKFLOW_STATE", message: "Transfer is not ready for outbound confirmation" };
+    }
+    if (["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(status) && !["IN_TRANSIT", "DESTINATION_RECEIVING", "PARTIALLY_RECEIVED"].includes(request.status)) {
+      throw { status: 409, code: "INVALID_WORKFLOW_STATE", message: "Only an in-transit transfer can be received" };
+    }
+    if (idempotencyKey && ["IN_TRANSIT", "PARTIALLY_DISPATCHED", "DISPATCHED", "PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(status)) {
       const previous = await tx.transferMovement.findUnique({ where: { idempotencyKey } });
       if (previous) return request;
     }
 
     const data = { status };
-    if (status === "APPROVED") data.approvedBy = Number(actorId);
+    if (["APPROVED", "WAITING_SOURCE_WAREHOUSE"].includes(status)) {
+      data.approvedBy = Number(actorId);
+      data.approvedAt = new Date();
+    }
+    if (status === "REJECTED") {
+      data.rejectedBy = Number(actorId);
+      data.rejectedAt = new Date();
+      data.rejectionReason = note;
+    }
     if (status === "DISPATCHED") {
       data.dispatchedBy = Number(actorId);
       data.dispatchedAt = new Date();
@@ -245,11 +281,34 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
       data.completedAt = new Date();
     }
 
-    if (status === "APPROVED") {
+    if (["APPROVED", "WAITING_SOURCE_WAREHOUSE"].includes(status)) {
       for (const item of request.items) {
+        const inventory = await tx.inventory.findUnique({
+          where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } },
+        });
+        const transferable = Number(inventory?.availableQuantity || 0) - Number(inventory?.reservedQuantity || 0);
+        if (transferable < Number(item.quantity)) {
+          throw { status: 409, code: "INSUFFICIENT_SOURCE_INVENTORY", message: "Source warehouse no longer has sufficient available inventory" };
+        }
         await tx.transferRequestItem.update({ where: { id: item.id }, data: { approvedQuantity: item.quantity, committedQuantity: item.quantity } });
         await tx.inventory.upsert({ where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } }, update: { reservedQuantity: { increment: item.quantity } }, create: { warehouseId: request.fromWarehouseId, productId: item.productId, availableQuantity: 0, reservedQuantity: item.quantity } });
       }
+    }
+    if (status === "IN_TRANSIT" && request.status === "WAITING_SOURCE_WAREHOUSE") {
+      const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "DISPATCH", idempotencyKey: idempotencyKey || `TD-${request.id}-${Date.now()}`, actorId: Number(actorId), note } });
+      for (const item of request.items) {
+        const inventory = await tx.inventory.findUnique({ where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } } });
+        const quantity = Number(item.approvedQuantity || item.quantity);
+        if (!inventory || Number(inventory.availableQuantity) < quantity || Number(inventory.reservedQuantity) < quantity) {
+          throw { status: 409, code: "INSUFFICIENT_SOURCE_INVENTORY", message: "Source inventory changed before outbound confirmation" };
+        }
+        await tx.inventory.update({ where: { id: inventory.id }, data: { availableQuantity: { decrement: quantity }, reservedQuantity: { decrement: quantity }, inTransitQuantity: { increment: quantity } } });
+        await tx.transferRequestItem.update({ where: { id: item.id }, data: { dispatchedQuantity: { increment: quantity }, committedQuantity: { decrement: quantity } } });
+        await tx.transferMovementItem.create({ data: { movementId: movement.id, productId: item.productId, quantity } });
+        await tx.inventoryTransaction.create({ data: { warehouseId: request.fromWarehouseId, productId: item.productId, type: "TRANSFER_OUT", quantity, transferRequestId: request.id, createdBy: Number(actorId) } });
+      }
+      data.dispatchedBy = Number(actorId);
+      data.dispatchedAt = new Date();
     }
     if (["PARTIALLY_DISPATCHED", "DISPATCHED"].includes(status)) {
       const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "DISPATCH", idempotencyKey: idempotencyKey || `TD-${request.id}-${Date.now()}`, actorId: Number(actorId), note } });
@@ -277,7 +336,7 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         const accepted = Math.max(0, received - damaged);
         await tx.inventory.upsert({ where: { uq_inventories_wh_prod: { warehouseId: request.toWarehouseId, productId: item.productId } }, update: { availableQuantity: { increment: accepted }, faultyQuantity: { increment: damaged } }, create: { warehouseId: request.toWarehouseId, productId: item.productId, availableQuantity: accepted, faultyQuantity: damaged } });
         await tx.inventory.update({ where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } }, data: { inTransitQuantity: { decrement: received + missing } } });
-        await tx.transferRequestItem.update({ where: { id: item.id }, data: { receivedQuantity: { increment: received }, damagedQuantity: { increment: damaged }, missingQuantity: { increment: missing } } });
+        await tx.transferRequestItem.update({ where: { id: item.id }, data: { receivedQuantity: { increment: received }, damagedQuantity: { increment: damaged }, missingQuantity: { increment: missing }, discrepancyNote: input?.discrepancyNote || (received !== remaining ? note : undefined) } });
         await tx.transferMovementItem.create({ data: { movementId: movement.id, productId: item.productId, quantity: received, damagedQuantity: damaged, missingQuantity: missing } });
         if (accepted) await tx.inventoryTransaction.create({ data: { warehouseId: request.toWarehouseId, productId: item.productId, type: "TRANSFER_IN", quantity: accepted, transferRequestId: request.id, createdBy: Number(actorId) } });
         if (accepted) await proposeCustomerOrderAllocations(tx, { warehouseId: request.toWarehouseId, productId: item.productId, quantity: accepted, sourceType: "TRANSFER_RECEIPT", sourceId: movement.id });
@@ -295,7 +354,7 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
       });
     }
 
-    if (status === "CANCELLED" && ["APPROVED", "SOURCE_WAREHOUSE_PICKING"].includes(request.status)) {
+    if (status === "CANCELLED" && ["APPROVED", "SOURCE_WAREHOUSE_PICKING", "WAITING_SOURCE_WAREHOUSE"].includes(request.status)) {
       for (const item of request.items) {
         const release = Math.max(0, Number(item.committedQuantity || 0));
         if (!release) continue;
@@ -313,6 +372,10 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         note: true,
         createdAt: true,
         completedAt: true,
+        rejectionReason: true,
+        rejectedAt: true,
+        approvedAt: true,
+        procurementRequest: { select: { id: true, status: true } },
         fromWarehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
         toWarehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
         requester: { select: { id: true, fullName: true, email: true } },
@@ -322,6 +385,30 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
       },
     });
 
+
+    if (status === "WAITING_SOURCE_WAREHOUSE") {
+      await notifyRole(tx, {
+        roleName: ROLES.WAREHOUSE_STAFF,
+        branchId: request.fromWarehouse.branchId,
+        title: `Transfer #${request.id} ready for outbound`,
+        message: `Source supervisor approved transfer #${request.id}. Confirm outbound after checking physical stock.`,
+        entityType: "TRANSFER_REQUEST",
+        entityId: request.id,
+        actionUrl: "/staff/warehouse-staff?section=outboundQueue",
+      });
+    }
+
+    if (status === "IN_TRANSIT" && request.status === "WAITING_SOURCE_WAREHOUSE") {
+      await notifyRole(tx, {
+        roleName: ROLES.WAREHOUSE_STAFF,
+        branchId: request.toWarehouse.branchId,
+        title: `Transfer #${request.id} is in transit`,
+        message: `Goods from ${request.fromWarehouse.branch.name} are ready for destination receipt.`,
+        entityType: "TRANSFER_REQUEST",
+        entityId: request.id,
+        actionUrl: "/staff/warehouse-staff?section=outboundQueue",
+      });
+    }
 
     if (status === "APPROVED") {
       await notifyRole(tx, {
@@ -336,9 +423,29 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         title: `Transfer #${request.id} đã ${status === "REJECTED" ? "bị từ chối" : "bị hủy"}`,
         message: `Yêu cầu chuyển/bổ sung hàng từ ${request.fromWarehouse.branch.name} không tiếp tục xử lý.`,
       });
+      if (request.procurementRequestId) {
+        await tx.procurementRequest.update({
+          where: { id: request.procurementRequestId },
+          data: { status: "OPS_REVIEWING", opsReviewedAt: new Date() },
+        });
+        await notifyRole(tx, {
+          roleName: ROLES.OPERATIONS_MANAGER,
+          title: `Transfer #${request.id} rejected by source branch`,
+          message: note || "Select another source or send the procurement request to BOD.",
+          entityType: "PROCUREMENT_REQUEST",
+          entityId: request.procurementRequestId,
+          actionUrl: "/admin/operations?view=transfer-progress",
+        });
+      }
     }
 
     if (status === "COMPLETED") {
+      if (request.procurementRequestId) {
+        await tx.procurementRequest.update({
+          where: { id: request.procurementRequestId },
+          data: { status: "COMPLETED", completedAt: new Date() },
+        });
+      }
       await notifyRole(tx, {
         roleName: ROLES.WAREHOUSE_STAFF,
         branchId: request.toWarehouse.branchId,
@@ -347,8 +454,19 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
       });
     }
 
+    await tx.auditLog.create({
+      data: {
+        userId: Number(actorId),
+        module: "transfer",
+        action: `transfer.${String(status).toLowerCase()}`,
+        description: `Transfer #${request.id}: ${request.status} -> ${status}`,
+        oldValue: { status: request.status },
+        newValue: { status, note: note || null },
+      },
+    });
+
     return updated;
-  });
+  }, { isolationLevel: "Serializable" });
   return result;
 }
 
@@ -915,6 +1033,9 @@ async function createProcurementRequest({ warehouseId, supplierId, requestedBy, 
       await notifyRole(tx, {
         roleName: ROLES.STORE_SUPERVISOR,
         branchId: request.warehouse.branch.id,
+        entityType: "PROCUREMENT_REQUEST",
+        entityId: request.id,
+        actionUrl: "/admin/supervisor?section=approvals",
         title: `Procurement request #${request.id}`,
         message: `${request.requester?.fullName || "Warehouse"} requested stock for ${request.warehouse.branch.name}. Supervisor approval is required.`,
       });
@@ -923,6 +1044,9 @@ async function createProcurementRequest({ warehouseId, supplierId, requestedBy, 
     if (status === "SUPERVISOR_APPROVED") {
       await notifyRole(tx, {
         roleName: ROLES.OPERATIONS_MANAGER,
+        entityType: "PROCUREMENT_REQUEST",
+        entityId: request.id,
+        actionUrl: "/admin/operations?section=transferHub",
         title: `Procurement approved by supervisor #${request.id}`,
         message: `${request.warehouse.branch.name} needs Ops review for stock replenishment.`,
       });
@@ -931,11 +1055,15 @@ async function createProcurementRequest({ warehouseId, supplierId, requestedBy, 
     if (status === "WAITING_BOD_APPROVAL") {
       await notifyRole(tx, {
         roleName: ROLES.BOD,
+        entityType: "PROCUREMENT_REQUEST",
+        entityId: request.id,
+        actionUrl: "/admin/bod?section=approvals",
         title: `Procurement needs BOD approval #${request.id}`,
         message: `Ops sent procurement request from ${request.warehouse.branch.name} to BOD.`,
       });
     }
 
+    await tx.auditLog.create({ data: { userId: Number(requestedBy), module: "procurement", action: "procurement.created", description: `Created procurement request #${request.id}`, newValue: { id: request.id, status: request.status, warehouseId: Number(warehouseId) } } });
     return request;
   });
 }
@@ -987,7 +1115,7 @@ async function escalateFaultyProductToBod({ faultyProductId, actorId, note }) {
   });
 }
 
-async function updateProcurementRequestStatus(id, { status, actorId, items, sourcingSnapshot, sourcingDecision, sourcingJustification, shortageRequestIds }) {
+async function updateProcurementRequestStatus(id, { status, actorId, items, sourcingSnapshot, sourcingDecision, sourcingJustification, shortageRequestIds, rejectionReason }) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.procurementRequest.findUnique({
       where: { id: Number(id) },
@@ -1000,11 +1128,11 @@ async function updateProcurementRequestStatus(id, { status, actorId, items, sour
     if (!current) return null;
 
     const data = { status };
-    if (status === "SUPERVISOR_APPROVED") {
+    if (status === "SUPERVISOR_APPROVED" || (status === "OPS_REVIEWING" && current.status === "PENDING_SUPERVISOR_APPROVAL")) {
       data.supervisorApprovedBy = Number(actorId);
       data.supervisorApprovedAt = new Date();
     }
-    if (status === "OPS_REVIEWING" || status === "WAITING_BOD_APPROVAL") {
+    if ((status === "OPS_REVIEWING" && current.status !== "PENDING_SUPERVISOR_APPROVAL") || status === "WAITING_BOD_APPROVAL") {
       data.opsReviewedBy = Number(actorId);
       data.opsReviewedAt = new Date();
     }
@@ -1033,6 +1161,11 @@ async function updateProcurementRequestStatus(id, { status, actorId, items, sour
         },
       });
     }
+    if (status === "REJECTED") {
+      data.rejectedBy = Number(actorId);
+      data.rejectedAt = new Date();
+      data.rejectionReason = rejectionReason;
+    }
 
     const updated = await tx.procurementRequest.update({
       where: { id: current.id },
@@ -1040,9 +1173,12 @@ async function updateProcurementRequestStatus(id, { status, actorId, items, sour
       select: PROCUREMENT_REQUEST_WORKBENCH_SELECT,
     });
 
-    if (status === "SUPERVISOR_APPROVED") {
+    if (status === "SUPERVISOR_APPROVED" || (status === "OPS_REVIEWING" && current.status === "PENDING_SUPERVISOR_APPROVAL")) {
       await notifyRole(tx, {
         roleName: ROLES.OPERATIONS_MANAGER,
+        entityType: "PROCUREMENT_REQUEST",
+        entityId: current.id,
+        actionUrl: "/admin/operations?section=transferHub",
         title: `Procurement approved by supervisor #${current.id}`,
         message: `${current.warehouse.branch.name} needs Ops review for stock replenishment.`,
       });
@@ -1051,6 +1187,9 @@ async function updateProcurementRequestStatus(id, { status, actorId, items, sour
     if (status === "WAITING_BOD_APPROVAL") {
       await notifyRole(tx, {
         roleName: ROLES.BOD,
+        entityType: "PROCUREMENT_REQUEST",
+        entityId: current.id,
+        actionUrl: "/admin/bod?section=approvals",
         title: `Procurement needs BOD approval #${current.id}`,
         message: `Ops sent procurement request from ${current.warehouse.branch.name} to BOD.`,
       });
@@ -1060,10 +1199,25 @@ async function updateProcurementRequestStatus(id, { status, actorId, items, sour
       await notifyRole(tx, {
         roleName: ROLES.WAREHOUSE_STAFF,
         branchId: current.warehouse.branchId,
+        entityType: "PROCUREMENT_REQUEST",
+        entityId: current.id,
+        actionUrl: "/staff/warehouse-staff?section=transferCreate",
         title: `Procurement approved #${current.id}`,
         message: "BOD approved supplier import. Warehouse can complete receipt when goods arrive.",
       });
     }
+
+    if (status === "REJECTED") {
+      await notifyUsers(tx, [{ id: current.requestedBy }], {
+        title: `Procurement request #${current.id} rejected`,
+        message: rejectionReason,
+        entityType: "PROCUREMENT_REQUEST",
+        entityId: current.id,
+        actionUrl: "/staff/warehouse-staff?section=transferCreate",
+      });
+    }
+
+    await tx.auditLog.create({ data: { userId: Number(actorId), module: "procurement", action: `procurement.${String(status).toLowerCase()}`, description: `Procurement #${current.id}: ${current.status} -> ${status}`, oldValue: { status: current.status }, newValue: { status, rejectionReason: rejectionReason || null } } });
 
     return updated;
   });

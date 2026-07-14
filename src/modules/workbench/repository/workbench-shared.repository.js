@@ -1,15 +1,15 @@
 import { BRANCH_SCOPED_NOTIFICATION_ROLES } from "@/modules/workbench/repository/workbench.repository.constants.js";
 
-async function notifyUsers(tx, users, { title, message }) {
+async function notifyUsers(tx, users, { title, message, entityType, entityId, actionUrl, metadata }) {
   const userIds = [...new Set((users || []).map((user) => Number(user.id)).filter(Boolean))];
   if (!userIds.length) return;
 
   await tx.notification.createMany({
-    data: userIds.map((userId) => ({ userId, title, message })),
+    data: userIds.map((userId) => ({ userId, title, message, entityType, entityId, actionUrl, metadata })),
   });
 }
 
-async function notifyRole(tx, { roleName, branchId, title, message }) {
+async function notifyRole(tx, { roleName, branchId, title, message, entityType, entityId, actionUrl, metadata }) {
   const users = await tx.user.findMany({
     where: {
       status: "ACTIVE",
@@ -21,7 +21,7 @@ async function notifyRole(tx, { roleName, branchId, title, message }) {
     select: { id: true },
   });
 
-  await notifyUsers(tx, users, { title, message });
+  await notifyUsers(tx, users, { title, message, entityType, entityId, actionUrl, metadata });
 }
 
 async function assertBranchInventoryAvailable(tx, branchId, items) {

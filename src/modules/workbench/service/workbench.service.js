@@ -259,11 +259,26 @@ async function listLowStockAlerts(userId, query = {}) {
 }
 
 async function listTransfers(userId, query = {}) {
-  const { branchIds } = await getScope(userId);
-  return repo.listTransfers({
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
+  const rows = await repo.listTransfers({
     branchIds,
     status: query.status,
   });
+  if (getRoleName(scope) !== ROLES.WAREHOUSE_STAFF || branchIds === null) return rows;
+  return rows.filter((row) => {
+    const status = String(row.status || "");
+    if (status === "WAITING_SOURCE_WAREHOUSE") return branchIds.includes(Number(row.fromWarehouse?.branch?.id));
+    if (["IN_TRANSIT", "DESTINATION_RECEIVING", "PARTIALLY_RECEIVED"].includes(status)) return branchIds.includes(Number(row.toWarehouse?.branch?.id));
+    return branchIds.includes(Number(row.fromWarehouse?.branch?.id)) || branchIds.includes(Number(row.toWarehouse?.branch?.id));
+  });
+}
+
+async function getTransferDetail(userId, id) {
+  const rows = await listTransfers(userId);
+  const transfer = rows.find((row) => Number(row.id) === Number(id));
+  if (!transfer) throw { status: 404, message: "Transfer not found", code: "RESOURCE_NOT_FOUND" };
+  return transfer;
 }
 
 async function createTransferRequest(userId, payload) {
@@ -318,9 +333,12 @@ async function updateTransferStatus(userId, id, payload) {
   }
   assertInventoryTransition("transfer", existed.status, payload.status);
 
-  if (payload.status === "APPROVED") {
+  if (["APPROVED", "WAITING_SOURCE_WAREHOUSE"].includes(payload.status)) {
     assertRole(roleName, [ROLES.STORE_SUPERVISOR], "Only store supervisor can approve branch transfer requests");
-    assertStatusTransition(existed.status, payload.status, { PENDING: ["APPROVED", "REJECTED", "CANCELLED"] });
+    assertStatusTransition(existed.status, payload.status, {
+      PENDING: ["APPROVED", "REJECTED", "CANCELLED"],
+      WAITING_SOURCE_SUPERVISOR: ["WAITING_SOURCE_WAREHOUSE", "REJECTED", "CANCELLED"],
+    });
     if (branchIds !== null && !branchIds.includes(Number(existed.fromWarehouse.branch.id))) {
       throw { status: 403, message: "Supervisor can only approve requests from their managed branch", code: "PERMISSION_DENIED" };
     }
@@ -332,6 +350,9 @@ async function updateTransferStatus(userId, id, payload) {
     assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only source warehouse can dispatch transfer");
     assertStatusTransition(existed.status, payload.status, { SOURCE_WAREHOUSE_PICKING: ["PARTIALLY_DISPATCHED", "DISPATCHED"], PARTIALLY_DISPATCHED: ["PARTIALLY_DISPATCHED", "DISPATCHED"], DISPATCHED: ["DISPATCHED"] });
     if (branchIds !== null && !branchIds.includes(Number(existed.fromWarehouse.branch.id))) throw { status: 403, message: "Only source branch warehouse can dispatch", code: "PERMISSION_DENIED" };
+  } else if (payload.status === "IN_TRANSIT" && existed.status === "WAITING_SOURCE_WAREHOUSE") {
+    assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only source warehouse can confirm transfer outbound");
+    if (branchIds !== null && !branchIds.includes(Number(existed.fromWarehouse.branch.id))) throw { status: 403, message: "Only source branch warehouse can confirm outbound", code: "PERMISSION_DENIED" };
   } else if (["IN_TRANSIT", "DESTINATION_RECEIVING"].includes(payload.status)) {
     assertRole(roleName, [ROLES.OPERATIONS_MANAGER, ROLES.WAREHOUSE_STAFF], "Only operations or destination warehouse can progress transfer");
     assertStatusTransition(existed.status, payload.status, { DISPATCHED: ["IN_TRANSIT", "DESTINATION_RECEIVING"], IN_TRANSIT: ["DESTINATION_RECEIVING"] });
@@ -342,7 +363,7 @@ async function updateTransferStatus(userId, id, payload) {
     if (branchIds !== null && !branchIds.includes(Number(existed.toWarehouse.branch.id))) throw { status: 403, message: "Only destination branch warehouse can receive", code: "PERMISSION_DENIED" };
   } else if (payload.status === "REJECTED" || payload.status === "CANCELLED") {
     assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only supervisor or ops can reject/cancel transfer requests");
-    assertStatusTransition(existed.status, payload.status, { PENDING: ["REJECTED", "CANCELLED"], APPROVED: ["CANCELLED"], SOURCE_WAREHOUSE_PICKING: ["CANCELLED"] });
+    assertStatusTransition(existed.status, payload.status, { PENDING: ["REJECTED", "CANCELLED"], WAITING_SOURCE_SUPERVISOR: ["REJECTED", "CANCELLED"], APPROVED: ["CANCELLED"], WAITING_SOURCE_WAREHOUSE: ["CANCELLED"], SOURCE_WAREHOUSE_PICKING: ["CANCELLED"] });
     if (roleName === ROLES.STORE_SUPERVISOR && branchIds !== null && !branchIds.includes(Number(existed.fromWarehouse.branch.id))) throw { status: 403, message: "Supervisor can only cancel source-branch transfers", code: "PERMISSION_DENIED" };
   }
 
@@ -1061,6 +1082,13 @@ async function listProcurementRequests(userId, query = {}) {
   return items.map(mapProcurementRequest);
 }
 
+async function getProcurementRequestDetail(userId, id) {
+  const rows = await listProcurementRequests(userId);
+  const request = rows.find((row) => Number(row.id) === Number(id));
+  if (!request) throw { status: 404, message: "Procurement request not found", code: "RESOURCE_NOT_FOUND" };
+  return request;
+}
+
 async function listStocktakingDiscrepancies(userId) {
   const { branchIds } = await getScope(userId);
   return repo.listStocktakingDiscrepancies({ branchIds });
@@ -1237,8 +1265,8 @@ async function updateProcurementRequestStatus(userId, id, payload) {
   if (payload.status === "WAITING_BOD_APPROVAL") {
     if (!payload.sourcingDecision) throw { status: 400, code: "SOURCING_DECISION_REQUIRED", message: "OPS phải ghi nhận kết quả kiểm tra nguồn trước khi trình BOD" };
     sourcingSnapshot = await repo.buildProcurementSourcingSnapshot((existed.items || []).map((item) => item.product?.id || item.productId), existed.warehouse.id);
-    const eligibleSources = getEligibleProcurementSources(existed, sourcingSnapshot);
-    if (eligibleSources.length) throw { status: 409, code: "SUFFICIENT_INTERNAL_STOCK_AVAILABLE", message: "Có chi nhánh đủ toàn bộ số lượng yêu cầu. OPS phải chọn chi nhánh đó để tạo yêu cầu chuyển kho" };
+    // The snapshot remains evidence for BOD. OPS may still escalate after a
+    // previously selected source rejected the transfer.
   }
 
   if (payload.status === "CONFIRMED" && existed.paymentMethod !== "COD") {
@@ -1253,8 +1281,10 @@ async function updateProcurementRequestStatus(userId, id, payload) {
     assertRole(roleName, [ROLES.STORE_SUPERVISOR], "Only supervisor can approve branch procurement requests");
     assertStatusTransition(existed.status, payload.status, { PENDING_SUPERVISOR_APPROVAL: ["SUPERVISOR_APPROVED", "REJECTED", "CANCELLED"] });
   } else if (payload.status === "OPS_REVIEWING" || payload.status === "WAITING_BOD_APPROVAL") {
-    assertRole(roleName, [ROLES.OPERATIONS_MANAGER], "Only ops can review procurement requests");
+    const supervisorHandoff = payload.status === "OPS_REVIEWING" && existed.status === "PENDING_SUPERVISOR_APPROVAL";
+    assertRole(roleName, supervisorHandoff ? [ROLES.STORE_SUPERVISOR] : [ROLES.OPERATIONS_MANAGER], supervisorHandoff ? "Only branch supervisor can approve this procurement" : "Only ops can review procurement requests");
     assertStatusTransition(existed.status, payload.status, {
+      PENDING_SUPERVISOR_APPROVAL: ["OPS_REVIEWING"],
       SUPERVISOR_APPROVED: ["OPS_REVIEWING", "WAITING_BOD_APPROVAL", "REJECTED", "CANCELLED"],
       OPS_REVIEWING: ["WAITING_BOD_APPROVAL", "REJECTED", "CANCELLED"],
     });
@@ -1273,6 +1303,7 @@ async function updateProcurementRequestStatus(userId, id, payload) {
     sourcingDecision: payload.sourcingDecision,
     sourcingJustification: payload.sourcingJustification,
     shortageRequestIds: payload.shortageRequestIds,
+    rejectionReason: payload.rejectionReason,
   });
 
   await recordAudit({
@@ -1524,6 +1555,8 @@ export {
   getBranchPerformanceReport,
   getOverview,
   getProcurementSourcingOptions,
+  getProcurementRequestDetail,
+  getTransferDetail,
   createProcurementInternalTransfer,
   getBodSummary,
   getCustomerCareHistory,

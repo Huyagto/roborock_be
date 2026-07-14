@@ -36,6 +36,7 @@ export const TRANSFER_ITEM_SELECT = {
   receivedQuantity: true,
   damagedQuantity: true,
   missingQuantity: true,
+  discrepancyNote: true,
   product: { select: PRODUCT_BASIC_SELECT },
 };
 
@@ -198,6 +199,8 @@ export const PROCUREMENT_REQUEST_WORKBENCH_SELECT = {
   opsReviewedAt: true,
   bodApprovedAt: true,
   completedAt: true,
+  rejectionReason: true,
+  rejectedAt: true,
   warehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
   supplier: { select: SUPPLIER_BASIC_SELECT },
   requester: { select: USER_NAME_SELECT },
@@ -205,5 +208,16 @@ export const PROCUREMENT_REQUEST_WORKBENCH_SELECT = {
   opsReviewer: { select: USER_NAME_SELECT },
   bodApprover: { select: USER_NAME_SELECT },
   importReceipt: { select: { id: true, createdAt: true } },
+  purchaseOrder: { select: { id: true, code: true, status: true } },
+  transfers: {
+    select: {
+      id: true,
+      status: true,
+      rejectionReason: true,
+      createdAt: true,
+      fromWarehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+    },
+    orderBy: { createdAt: "desc" },
+  },
   items: { select: PROCUREMENT_ITEM_SELECT },
 };

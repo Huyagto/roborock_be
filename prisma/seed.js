@@ -966,6 +966,8 @@ const ROLE_PERMISSION_KEYS = {
     "user.read",
     "user.update",
     "workflow.approve",
+    "goods_receipt.read",
+    "goods_receipt.qc",
     "stock_shortage.read",
     "stock_shortage.create",
     "stock_shortage.store_approve",
@@ -1002,8 +1004,6 @@ const ROLE_PERMISSION_KEYS = {
     "stock_shortage.create",
     "stock_shortage.ops_review",
     "purchase_order.read",
-    "purchase_order.send",
-    "purchase_order.confirm",
     "supplier_return.read",
     "supplier_return.create",
     "supplier_return.ops_review",
@@ -1039,7 +1039,6 @@ const ROLE_PERMISSION_KEYS = {
     "after_sales.exception_approve",
     "supplier_return.read",
     "supplier_return.bod_approve",
-    "supplier_return.settle",
   ],
 };
 
@@ -1204,6 +1203,8 @@ async function main() {
     { fullName: "POS Staff Quan 7", email: "pos.q7@roborock.com", roleId: roleMap.POS_STAFF },
     { fullName: "Customer Service Staff", email: "service@roborock.com", roleId: roleMap.CUSTOMER_SERVICE_STAFF },
     { fullName: "Warehouse Staff", email: "warehouse@roborock.com", roleId: roleMap.WAREHOUSE_STAFF },
+    { fullName: "Warehouse Staff Quan 1", email: "warehouse.q1@roborock.com", roleId: roleMap.WAREHOUSE_STAFF },
+    { fullName: "Warehouse Staff Quan 7", email: "warehouse.q7@roborock.com", roleId: roleMap.WAREHOUSE_STAFF },
     { fullName: "Technical Staff", email: "tech@roborock.com", roleId: roleMap.TECHNICAL_STAFF },
     { fullName: "Nguyen Van A", email: "customer1@gmail.com", roleId: roleMap.CUSTOMER },
     { fullName: "Tran Thi B", email: "customer2@gmail.com", roleId: roleMap.CUSTOMER },
@@ -1275,8 +1276,10 @@ async function main() {
     { branchId: requireId(branchIdQ1, "branch q1"), staffId: requireId(userMap["service@roborock.com"], "service") },
     { branchId: requireId(branchIdQ1, "branch q1"), staffId: requireId(userMap["tech@roborock.com"], "tech") },
     { branchId: requireId(branchIdQ1, "branch q1"), staffId: requireId(userMap["warehouse@roborock.com"], "warehouse") },
+    { branchId: requireId(branchIdQ1, "branch q1"), staffId: requireId(userMap["warehouse.q1@roborock.com"], "warehouse q1") },
     { branchId: requireId(branchIdQ7, "branch q7"), staffId: requireId(userMap["supervisor.q7@roborock.com"], "supervisor q7") },
     { branchId: requireId(branchIdQ7, "branch q7"), staffId: requireId(userMap["pos.q7@roborock.com"], "pos q7") },
+    { branchId: requireId(branchIdQ7, "branch q7"), staffId: requireId(userMap["warehouse.q7@roborock.com"], "warehouse q7") },
   ];
 
   await prisma.branchStaff.createMany({
@@ -2350,6 +2353,8 @@ async function main() {
   console.log("   pos.q7@roborock.com     -> POS_STAFF");
   console.log("   service@roborock.com    -> CUSTOMER_SERVICE_STAFF");
   console.log("   warehouse@roborock.com  -> WAREHOUSE_STAFF");
+  console.log("   warehouse.q1@roborock.com -> WAREHOUSE_STAFF (Quan 1)");
+  console.log("   warehouse.q7@roborock.com -> WAREHOUSE_STAFF (Quan 7)");
   console.log("   tech@roborock.com       -> TECHNICAL_STAFF");
   console.log("   customer1@gmail.com     -> CUSTOMER");
 }
