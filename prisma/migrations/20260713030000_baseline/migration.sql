@@ -1468,19 +1468,6 @@ CREATE TABLE "diagnostic_results" (
 );
 
 -- CreateTable
-CREATE TABLE "parts" (
-    "id" SERIAL NOT NULL,
-    "name" VARCHAR(150) NOT NULL,
-    "sku" VARCHAR(100) NOT NULL,
-    "quantity" INTEGER NOT NULL DEFAULT 0,
-    "price" DECIMAL(15,2) NOT NULL DEFAULT 0,
-    "status" VARCHAR(50) NOT NULL DEFAULT 'ACTIVE',
-    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "parts_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
 CREATE TABLE "password_reset_codes" (
     "id" SERIAL NOT NULL,
     "user_id" INTEGER NOT NULL,
@@ -1899,9 +1886,6 @@ CREATE INDEX "idx_knowledge_chunks_article" ON "knowledge_chunks"("article_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "uq_knowledge_chunks_article_index" ON "knowledge_chunks"("article_id", "chunk_index");
-
--- CreateIndex
-CREATE UNIQUE INDEX "parts_sku_key" ON "parts"("sku");
 
 -- CreateIndex
 CREATE INDEX "idx_password_reset_codes_user_expires" ON "password_reset_codes"("user_id", "expires_at");

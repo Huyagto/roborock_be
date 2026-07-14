@@ -220,7 +220,7 @@ const procurementStatusUpdateSchema = z.object({
     "REJECTED",
     "CANCELLED",
   ]),
-  sourcingDecision: z.enum(["NO_INTERNAL_STOCK", "TRANSFER_NOT_FEASIBLE"]).optional(),
+  sourcingDecision: z.enum(["NO_SUFFICIENT_INTERNAL_STOCK"]).optional(),
   sourcingJustification: z.string().trim().max(2000).optional(),
   shortageRequestIds: z.array(z.coerce.number().int().positive()).default([]),
   items: z.array(z.object({
@@ -228,6 +228,10 @@ const procurementStatusUpdateSchema = z.object({
     quantity: z.coerce.number().int().positive(),
     estimatedImportPrice: z.coerce.number().nonnegative().optional(),
   })).optional(),
+});
+
+const procurementInternalTransferSchema = z.object({
+  sourceWarehouseId: z.coerce.number().int().positive(),
 });
 
 const stocktakingStatusUpdateSchema = z.object({
@@ -300,6 +304,7 @@ export {
   posOrderStatusUpdateSchema,
   posSaleCreateSchema,
   procurementCreateSchema,
+  procurementInternalTransferSchema,
   procurementStatusUpdateSchema,
   branchReportSendSchema,
   slowMovingInventoryQuerySchema,

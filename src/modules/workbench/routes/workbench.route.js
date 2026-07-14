@@ -227,6 +227,17 @@ router.patch(
   validate(validation.procurementStatusUpdateSchema),
   controller.updateProcurementRequestStatus,
 );
+router.get(
+  "/procurement-requests/:id/source-options",
+  canAny("workflow.approve"),
+  controller.getProcurementSourcingOptions,
+);
+router.post(
+  "/procurement-requests/:id/internal-transfer",
+  canAny("workflow.approve"),
+  validate(validation.procurementInternalTransferSchema),
+  controller.createProcurementInternalTransfer,
+);
 router.get("/pos-orders/:id/invoice", canAny("pos.sale.read", "pos.sale.create", "analytics.read"), controller.getPosOrderInvoice);
 router.get(
   "/pos-orders/:id/invoice-export",

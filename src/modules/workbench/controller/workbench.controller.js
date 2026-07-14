@@ -441,6 +441,30 @@ async function updateProcurementRequestStatus(req, res, next) {
   }
 }
 
+async function getProcurementSourcingOptions(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Procurement sourcing options retrieved successfully",
+      await service.getProcurementSourcingOptions(req.user.id, req.params.id),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function createProcurementInternalTransfer(req, res, next) {
+  try {
+    return created(
+      res,
+      "Internal transfer created from procurement request",
+      await service.createProcurementInternalTransfer(req.user.id, req.params.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function getPosOrderInvoice(req, res, next) {
   try {
     return ok(res, "POS order invoice retrieved successfully", await service.getPosOrderInvoice(req.user.id, req.params.id));
@@ -507,6 +531,8 @@ export {
   getBodSummary,
   getCustomerCareHistory,
   getOverview,
+  getProcurementSourcingOptions,
+  createProcurementInternalTransfer,
   getFaultyProductAnalytics,
   listFaultyProductDecisionHistory,
   getPosOrderInvoice,

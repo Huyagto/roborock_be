@@ -1162,7 +1162,7 @@ async function createProcurementRequest(userId, payload) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
   const roleName = getRoleName(scope);
-  assertRole(roleName, [ROLES.WAREHOUSE_STAFF, ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only warehouse, supervisor or operations can create procurement requests");
+  assertRole(roleName, [ROLES.WAREHOUSE_STAFF, ROLES.STORE_SUPERVISOR], "Chỉ Warehouse hoặc Supervisor được tạo yêu cầu nhập hàng");
 
   const allowedWarehouses = await repo.listWarehousesByScope({ branchIds });
   const allowedWarehouseIds = new Set(allowedWarehouses.map((warehouse) => warehouse.id));
@@ -1172,9 +1172,7 @@ async function createProcurementRequest(userId, payload) {
 
   const initialStatus = roleName === ROLES.WAREHOUSE_STAFF
     ? "PENDING_SUPERVISOR_APPROVAL"
-    : roleName === ROLES.STORE_SUPERVISOR
-      ? "SUPERVISOR_APPROVED"
-      : "OPS_REVIEWING";
+    : "SUPERVISOR_APPROVED";
 
   const created = await repo.createProcurementRequest({
     warehouseId: payload.warehouseId,
@@ -1237,11 +1235,10 @@ async function updateProcurementRequestStatus(userId, id, payload) {
   assertInventoryTransition("procurement", existed.status, payload.status);
   let sourcingSnapshot;
   if (payload.status === "WAITING_BOD_APPROVAL") {
-    if (!payload.sourcingDecision) throw { status: 400, code: "SOURCING_DECISION_REQUIRED", message: "Operations must record the internal sourcing decision before BOD review" };
+    if (!payload.sourcingDecision) throw { status: 400, code: "SOURCING_DECISION_REQUIRED", message: "OPS phải ghi nhận kết quả kiểm tra nguồn trước khi trình BOD" };
     sourcingSnapshot = await repo.buildProcurementSourcingSnapshot((existed.items || []).map((item) => item.product?.id || item.productId), existed.warehouse.id);
-    const transferable = sourcingSnapshot.availability.filter((row) => row.transferableQuantity > 0);
-    if (payload.sourcingDecision === "NO_INTERNAL_STOCK" && transferable.length) throw { status: 409, code: "INTERNAL_STOCK_AVAILABLE", message: "Internal transferable stock exists; create a transfer or justify why it is not feasible" };
-    if (payload.sourcingDecision === "TRANSFER_NOT_FEASIBLE" && !payload.sourcingJustification?.trim()) throw { status: 400, code: "SOURCING_JUSTIFICATION_REQUIRED", message: "A justification is required when internal transfer is not feasible" };
+    const eligibleSources = getEligibleProcurementSources(existed, sourcingSnapshot);
+    if (eligibleSources.length) throw { status: 409, code: "SUFFICIENT_INTERNAL_STOCK_AVAILABLE", message: "Có chi nhánh đủ toàn bộ số lượng yêu cầu. OPS phải chọn chi nhánh đó để tạo yêu cầu chuyển kho" };
   }
 
   if (payload.status === "CONFIRMED" && existed.paymentMethod !== "COD") {
@@ -1288,6 +1285,104 @@ async function updateProcurementRequestStatus(userId, id, payload) {
   });
 
   return mapProcurementRequest(updated);
+}
+
+async function getProcurementSourcingOptions(userId, id) {
+  const scope = await getScope(userId);
+  const roleName = getRoleName(scope);
+  assertRole(roleName, [ROLES.OPERATIONS_MANAGER, ROLES.SYSTEM_ADMIN], "Only operations can review procurement sourcing");
+
+  const requests = await repo.listProcurementRequests({ branchIds: scope.branchIds, status: undefined });
+  const existed = requests.find((item) => Number(item.id) === Number(id));
+  if (!existed) throw { status: 404, message: "Không tìm thấy yêu cầu nhập hàng", code: "RESOURCE_NOT_FOUND" };
+
+  const snapshot = await repo.buildProcurementSourcingSnapshot(
+    (existed.items || []).map((item) => item.product?.id || item.productId),
+    existed.warehouse.id,
+  );
+
+  return {
+    ...snapshot,
+    availability: snapshot.availability.filter((row) => Number(row.transferableQuantity || 0) > 0),
+    eligibleSources: getEligibleProcurementSources(existed, snapshot),
+  };
+}
+
+function getEligibleProcurementSources(request, snapshot) {
+  const requiredItems = (request.items || []).map((item) => ({
+    productId: Number(item.product?.id || item.productId),
+    product: item.product,
+    requiredQuantity: Number(item.quantity || 0),
+  }));
+  const grouped = new Map();
+
+  for (const row of snapshot.availability || []) {
+    const warehouseId = Number(row.warehouseId);
+    if (!grouped.has(warehouseId)) {
+      grouped.set(warehouseId, {
+        warehouseId,
+        warehouse: row.warehouse,
+        availabilityByProduct: new Map(),
+      });
+    }
+    grouped.get(warehouseId).availabilityByProduct.set(Number(row.productId), row);
+  }
+
+  return [...grouped.values()]
+    .filter((source) => requiredItems.every((item) => (
+      Number(source.availabilityByProduct.get(item.productId)?.transferableQuantity || 0) >= item.requiredQuantity
+    )))
+    .map((source) => ({
+      warehouseId: source.warehouseId,
+      warehouse: source.warehouse,
+      items: requiredItems.map((item) => ({
+        productId: item.productId,
+        product: item.product,
+        requiredQuantity: item.requiredQuantity,
+        transferableQuantity: Number(source.availabilityByProduct.get(item.productId)?.transferableQuantity || 0),
+      })),
+    }));
+}
+
+async function createProcurementInternalTransfer(userId, id, payload) {
+  const scope = await getScope(userId);
+  const roleName = getRoleName(scope);
+  assertRole(roleName, [ROLES.OPERATIONS_MANAGER, ROLES.SYSTEM_ADMIN], "Chỉ OPS được chọn nguồn và tạo yêu cầu chuyển kho");
+
+  const requests = await repo.listProcurementRequests({ branchIds: scope.branchIds, status: undefined });
+  const existed = requests.find((item) => Number(item.id) === Number(id));
+  if (!existed) throw { status: 404, message: "Không tìm thấy yêu cầu nhập hàng", code: "RESOURCE_NOT_FOUND" };
+  if (!["SUPERVISOR_APPROVED", "OPS_REVIEWING"].includes(String(existed.status))) {
+    throw { status: 409, message: "Yêu cầu này không còn chờ OPS chọn nguồn", code: "INVALID_WORKFLOW_STATE" };
+  }
+
+  const snapshot = await repo.buildProcurementSourcingSnapshot(
+    (existed.items || []).map((item) => item.product?.id || item.productId),
+    existed.warehouse.id,
+  );
+  const source = getEligibleProcurementSources(existed, snapshot)
+    .find((item) => Number(item.warehouseId) === Number(payload.sourceWarehouseId));
+  if (!source) {
+    throw { status: 409, message: "Chi nhánh đã chọn không còn đủ toàn bộ số lượng yêu cầu. Hãy kiểm tra lại nguồn hàng", code: "INSUFFICIENT_INTERNAL_STOCK" };
+  }
+
+  const result = await repo.createProcurementInternalTransfer({
+    procurementRequestId: existed.id,
+    sourceWarehouseId: source.warehouseId,
+    actorId: userId,
+    sourcingSnapshot: snapshot,
+  });
+
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "procurement.internal-transfer.create",
+    description: `Created transfer #${result.transfer.id} from procurement request #${existed.id}`,
+    oldValue: { status: existed.status },
+    newValue: { status: result.procurementRequest.status, transferId: result.transfer.id, sourceWarehouseId: source.warehouseId },
+  });
+
+  return result;
 }
 
 async function listNotifications(userId, query = {}) {
@@ -1428,6 +1523,8 @@ export {
   escalateFaultyProductToBod,
   getBranchPerformanceReport,
   getOverview,
+  getProcurementSourcingOptions,
+  createProcurementInternalTransfer,
   getBodSummary,
   getCustomerCareHistory,
   getFaultyProductAnalytics,

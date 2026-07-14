@@ -388,14 +388,6 @@ async function escalateCase(req, res) {
   });
 }
 
-async function listParts(req, res) {
-  const parts = await prisma.part.findMany({
-    orderBy: { name: "asc" },
-    take: 50,
-  });
-  return success(res, 200, "Parts retrieved successfully", parts);
-}
-
 async function listDiagnosticEvidence(req, res) {
   await findScopedDiagnostic(req.user.id, req.params.id);
   const assets = await prisma.mediaAsset.findMany({
@@ -541,7 +533,6 @@ export default {
   listDiagnostics,
   saveDiagnostic,
   escalateCase,
-  listParts,
   listDiagnosticEvidence,
   uploadDiagnosticEvidence,
   deleteDiagnosticEvidence,
