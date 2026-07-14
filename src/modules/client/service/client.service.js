@@ -62,6 +62,32 @@ const ASSISTANT_KNOWLEDGE_TOPICS = {
 
 const SUPPORT_ASSISTANT_AI_MODES = new Set(["DISABLED", "ON_DEMAND", "ALWAYS"]);
 
+function parseOptionalDate(value, { endOfDay = false } = {}) {
+  if (value == null || value === "") return null;
+
+  const raw = String(value).trim();
+  if (!raw) return null;
+
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    throw {
+      status: 400,
+      code: "VALIDATION_ERROR",
+      message: `Invalid date value: ${raw}`,
+    };
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    if (endOfDay) {
+      parsed.setUTCHours(23, 59, 59, 999);
+    } else {
+      parsed.setUTCHours(0, 0, 0, 0);
+    }
+  }
+
+  return parsed;
+}
+
 function inferSupportIntent(message) {
   const normalizedMessage = normalizeText(message);
   let bestType = "GENERAL";
