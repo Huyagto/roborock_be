@@ -48,7 +48,7 @@ import {
   updateTransferRequestStatus,
 } from "@/modules/workbench/repository/workbench-inventory.repository.js";
 import {
-  cancelPosOrder, completeOnlinePickRequest, completePosPickRequest, createPosSale, listOnlineOrders,
+  cancelPosOrder, completeOnlinePickRequest, completePosPickRequest, createPosSale, getPosOrder, listOnlineOrders,
   listPosOrders, listWarehousePickRequests, updateOnlineOrderDetails, updateOnlineOrderStatus, updatePosOrderStatus,
 } from "@/modules/workbench/repository/workbench-orders.repository.js";
 import {
@@ -267,6 +267,7 @@ export {
   getCustomerCareHistory,
   getFaultyProductAnalytics,
   getPosOrderForCustomerTicket,
+  getPosOrder,
   listFaultyProductDecisionHistory,
   getOverview,
   getPosOrderInvoice,

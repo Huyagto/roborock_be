@@ -24,24 +24,125 @@ async function notifyRole(tx, { roleName, branchId, title, message, entityType, 
   await notifyUsers(tx, users, { title, message, entityType, entityId, actionUrl, metadata });
 }
 
-async function assertBranchInventoryAvailable(tx, branchId, items) {
-  for (const item of items) {
-    const inventory = await tx.inventory.aggregate({
+function aggregateRequestedItems(items) {
+  const quantities = new Map();
+  for (const item of items || []) {
+    const productId = Number(item.productId);
+    const quantity = Number(item.quantity || 0);
+    if (!productId || quantity <= 0) continue;
+    quantities.set(productId, (quantities.get(productId) || 0) + quantity);
+  }
+  return [...quantities.entries()]
+    .map(([productId, quantity]) => ({ productId, quantity }))
+    .sort((left, right) => left.productId - right.productId);
+}
+
+async function getBranchWarehouse(tx, branchId) {
+  const warehouse = await tx.warehouse.findFirst({
+    where: { branchId: Number(branchId), type: "BRANCH" },
+    select: { id: true, branchId: true, name: true },
+    orderBy: { id: "asc" },
+  });
+  if (!warehouse) {
+    throw {
+      status: 409,
+      message: "Branch warehouse is not configured",
+      code: "BRANCH_WAREHOUSE_NOT_CONFIGURED",
+    };
+  }
+  return warehouse;
+}
+
+async function mutatePosReservation(tx, { branchId, items, mode }) {
+  const warehouse = await getBranchWarehouse(tx, branchId);
+  const requestedItems = aggregateRequestedItems(items);
+  const plan = [];
+
+  for (const item of requestedItems) {
+    const inventory = await tx.inventory.findUnique({
       where: {
-        warehouse: { branchId: Number(branchId) },
-        productId: Number(item.productId),
+        uq_inventories_wh_prod: {
+          warehouseId: warehouse.id,
+          productId: item.productId,
+        },
       },
-      _sum: { availableQuantity: true },
+      select: {
+        id: true,
+        warehouseId: true,
+        productId: true,
+        availableQuantity: true,
+        reservedQuantity: true,
+      },
     });
-    const availableQuantity = inventory._sum.availableQuantity || 0;
-    if (availableQuantity < Number(item.quantity)) {
+
+    const quantity = Number(item.quantity);
+    if (!inventory) {
+      throw { status: 400, message: "Insufficient sellable inventory", code: "INSUFFICIENT_INVENTORY" };
+    }
+
+    let result;
+    if (mode === "RESERVE") {
+      const currentReserved = Number(inventory.reservedQuantity || 0);
+      result = await tx.inventory.updateMany({
+        where: {
+          id: inventory.id,
+          reservedQuantity: currentReserved,
+          availableQuantity: { gte: currentReserved + quantity },
+        },
+        data: { reservedQuantity: { increment: quantity } },
+      });
+    } else if (mode === "RELEASE") {
+      result = await tx.inventory.updateMany({
+        where: { id: inventory.id, reservedQuantity: { gte: quantity } },
+        data: { reservedQuantity: { decrement: quantity } },
+      });
+    } else if (mode === "CONSUME") {
+      result = await tx.inventory.updateMany({
+        where: {
+          id: inventory.id,
+          availableQuantity: { gte: quantity },
+          reservedQuantity: { gte: quantity },
+        },
+        data: {
+          availableQuantity: { decrement: quantity },
+          reservedQuantity: { decrement: quantity },
+        },
+      });
+    } else {
+      throw new Error(`Unsupported POS reservation mode: ${mode}`);
+    }
+
+    if (result.count !== 1) {
       throw {
-        status: 400,
-        message: "Insufficient branch inventory",
-        code: "INSUFFICIENT_INVENTORY",
+        status: 409,
+        message: mode === "RESERVE"
+          ? "Insufficient sellable inventory; stock changed while processing"
+          : "POS reservation is missing or has already been processed",
+        code: mode === "RESERVE" ? "INSUFFICIENT_INVENTORY" : "INVALID_POS_RESERVATION",
       };
     }
+
+    plan.push({
+      inventoryId: inventory.id,
+      warehouseId: inventory.warehouseId,
+      productId: inventory.productId,
+      quantity,
+    });
   }
+
+  return plan;
+}
+
+function reservePosInventory(tx, payload) {
+  return mutatePosReservation(tx, { ...payload, mode: "RESERVE" });
+}
+
+function releasePosInventory(tx, payload) {
+  return mutatePosReservation(tx, { ...payload, mode: "RELEASE" });
+}
+
+function consumePosInventory(tx, payload) {
+  return mutatePosReservation(tx, { ...payload, mode: "CONSUME" });
 }
 
 async function planBranchInventoryConsumption(tx, { branchId, items }) {
@@ -158,9 +259,13 @@ async function applyBranchInventoryConsumption(tx, {
 }
 
 export {
+  aggregateRequestedItems,
   applyBranchInventoryConsumption,
-  assertBranchInventoryAvailable,
+  consumePosInventory,
+  getBranchWarehouse,
   notifyRole,
   notifyUsers,
   planBranchInventoryConsumption,
+  releasePosInventory,
+  reservePosInventory,
 };

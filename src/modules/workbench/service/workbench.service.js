@@ -591,9 +591,10 @@ async function createPosSale(userId, payload) {
   if (branchIds !== null && !branchIds.includes(Number(payload.branchId))) {
     throw { status: 403, message: "Branch is outside your scope", code: "PERMISSION_DENIED" };
   }
+  const scopedBranchId = branchIds?.length === 1 ? branchIds[0] : Number(payload.branchId);
 
   const created = await repo.createPosSale({
-    branchId: payload.branchId,
+    branchId: scopedBranchId,
     staffId: userId,
     customerId: payload.customerId,
     paymentMethod: payload.paymentMethod,
@@ -620,10 +621,13 @@ async function updatePosOrderStatus(userId, id, payload) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
   assertRole(getRoleName(scope), [ROLES.POS_STAFF, ROLES.STORE_SUPERVISOR], "Only POS staff or supervisor can update POS order status");
-  const orders = await repo.listPosOrders({ branchIds, status: undefined });
-  const existed = orders.find((item) => Number(item.id) === Number(id));
+  const existed = await repo.getPosOrder({ branchIds, id });
 
   if (!existed) throw { status: 404, message: "POS order not found", code: "RESOURCE_NOT_FOUND" };
+
+  if (payload.status === existed.status) {
+    return normalizePosOrderPayload(existed);
+  }
 
   if (payload.status === "COMPLETED") {
     throw { status: 400, message: "POS completion must be confirmed by warehouse pick flow", code: "INVALID_WORKFLOW_TRANSITION" };
@@ -634,6 +638,10 @@ async function updatePosOrderStatus(userId, id, payload) {
     PENDING_PAYMENT: ["PAID", "CANCELLED"],
     PAID: ["CANCELLED"],
   });
+
+  if (payload.status === "CANCELLED") {
+    return cancelPosOrder(userId, id, {});
+  }
 
   const updated = await repo.updatePosOrderStatus(id, { status: payload.status });
   await recordAudit({
@@ -651,23 +659,19 @@ async function updatePosOrderStatus(userId, id, payload) {
 async function cancelPosOrder(userId, id, payload = {}) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
-  assertRole(getRoleName(scope), [ROLES.POS_STAFF, ROLES.STORE_SUPERVISOR], "Only POS staff or supervisor can cancel unpaid POS orders");
-  const orders = await repo.listPosOrders({ branchIds, status: undefined });
-  const existed = orders.find((item) => Number(item.id) === Number(id));
+  assertRole(getRoleName(scope), [ROLES.POS_STAFF, ROLES.STORE_SUPERVISOR], "Only POS staff or supervisor can cancel POS orders");
+  const existed = await repo.getPosOrder({ branchIds, id });
 
   if (!existed) throw { status: 404, message: "POS order not found", code: "RESOURCE_NOT_FOUND" };
-  if (!["DRAFT", "PENDING_PAYMENT"].includes(existed.status)) {
-    throw { status: 400, message: "Only unpaid POS orders can be cancelled in this workflow", code: "INVALID_WORKFLOW_TRANSITION" };
+  if (existed.status === "CANCELLED") return normalizePosOrderPayload(existed);
+  if (!["DRAFT", "PENDING_PAYMENT", "PAID"].includes(existed.status)) {
+    throw { status: 400, message: "Completed POS orders cannot be cancelled", code: "INVALID_WORKFLOW_TRANSITION" };
   }
 
-  const updated = await repo.cancelPosOrder(id, { reason: payload.reason });
-  await recordAudit({
-    userId,
-    module: "workbench",
-    action: "pos-order.cancel",
-    description: `Cancelled unpaid POS order #${id}`,
-    oldValue: { status: existed.status, note: existed.note || null },
-    newValue: { status: "CANCELLED", reason: payload.reason || null },
+  const updated = await repo.cancelPosOrder(id, {
+    reason: payload.reason,
+    actorId: userId,
+    branchIds,
   });
 
   return normalizePosOrderPayload(updated);
@@ -687,12 +691,9 @@ async function completeWarehousePickRequest(userId, type, id) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
   assertRole(getRoleName(scope), [ROLES.WAREHOUSE_STAFF], "Only warehouse staff can complete pick requests");
-  const requests = await repo.listWarehousePickRequests({ branchIds });
-  const existed = requests.find((item) => item.type === type && Number(item.id) === Number(id));
-  if (!existed) throw { status: 404, message: "Warehouse pick request not found", code: "RESOURCE_NOT_FOUND" };
-
   if (type === "pos") {
-    const updated = await repo.completePosPickRequest(id, { actorId: userId });
+    const updated = await repo.completePosPickRequest(id, { actorId: userId, branchIds });
+    if (!updated) throw { status: 404, message: "Warehouse pick request not found", code: "RESOURCE_NOT_FOUND" };
     return {
       type: "pos",
       ...updated,
@@ -702,6 +703,9 @@ async function completeWarehousePickRequest(userId, type, id) {
   }
 
   if (type === "online") {
+    const requests = await repo.listWarehousePickRequests({ branchIds });
+    const existed = requests.find((item) => item.type === type && Number(item.id) === Number(id));
+    if (!existed) throw { status: 404, message: "Warehouse pick request not found", code: "RESOURCE_NOT_FOUND" };
     const updated = await repo.completeOnlinePickRequest(id, { actorId: userId });
     return {
       type: "online",

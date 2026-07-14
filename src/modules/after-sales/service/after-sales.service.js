@@ -1,4 +1,6 @@
 import prisma from "@/config/prisma.js";
+import { ROLES } from "@/shared/constants/roles.js";
+import { notifyRole, reservePosInventory } from "@/modules/workbench/repository/workbench-shared.repository.js";
 import afterSalesWorkflow from "../domain/after-sales.workflow.js";
 import { buildWarrantyCoverage } from "../domain/warranty-coverage.js";
 
@@ -182,6 +184,86 @@ async function listWarrantyItems(userId) {
 async function getSelf(userId, id) { const row = await prisma.afterSalesCase.findFirst({ where: { id: Number(id), customerId: Number(userId) }, include: detail }); if (!row) throw { status: 404, code: "AFTER_SALES_NOT_FOUND", message: "After-sales case not found" }; return row; }
 async function createSelf(userId, payload) { return create(userId, { ...payload, customerId: Number(userId) }); }
 async function addSelfEvidence(userId, id, payload) { await getSelf(userId, id); return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }
-async function createReplacement(userId, id, payload) { const scope = await actor(userId); if (!["STORE_SUPERVISOR", "BOD", "SYSTEM_ADMIN"].includes(scope.role)) throw { status: 403, message: "Role cannot create replacement" }; const current = await get(userId, id); if (current.status !== "EXCHANGE_APPROVED") throw { status: 400, message: "Exchange must be approved first" }; if (current.replacement) return current.replacement; return prisma.$transaction(async (tx) => { const existing = await tx.replacementOrderLink.findUnique({ where: { caseId: current.id } }); if (existing) return existing; let replacementOrderId; let replacementPosOrderId; const quantity = current.acceptedQuantity || current.requestedQuantity; if (current.orderId) { const source = await tx.order.findUnique({ where: { id: current.orderId } }); const order = await tx.order.create({ data: { code: `EX-${current.id}-${Date.now()}`.slice(0, 32), customerId: current.customerId, branchId: current.branchId, assignedStaffId: Number(userId), shippingAddress: source.shippingAddress, paymentMethod: source.paymentMethod, status: "CONFIRMED", totalAmount: payload.priceDifference, shippingFee: 0, note: `Replacement for ${current.code}${payload.note ? `: ${payload.note}` : ""}`, confirmedAt: new Date(), items: { create: { productId: current.productId, quantity, price: payload.priceDifference ? Number(payload.priceDifference) / quantity : 0 } } } }); replacementOrderId = order.id; } else { const source = await tx.posOrder.findUnique({ where: { id: current.posOrderId } }); const order = await tx.posOrder.create({ data: { branchId: current.branchId, staffId: Number(userId), customerId: current.customerId, totalAmount: payload.priceDifference, paymentMethod: source.paymentMethod, status: payload.priceDifference > 0 ? "PENDING_PAYMENT" : "PAID", note: `Replacement for ${current.code}${payload.note ? `: ${payload.note}` : ""}`, items: { create: { productId: current.productId, quantity, price: payload.priceDifference ? Number(payload.priceDifference) / quantity : 0 } } } }); replacementPosOrderId = order.id; } const link = await tx.replacementOrderLink.create({ data: { caseId: current.id, replacementOrderId, replacementPosOrderId, priceDifference: payload.priceDifference, createdBy: Number(userId) } }); await tx.afterSalesHistory.create({ data: { caseId: current.id, fromStatus: current.status, toStatus: current.status, changedBy: Number(userId), note: "Replacement order created", metadata: { replacementOrderId, replacementPosOrderId, priceDifference: payload.priceDifference } } }); return link; }); }
+async function createReplacement(userId, id, payload) {
+  const scope = await actor(userId);
+  if (!["STORE_SUPERVISOR", "BOD", "SYSTEM_ADMIN"].includes(scope.role)) throw { status: 403, message: "Role cannot create replacement" };
+  const current = await get(userId, id);
+  if (current.status !== "EXCHANGE_APPROVED") throw { status: 400, message: "Exchange must be approved first" };
+  if (current.replacement) return current.replacement;
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.replacementOrderLink.findUnique({ where: { caseId: current.id } });
+    if (existing) return existing;
+    let replacementOrderId;
+    let replacementPosOrderId;
+    const quantity = current.acceptedQuantity || current.requestedQuantity;
+
+    if (current.orderId) {
+      const source = await tx.order.findUnique({ where: { id: current.orderId } });
+      const order = await tx.order.create({
+        data: {
+          code: `EX-${current.id}-${Date.now()}`.slice(0, 32),
+          customerId: current.customerId,
+          branchId: current.branchId,
+          assignedStaffId: Number(userId),
+          shippingAddress: source.shippingAddress,
+          paymentMethod: source.paymentMethod,
+          status: "CONFIRMED",
+          totalAmount: payload.priceDifference,
+          shippingFee: 0,
+          note: `Replacement for ${current.code}${payload.note ? `: ${payload.note}` : ""}`,
+          confirmedAt: new Date(),
+          items: { create: { productId: current.productId, quantity, price: payload.priceDifference ? Number(payload.priceDifference) / quantity : 0 } },
+        },
+      });
+      replacementOrderId = order.id;
+    } else {
+      const source = await tx.posOrder.findUnique({ where: { id: current.posOrderId } });
+      const isPaid = Number(payload.priceDifference || 0) <= 0;
+      if (isPaid) {
+        await reservePosInventory(tx, {
+          branchId: current.branchId,
+          items: [{ productId: current.productId, quantity }],
+        });
+      }
+      const order = await tx.posOrder.create({
+        data: {
+          branchId: current.branchId,
+          staffId: Number(userId),
+          customerId: current.customerId,
+          totalAmount: payload.priceDifference,
+          paymentMethod: source.paymentMethod,
+          status: isPaid ? "PAID" : "PENDING_PAYMENT",
+          note: `Replacement for ${current.code}${payload.note ? `: ${payload.note}` : ""}`,
+          items: { create: { productId: current.productId, quantity, price: payload.priceDifference ? Number(payload.priceDifference) / quantity : 0 } },
+        },
+      });
+      replacementPosOrderId = order.id;
+      if (isPaid) {
+        await notifyRole(tx, {
+          roleName: ROLES.WAREHOUSE_STAFF,
+          branchId: current.branchId,
+          title: `Đơn POS đổi hàng #${order.id} chờ xuất kho`,
+          message: `Đơn POS đổi hàng #${order.id} đã giữ tồn và đang chờ xác nhận xuất kho.`,
+        });
+      }
+    }
+
+    const link = await tx.replacementOrderLink.create({
+      data: { caseId: current.id, replacementOrderId, replacementPosOrderId, priceDifference: payload.priceDifference, createdBy: Number(userId) },
+    });
+    await tx.afterSalesHistory.create({
+      data: {
+        caseId: current.id,
+        fromStatus: current.status,
+        toStatus: current.status,
+        changedBy: Number(userId),
+        note: "Replacement order created",
+        metadata: { replacementOrderId, replacementPosOrderId, priceDifference: payload.priceDifference },
+      },
+    });
+    return link;
+  });
+}
 
 export { action, addEvidence, addSelfEvidence, create, createSelf, createReplacement, get, getSelf, list, listSelf, listWarrantyItems, refund };

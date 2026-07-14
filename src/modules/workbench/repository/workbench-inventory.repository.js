@@ -16,7 +16,7 @@ import {
 import { notifyRole, notifyUsers } from "@/modules/workbench/repository/workbench-shared.repository.js";
 
 async function listInventory({ branchIds, warehouseId, search }) {
-  return prisma.inventory.findMany({
+  const rows = await prisma.inventory.findMany({
     where: {
       ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}),
       ...(warehouseId ? { warehouseId: Number(warehouseId) } : {}),
@@ -32,6 +32,8 @@ async function listInventory({ branchIds, warehouseId, search }) {
     select: {
       id: true,
       availableQuantity: true,
+      reservedQuantity: true,
+      inTransitQuantity: true,
       faultyQuantity: true,
       updatedAt: true,
       warehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
@@ -40,6 +42,14 @@ async function listInventory({ branchIds, warehouseId, search }) {
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     take: 120,
   });
+
+  return rows.map((row) => ({
+    ...row,
+    sellableQuantity: Math.max(
+      Number(row.availableQuantity || 0) - Number(row.reservedQuantity || 0),
+      0,
+    ),
+  }));
 }
 
 async function listTransfers({ branchIds, status }) {

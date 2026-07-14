@@ -16,10 +16,12 @@ import {
 } from "@/modules/workbench/repository/workbench.repository.helpers.js";
 import {
   applyBranchInventoryConsumption,
-  assertBranchInventoryAvailable,
+  consumePosInventory,
   notifyRole,
   notifyUsers,
   planBranchInventoryConsumption,
+  releasePosInventory,
+  reservePosInventory,
 } from "@/modules/workbench/repository/workbench-shared.repository.js";
 
 async function listPosOrders({ branchIds, status }) {
@@ -79,6 +81,17 @@ async function listPosOrders({ branchIds, status }) {
   return orders.map(normalizePosOrder);
 }
 
+async function getPosOrder({ id, branchIds }) {
+  const order = await prisma.posOrder.findFirst({
+    where: {
+      id: Number(id),
+      ...(branchIds ? { branchId: { in: branchIds } } : {}),
+    },
+    select: POS_ORDER_WORKBENCH_SELECT,
+  });
+  return normalizePosOrder(order);
+}
+
 async function createPosSale({ branchId, staffId, customerId, paymentMethod, note, items, markAsPaid = true, discountCode, discountType, discountValue }) {
   return prisma.$transaction(async (tx) => {
     const products = await tx.product.findMany({
@@ -91,7 +104,9 @@ async function createPosSale({ branchId, staffId, customerId, paymentMethod, not
       quantity: Number(item.quantity),
       price: Number(item.price ?? priceMap.get(Number(item.productId)) ?? 0),
     }));
-    await assertBranchInventoryAvailable(tx, branchId, orderItems);
+    if (markAsPaid) {
+      await reservePosInventory(tx, { branchId, items: orderItems });
+    }
     const subtotal = orderItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
     const normalizedDiscountValue = Number(discountValue || 0);
     const discountAmount = discountType === "PERCENT"
@@ -152,12 +167,25 @@ async function updatePosOrderStatus(id, { status }) {
         branchId: true,
         totalAmount: true,
         status: true,
+        items: { select: { productId: true, quantity: true } },
       },
     });
 
     if (!current) return null;
 
-    if (status === "PAID" && current.status !== "PAID") {
+    if (current.status === status) {
+      const unchanged = await tx.posOrder.findUnique({
+        where: { id: Number(id) },
+        select: POS_ORDER_WORKBENCH_SELECT,
+      });
+      return normalizePosOrder(unchanged);
+    }
+
+    if (status === "PAID") {
+      if (current.status !== "PENDING_PAYMENT") {
+        throw { status: 400, message: "Only pending POS orders can be paid", code: "INVALID_WORKFLOW_TRANSITION" };
+      }
+      await reservePosInventory(tx, { branchId: current.branchId, items: current.items });
       await tx.payment.updateMany({
         where: { posOrderId: Number(id) },
         data: { status: "SUCCEEDED", paidAt: new Date() },
@@ -170,16 +198,16 @@ async function updatePosOrderStatus(id, { status }) {
       });
     }
 
-    if (status === "CANCELLED") {
-      await tx.payment.updateMany({
-        where: { posOrderId: Number(id) },
-        data: { status: "CANCELLED" },
-      });
+    const claimed = await tx.posOrder.updateMany({
+      where: { id: Number(id), status: current.status },
+      data: { status },
+    });
+    if (claimed.count !== 1) {
+      throw { status: 409, message: "POS order was already processed", code: "POS_ORDER_ALREADY_PROCESSED" };
     }
 
-    const updated = await tx.posOrder.update({
+    const updated = await tx.posOrder.findUnique({
       where: { id: Number(id) },
-      data: { status },
       select: POS_ORDER_WORKBENCH_SELECT,
     });
 
@@ -187,13 +215,50 @@ async function updatePosOrderStatus(id, { status }) {
   });
 }
 
-async function cancelPosOrder(id, { reason }) {
+async function cancelPosOrder(id, { reason, actorId, branchIds }) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.posOrder.findUnique({
       where: { id: Number(id) },
-      select: { id: true, note: true },
+      select: {
+        id: true,
+        branchId: true,
+        staffId: true,
+        status: true,
+        note: true,
+        items: { select: { productId: true, quantity: true } },
+      },
     });
     if (!current) return null;
+
+    if (branchIds !== null && !branchIds.includes(Number(current.branchId))) {
+      throw { status: 404, message: "POS order not found", code: "RESOURCE_NOT_FOUND" };
+    }
+
+    if (current.status === "CANCELLED") {
+      const unchanged = await tx.posOrder.findUnique({ where: { id: current.id }, select: POS_ORDER_WORKBENCH_SELECT });
+      return normalizePosOrder(unchanged);
+    }
+    if (!["DRAFT", "PENDING_PAYMENT", "PAID"].includes(current.status)) {
+      throw { status: 400, message: "Completed POS orders cannot be cancelled", code: "INVALID_WORKFLOW_TRANSITION" };
+    }
+
+    const claimed = await tx.posOrder.updateMany({
+      where: { id: current.id, status: current.status },
+      data: { status: "CANCELLED" },
+    });
+    if (claimed.count !== 1) {
+      throw { status: 409, message: "POS order was already processed", code: "POS_ORDER_ALREADY_PROCESSED" };
+    }
+
+    if (current.status === "PAID") {
+      await releasePosInventory(tx, { branchId: current.branchId, items: current.items });
+      await notifyRole(tx, {
+        roleName: ROLES.WAREHOUSE_STAFF,
+        branchId: current.branchId,
+        title: `Đơn POS #${current.id} đã hủy`,
+        message: `Reservation của đơn POS #${current.id} đã được giải phóng; không xuất kho cho đơn này.`,
+      });
+    }
 
     const { note, meta } = decodePosOrderNote(current.note);
     await tx.payment.updateMany({
@@ -204,11 +269,23 @@ async function cancelPosOrder(id, { reason }) {
     const updated = await tx.posOrder.update({
       where: { id: Number(id) },
       data: {
-        status: "CANCELLED",
-        note: encodePosOrderNote(`${note || ""}${note ? "\n" : ""}Cancel reason: ${reason || "Cancelled before payment"}`, meta),
+        note: encodePosOrderNote(`${note || ""}${note ? "\n" : ""}Cancel reason: ${reason || "Cancelled"}`, meta),
       },
       select: POS_ORDER_WORKBENCH_SELECT,
     });
+
+    if (actorId) {
+      await tx.auditLog.create({
+        data: {
+          userId: Number(actorId),
+          module: "workbench",
+          action: "pos-order.cancel",
+          description: `Cancelled POS order #${current.id}`,
+          oldValue: { status: current.status },
+          newValue: { status: "CANCELLED", reason: reason || null },
+        },
+      });
+    }
 
     return normalizePosOrder(updated);
   });
@@ -258,13 +335,16 @@ async function listWarehousePickRequests({ branchIds }) {
   ];
 }
 
-async function completePosPickRequest(id, { actorId }) {
+async function completePosPickRequest(id, { actorId, branchIds }) {
   const result = await prisma.$transaction(async (tx) => {
     const order = await tx.posOrder.findUnique({
       where: { id: Number(id) },
       include: { branch: true, items: true, staff: true },
     });
     if (!order) return null;
+    if (branchIds !== null && !branchIds.includes(Number(order.branchId))) {
+      return null;
+    }
     if (order.status === "COMPLETED") {
       return {
         updated: await tx.posOrder.findUnique({
@@ -276,48 +356,77 @@ async function completePosPickRequest(id, { actorId }) {
         orderId: order.id,
       };
     }
-    if (order.status === "CANCELLED") {
+    if (order.status !== "PAID") {
       throw {
         status: 400,
-        message: "Cancelled POS order cannot be picked",
-        code: "VALIDATION_ERROR",
+        message: "Warehouse can only dispatch paid POS orders",
+        code: "INVALID_WORKFLOW_TRANSITION",
       };
     }
 
-    const consumptionPlan = await planBranchInventoryConsumption(tx, {
+    const claimed = await tx.posOrder.updateMany({
+      where: { id: order.id, status: "PAID" },
+      data: { status: "COMPLETED" },
+    });
+    if (claimed.count !== 1) {
+      const latest = await tx.posOrder.findUnique({ where: { id: order.id }, select: { status: true } });
+      if (latest?.status === "COMPLETED") {
+        return {
+          updated: await tx.posOrder.findUnique({ where: { id: order.id }, select: POS_ORDER_PICK_REQUEST_SELECT }),
+          notifyStaffId: null,
+          branchName: order.branch?.name || "chi nhánh",
+          orderId: order.id,
+        };
+      }
+      throw { status: 409, message: "POS order was already processed", code: "POS_ORDER_ALREADY_PROCESSED" };
+    }
+
+    const consumptionPlan = await consumePosInventory(tx, {
       branchId: order.branchId,
       items: order.items,
     });
-    await applyBranchInventoryConsumption(tx, {
-      plan: consumptionPlan,
-      type: "POS_SALE",
-      actorId,
-      posOrderId: order.id,
+    await tx.inventoryTransaction.createMany({
+      data: consumptionPlan.map((entry) => ({
+        warehouseId: Number(entry.warehouseId),
+        productId: Number(entry.productId),
+        type: "POS_SALE",
+        quantity: Number(entry.quantity),
+        posOrderId: order.id,
+        createdBy: Number(actorId),
+      })),
     });
     await assignAvailableSerials(tx, { branchId: order.branchId, items: order.items, orderType: "POS" });
 
-    const updated = await tx.posOrder.update({
+    const updated = await tx.posOrder.findUnique({
       where: { id: Number(id) },
-      data: { status: "COMPLETED" },
       select: POS_ORDER_PICK_REQUEST_SELECT,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        userId: Number(actorId),
+        module: "workbench",
+        action: "pos-order.dispatch",
+        description: `Dispatched POS order #${order.id}`,
+        oldValue: { status: "PAID" },
+        newValue: { status: "COMPLETED" },
+      },
+    });
+
+    await notifyUsers(tx, [{ id: order.staffId }], {
+      title: `Đơn POS #${order.id} đã xuất kho`,
+      message: `Warehouse đã xác nhận xuất hàng cho đơn POS tại ${order.branch?.name || "chi nhánh"}. POS có thể bàn giao cho khách.`,
     });
 
     return {
       updated,
-      notifyStaffId: order.staffId,
+      notifyStaffId: null,
       branchName: order.branch?.name || "chi nh?nh",
       orderId: order.id,
     };
   }, { timeout: 60000, maxWait: 10000 });
 
   if (!result) return null;
-
-  if (result.notifyStaffId) {
-    await notifyUsers(prisma, [{ id: result.notifyStaffId }], {
-      title: `POS order #${result.orderId} ?? xu?t h?ng`,
-      message: `Warehouse ?? x?c nh?n xu?t h?ng cho ??n POS t?i ${result.branchName}. POS c? th? b?n giao cho kh?ch.`,
-    });
-  }
 
   return result.updated;
 }
@@ -631,6 +740,7 @@ export {
   completeOnlinePickRequest,
   completePosPickRequest,
   createPosSale,
+  getPosOrder,
   listOnlineOrders,
   listPosOrders,
   listWarehousePickRequests,
