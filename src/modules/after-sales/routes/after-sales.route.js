@@ -18,7 +18,7 @@ router.get("/cases/:id", requireAnyPermission("after_sales.read"), controller.ge
 router.post("/cases/:id/evidence", requireAnyPermission("after_sales.create", "after_sales.service_review", "after_sales.diagnose", "after_sales.approve"), validate(validation.evidenceSchema), controller.addEvidence);
 router.post("/cases/:id/actions/refund", requireAnyPermission("after_sales.refund"), validate(validation.refundSchema), controller.refund);
 router.post("/cases/:id/actions/create-replacement", requireAnyPermission("after_sales.approve"), validate(validation.replacementSchema), controller.createReplacement);
-router.post("/cases/:id/warranty/receive", requireAnyPermission("warranty.receive"), validate(validation.receiveProductSchema), controller.receiveWarrantyProduct);
+router.post("/cases/:id/warranty/receive", requireAnyPermission("warranty.receive", "warranty.inspect"), validate(validation.receiveProductSchema), controller.receiveWarrantyProduct);
 router.post("/cases/:id/warranty/start-inspection", requireAnyPermission("warranty.inspect"), controller.startWarrantyInspection);
 router.post("/cases/:id/warranty/inspection", requireAnyPermission("warranty.inspect"), validate(validation.inspectionSchema), controller.submitWarrantyInspection);
 router.post("/cases/:id/warranty/replacement-approval", requireAnyPermission("warranty.replacement_approve"), validate(validation.replacementApprovalSchema), controller.approveWarrantyReplacement);

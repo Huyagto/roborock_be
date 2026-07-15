@@ -513,11 +513,12 @@ async function updateFaultyProductStatus(userId, id, payload) {
     throw { status: 404, message: "Faulty product not found", code: "RESOURCE_NOT_FOUND" };
   }
 
-  if (["REPAIRING", "WARRANTY", "DISPOSAL", "DESTROYED", "RESOLVED"].includes(payload.status)) {
+  const isWarehouseReceipt = roleName === ROLES.WAREHOUSE_STAFF && existed.status === "PENDING" && payload.status === "WARRANTY";
+  if (["REPAIRING", "WARRANTY", "DISPOSAL", "DESTROYED", "RESOLVED"].includes(payload.status) && !isWarehouseReceipt) {
     assertRole(roleName, [ROLES.TECHNICAL_STAFF, ROLES.STORE_SUPERVISOR, ROLES.BOD], "Only tech, supervisor or BOD can update faulty product workflow");
   }
 
-  if (payload.status === "WARRANTY") {
+  if (payload.status === "WARRANTY" && !isWarehouseReceipt) {
     assertRole(roleName, [ROLES.TECHNICAL_STAFF, ROLES.BOD], "Only technical staff or BOD can classify supplier warranty fault");
   }
 
@@ -530,6 +531,7 @@ async function updateFaultyProductStatus(userId, id, payload) {
   const updated = await repo.updateFaultyProductStatus(id, {
     status: payload.status,
     resolvedBy: userId,
+    receivedByWarehouse: isWarehouseReceipt,
   });
 
   await recordAudit({

@@ -7,6 +7,9 @@ const TRANSITIONS_BY_ROLE = {
     PENDING: new Set(["REPAIRING", "WARRANTY", "DISPOSAL"]),
     REPAIRING: new Set(["WARRANTY", "RESOLVED", "DISPOSAL"]),
   },
+  WAREHOUSE_STAFF: {
+    PENDING: new Set(["WARRANTY"]),
+  },
   BOD: {
     PENDING: new Set(["REPAIRING", "WARRANTY", "DISPOSAL"]),
     REPAIRING: new Set(["WARRANTY", "RESOLVED", "DISPOSAL"]),

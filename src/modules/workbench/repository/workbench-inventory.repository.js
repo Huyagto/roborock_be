@@ -599,6 +599,7 @@ async function listFaultyProducts({ branchIds, status }) {
     },
     select: {
       id: true,
+      afterSalesCaseId: true,
       quantity: true,
       reason: true,
       status: true,
@@ -626,7 +627,7 @@ async function listFaultyProducts({ branchIds, status }) {
   });
 }
 
-async function updateFaultyProductStatus(id, { status, resolvedBy }) {
+async function updateFaultyProductStatus(id, { status, resolvedBy, receivedByWarehouse = false }) {
   return prisma.$transaction(async (tx) => {
     const current = await tx.faultyProduct.findUnique({
       where: { id: Number(id) },
@@ -634,6 +635,9 @@ async function updateFaultyProductStatus(id, { status, resolvedBy }) {
         id: true,
         status: true,
         reportedBy: true,
+        warehouseId: true,
+        productId: true,
+        quantity: true,
         warehouse: { select: { branch: { select: { id: true, name: true } } } },
         product: { select: { name: true } },
       },
@@ -650,6 +654,7 @@ async function updateFaultyProductStatus(id, { status, resolvedBy }) {
       },
       select: {
         id: true,
+        afterSalesCaseId: true,
         quantity: true,
         reason: true,
         status: true,
@@ -661,6 +666,14 @@ async function updateFaultyProductStatus(id, { status, resolvedBy }) {
         resolver: { select: { id: true, fullName: true } },
       },
     });
+    if (receivedByWarehouse) {
+      await tx.inventory.upsert({
+        where: { uq_inventories_wh_prod: { warehouseId: current.warehouseId, productId: current.productId } },
+        update: { faultyQuantity: { increment: current.quantity } },
+        create: { warehouseId: current.warehouseId, productId: current.productId, availableQuantity: 0, faultyQuantity: current.quantity },
+      });
+      await tx.inventoryTransaction.create({ data: { warehouseId: current.warehouseId, productId: current.productId, type: "CUSTOMER_RETURN_RECEIPT", quantity: current.quantity, faultyProductId: current.id, createdBy: Number(resolvedBy) } });
+    }
 
     if (status === "WARRANTY") {
       await notifyRole(tx, {

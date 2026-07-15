@@ -79,7 +79,7 @@ router.get("/faulty-products", canAny("repair.read", "workflow.approve"), valida
 router.post("/faulty-products", canAll("repair.create"), validate(validation.faultyCreateSchema), controller.createFaultyProduct);
 router.patch(
   "/faulty-products/:id/status",
-  canAny("repair.update", "workflow.approve"),
+  canAny("repair.update", "workflow.approve", "after_sales.receive"),
   validate(validation.faultyStatusUpdateSchema),
   controller.updateFaultyStatus,
 );

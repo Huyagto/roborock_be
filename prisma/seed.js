@@ -937,6 +937,7 @@ const ROLE_PERMISSION_KEYS = {
     "warranty.read",
     "after_sales.read",
     "after_sales.diagnose",
+    "warranty.receive",
     "warranty.inspect",
   ],
   CUSTOMER_SERVICE_STAFF: [
