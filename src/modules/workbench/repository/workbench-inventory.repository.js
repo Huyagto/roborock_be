@@ -639,6 +639,7 @@ async function updateFaultyProductStatus(id, { status, resolvedBy, receivedByWar
         warehouseId: true,
         productId: true,
         quantity: true,
+        afterSalesCase: { select: { id: true, code: true, status: true, customerId: true, assignedTechId: true } },
         warehouse: { select: { branch: { select: { id: true, name: true } } } },
         product: { select: { name: true } },
       },
@@ -675,6 +676,14 @@ async function updateFaultyProductStatus(id, { status, resolvedBy, receivedByWar
       });
       if (moved.count !== 1) throw { status: 409, code: "INSUFFICIENT_MAIN_STOCK", message: "Main warehouse stock is insufficient to move this quantity into faulty stock" };
       await tx.inventoryTransaction.create({ data: { warehouseId: current.warehouseId, productId: current.productId, type: "CUSTOMER_RETURN_RECEIPT", quantity: current.quantity, faultyProductId: current.id, createdBy: Number(resolvedBy) } });
+      if (current.afterSalesCase) {
+        await tx.afterSalesHistory.create({ data: { caseId: current.afterSalesCase.id, fromStatus: current.afterSalesCase.status, toStatus: current.afterSalesCase.status, changedBy: Number(resolvedBy), note: "Warehouse confirmed receipt of faulty product from Technical", metadata: { faultyProductId: current.id, warehouseId: current.warehouseId, quantity: current.quantity } } });
+        const notifications = [
+          current.afterSalesCase.assignedTechId ? { userId: current.afterSalesCase.assignedTechId, title: "Warehouse đã nhận hàng lỗi", message: `${current.afterSalesCase.code} đã được Warehouse xác nhận tiếp nhận vào kho lỗi`, entityType: "AFTER_SALES_CASE", entityId: current.afterSalesCase.id, actionUrl: "/staff/tech-staff?section=workflowCenter&domain=afterSales" } : null,
+          { userId: current.afterSalesCase.customerId, title: "Sản phẩm đã được chuyển vào kho xử lý", message: `${current.afterSalesCase.code} đã được Warehouse tiếp nhận và đang tiếp tục quy trình xử lý`, entityType: "AFTER_SALES_CASE", entityId: current.afterSalesCase.id, actionUrl: `/support/after-sales?id=${current.afterSalesCase.id}` },
+        ].filter(Boolean);
+        await tx.notification.createMany({ data: notifications });
+      }
     }
 
     if (status === "WARRANTY") {
