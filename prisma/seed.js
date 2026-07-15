@@ -2145,6 +2145,74 @@ async function main() {
     } else {
       await prisma.payment.create({ data: posPaymentData });
     }
+
+    const seededPosItem = await prisma.posOrderItem.findFirst({
+      where: { posOrderId: posOrder.id, productId: demoPosOrderSeed.productId },
+      select: { id: true },
+    });
+    const warrantyCaseSeeds = [
+      ["WAITING", "WAITING_FOR_PRODUCT", null, null],
+      ["RECEIVED", "PRODUCT_RECEIVED", null, null],
+      ["INSPECTING", "TECH_INSPECTING", null, null],
+      ["NO-FAULT", "READY_TO_RETURN", "NO_FAULT_FOUND", "Không phát hiện lỗi sau kiểm tra"],
+      ["ELIGIBLE", "WAITING_REPLACEMENT_APPROVAL", "WARRANTY_ELIGIBLE", "Pin suy giảm bất thường, đủ điều kiện bảo hành"],
+      ["RECHECK", "TECH_RECHECK_REQUIRED", "WARRANTY_ELIGIBLE", "Supervisor yêu cầu kiểm tra lại"],
+      ["REPLACEMENT", "REPLACEMENT_APPROVED", "WARRANTY_ELIGIBLE", "Đã duyệt đổi sản phẩm"],
+      ["REJECTED", "READY_TO_RETURN", "WARRANTY_REJECTED", "Hư hỏng do sử dụng sai hướng dẫn"],
+      ["SUPPLIER-CONFIRM", "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION", "OUT_OF_WARRANTY_SUPPLIER_RETURN", "Chờ khách đồng ý gửi nhà cung cấp"],
+      ["SUPPLIER-DISPATCH", "WAITING_SUPPLIER_DISPATCH", "OUT_OF_WARRANTY_SUPPLIER_RETURN", "Khách đã đồng ý, chờ Warehouse gửi NCC"],
+      ["SENT-SUPPLIER", "SENT_TO_SUPPLIER", "OUT_OF_WARRANTY_SUPPLIER_RETURN", "Sản phẩm đã gửi nhà cung cấp"],
+      ["RETURN", "READY_TO_RETURN", "NO_FAULT_FOUND", "Sản phẩm sẵn sàng trả khách"],
+      ["DELIVER-REPLACEMENT", "READY_TO_DELIVER_REPLACEMENT", "WARRANTY_ELIGIBLE", "Máy thay thế sẵn sàng bàn giao"],
+      ["COMPLETED", "COMPLETED", "NO_FAULT_FOUND", "Khách đã nhận lại sản phẩm"],
+      ["SERIAL-MISMATCH", "SERIAL_MISMATCH", null, "Dữ liệu cũ cần xác minh thông tin sản phẩm"],
+    ];
+    for (const [suffix, status, inspectionResult, inspectionNote] of warrantyCaseSeeds) {
+      const code = `SEED-C1-WARRANTY-${suffix}`;
+      const received = !["WAITING_FOR_PRODUCT", "SERIAL_MISMATCH"].includes(status);
+      const inspecting = ["TECH_INSPECTING", "TECH_RECHECK_REQUIRED"].includes(status) || Boolean(inspectionResult);
+      const completed = status === "COMPLETED";
+      const caseData = {
+        customerId: demoPosOrderSeed.customerId,
+        branchId: demoPosOrderSeed.branchId,
+        posOrderId: posOrder.id,
+        posOrderItemId: seededPosItem.id,
+        productId: demoPosOrderSeed.productId,
+        type: "WARRANTY",
+        componentType: "MAIN_DEVICE",
+        status,
+        requestedQuantity: 1,
+        acceptedQuantity: received ? 1 : 0,
+        serialVerification: received ? "MATCHED" : "PENDING",
+        warrantyStartDate: demoPosOrderSeed.createdAt,
+        warrantyEndDate: new Date(demoPosOrderSeed.createdAt.getTime() + 24 * 30 * 24 * 60 * 60 * 1000),
+        warrantyStatus: suffix.startsWith("SUPPLIER") ? "EXPIRED" : "ACTIVE",
+        issueCategory: "Lỗi vận hành",
+        deliveryMethod: "SELF_DROPOFF",
+        receivedCondition: received ? "Ngoại quan nguyên vẹn, có dấu hiệu hoạt động không ổn định" : null,
+        inspectionChecklist: inspecting ? ["Ngoại quan", "Nguồn điện", "Pin", "Khả năng sạc", "Khả năng quay về dock"] : undefined,
+        selectedFaultCodes: inspectionResult && inspectionResult !== "NO_FAULT_FOUND" ? ["Pin tụt nhanh", "Không quay về dock"] : undefined,
+        inspectionResult,
+        inspectionNote,
+        inspectedAt: inspecting ? orderDateOffset(1) : null,
+        reason: `[seed-warranty] ${code} - máy tụt pin nhanh và không quay về dock`,
+        policySnapshot: { version: "SEED-CUSTOMER1", demo: true },
+        assignedTechId: userMap["tech@roborock.com"],
+        approvedBy: received ? userMap["supervisor.q1@roborock.com"] : null,
+        receivedBy: received ? userMap["tech@roborock.com"] : null,
+        completedBy: completed ? demoPosOrderSeed.customerId : null,
+        requestedAt: orderDateOffset(2),
+        receivedAt: received ? orderDateOffset(1) : null,
+        completedAt: completed ? new Date() : null,
+      };
+      const warrantyCase = await prisma.afterSalesCase.upsert({
+        where: { code },
+        update: caseData,
+        create: { code, ...caseData },
+      });
+      const existingHistory = await prisma.afterSalesHistory.findFirst({ where: { caseId: warrantyCase.id, toStatus: status, note: "Seed customer1 warranty scenario" }, select: { id: true } });
+      if (!existingHistory) await prisma.afterSalesHistory.create({ data: { caseId: warrantyCase.id, toStatus: status, changedBy: userMap["tech@roborock.com"], note: "Seed customer1 warranty scenario", metadata: { demo: true, suffix } } });
+    }
   }
 
   const supplierSeeds = [
