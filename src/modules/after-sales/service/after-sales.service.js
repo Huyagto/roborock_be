@@ -354,7 +354,7 @@ async function submitWarrantyInspection(userId, id, payload) {
         update: { warehouseId: warehouse.id, reason: payload.inspectionNote, status: "PENDING" },
         create: { warehouseId: warehouse.id, productId: current.productId, reportedBy: Number(userId), afterSalesCaseId: current.id, quantity: current.requestedQuantity, ownership: "CUSTOMER", reason: payload.inspectionNote, status: "PENDING" },
       });
-      await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ nhận hàng lỗi từ Technical", message: `${current.code} đã kết luận lỗi và đang chờ Warehouse xác nhận tiếp nhận`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse" });
+      await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ nhận hàng lỗi từ Technical", message: `${current.code} đã kết luận lỗi và đang chờ Warehouse xác nhận tiếp nhận`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
     }
     if (next === "WAITING_REPLACEMENT_APPROVAL") await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Đề xuất đổi máy bảo hành", message: `${current.code} chờ duyệt đổi máy`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor" });
     const readyMessage = `Sản phẩm của yêu cầu ${current.code} đã sẵn sàng để nhận tại ${current.branch?.name || "chi nhánh tiếp nhận"}${current.branch?.address ? `, ${current.branch.address}` : ""}. Vui lòng kiểm tra sản phẩm trước khi xác nhận đã nhận.`;

@@ -609,6 +609,7 @@ async function listFaultyProducts({ branchIds, status }) {
       product: { select: { id: true, name: true, sku: true, thumbnail: true } },
       reporter: { select: { id: true, fullName: true } },
       resolver: { select: { id: true, fullName: true } },
+      afterSalesCase: { select: { id: true, code: true, receivedCondition: true, inspectionChecklist: true, selectedFaultCodes: true, inspectionResult: true, inspectionNote: true, inspectedAt: true } },
       diagnostics: {
         orderBy: { createdAt: "desc" },
         take: 1,
@@ -664,14 +665,15 @@ async function updateFaultyProductStatus(id, { status, resolvedBy, receivedByWar
         product: { select: { id: true, name: true, sku: true, thumbnail: true } },
         reporter: { select: { id: true, fullName: true } },
         resolver: { select: { id: true, fullName: true } },
+        afterSalesCase: { select: { id: true, code: true, receivedCondition: true, inspectionChecklist: true, selectedFaultCodes: true, inspectionResult: true, inspectionNote: true, inspectedAt: true } },
       },
     });
     if (receivedByWarehouse) {
-      await tx.inventory.upsert({
-        where: { uq_inventories_wh_prod: { warehouseId: current.warehouseId, productId: current.productId } },
-        update: { faultyQuantity: { increment: current.quantity } },
-        create: { warehouseId: current.warehouseId, productId: current.productId, availableQuantity: 0, faultyQuantity: current.quantity },
+      const moved = await tx.inventory.updateMany({
+        where: { warehouseId: current.warehouseId, productId: current.productId, availableQuantity: { gte: current.quantity } },
+        data: { availableQuantity: { decrement: current.quantity }, faultyQuantity: { increment: current.quantity } },
       });
+      if (moved.count !== 1) throw { status: 409, code: "INSUFFICIENT_MAIN_STOCK", message: "Main warehouse stock is insufficient to move this quantity into faulty stock" };
       await tx.inventoryTransaction.create({ data: { warehouseId: current.warehouseId, productId: current.productId, type: "CUSTOMER_RETURN_RECEIPT", quantity: current.quantity, faultyProductId: current.id, createdBy: Number(resolvedBy) } });
     }
 
