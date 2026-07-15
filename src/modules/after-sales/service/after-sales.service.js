@@ -51,11 +51,11 @@ async function create(userId, payload) {
   if (payload.type === "EXCHANGE" && exchangeExpiresAt < new Date()) throw { status: 400, code: "EXCHANGE_WINDOW_EXPIRED", message: "The 15-day replacement window has expired" };
   if (payload.type === "EXCHANGE" && payload.originalBoxIntact !== true) throw { status: 400, code: "ORIGINAL_BOX_REQUIRED", message: "An intact original box is required for replacement" };
   const claimed = await prisma.afterSalesCase.aggregate({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, _sum: { requestedQuantity: true } });
-  if (Number(claimed._sum.requestedQuantity || 0) + Number(payload.requestedQuantity) > Number(item.quantity)) throw { status: 409, code: "AFTER_SALES_QUANTITY_EXCEEDED", message: "Active after-sales quantity exceeds purchased quantity" };
+  if (Number(claimed._sum.requestedQuantity || 0) + Number(payload.requestedQuantity) > Number(item.quantity)) throw { status: 409, code: "AFTER_SALES_QUANTITY_EXCEEDED", message: "Sản phẩm này đang có yêu cầu hậu mãi chưa hoàn tất" };
   let serialVerified = false;
   if (payload.serialNumber) {
     const duplicate = await prisma.afterSalesCase.findFirst({ where: { serialNumber: payload.serialNumber, status: { notIn: terminalStatuses } } });
-    if (duplicate) throw { status: 409, code: "SERIAL_ALREADY_IN_ACTIVE_CASE", message: "Serial already belongs to an active after-sales case" };
+    if (duplicate) throw { status: 409, code: "SERIAL_ALREADY_IN_ACTIVE_CASE", message: "Serial này đang thuộc một yêu cầu hậu mãi chưa hoàn tất" };
     serialVerified = Boolean(await prisma.productSerial.findFirst({ where: { serialNumber: payload.serialNumber, productId: Number(payload.productId), ...(payload.orderItemId ? { orderItemId: Number(payload.orderItemId) } : { posOrderItemId: Number(payload.posOrderItemId) }) } }));
     if (!serialVerified) throw { status: 400, code: "SERIAL_NOT_FOUND", message: "Serial is not registered for this product" };
   }
@@ -63,15 +63,19 @@ async function create(userId, payload) {
   const now = new Date();
   return prisma.$transaction(async (tx) => {
     const lockedClaim = await tx.afterSalesCase.aggregate({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, _sum: { requestedQuantity: true } });
-    if (Number(lockedClaim._sum.requestedQuantity || 0) + Number(payload.requestedQuantity) > Number(item.quantity)) throw { status: 409, code: "AFTER_SALES_QUANTITY_EXCEEDED", message: "Active after-sales quantity exceeds purchased quantity" };
+    if (Number(lockedClaim._sum.requestedQuantity || 0) + Number(payload.requestedQuantity) > Number(item.quantity)) throw { status: 409, code: "AFTER_SALES_QUANTITY_EXCEEDED", message: "Sản phẩm này đang có yêu cầu hậu mãi chưa hoàn tất" };
     if (payload.serialNumber) {
       const activeSerial = await tx.afterSalesCase.findFirst({ where: { serialNumber: payload.serialNumber, status: { notIn: terminalStatuses } }, select: { id: true } });
-      if (activeSerial) throw { status: 409, code: "SERIAL_ALREADY_IN_ACTIVE_CASE", message: "Serial already belongs to an active after-sales case" };
+      if (activeSerial) throw { status: 409, code: "SERIAL_ALREADY_IN_ACTIVE_CASE", message: "Serial này đang thuộc một yêu cầu hậu mãi chưa hoàn tất" };
     }
     const assignedTech = payload.type === "WARRANTY" ? await tx.user.findFirst({ where: { status: "ACTIVE", role: { name: "TECHNICAL_STAFF" }, branchStaffs: { some: { branchId } } }, select: { id: true }, orderBy: { id: "asc" } }) : null;
     const initialStatus = payload.type === "WARRANTY" ? "WAITING_FOR_PRODUCT" : "SUBMITTED";
     const created = await tx.afterSalesCase.create({ data: { code: `AS-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ticketId: payload.ticketId, customerId: payload.customerId, branchId, orderId: payload.orderId, posOrderId: payload.posOrderId, orderItemId: payload.orderItemId, posOrderItemId: payload.posOrderItemId, productId: payload.productId, type: payload.type, componentType: payload.componentType, status: initialStatus, requestedQuantity: payload.requestedQuantity, serialNumber: payload.serialNumber, issueCategory: payload.issueCategory, deliveryMethod: payload.deliveryMethod, shippingPayer: payload.shippingPayer, warrantyStartDate: warranty.warrantyStartedAt ? new Date(warranty.warrantyStartedAt) : null, warrantyEndDate: warranty.warrantyExpiresAt ? new Date(warranty.warrantyExpiresAt) : null, warrantyStatus: warranty.warrantyStatus || "UNKNOWN", assignedTechId: assignedTech?.id, reason: payload.reason, inspectionDueAt: addBusinessDays(now, 3), resolutionDueAt: addBusinessDays(now, 13), policySnapshot: { version: "ROBOROCK_VN_2026_07", sourceUrl: "https://roborock.com.vn/pages/chinh-sach-bao-hanh-doi-tra", orderStatus: order.status, purchaseAt: purchaseAt.toISOString(), unitPrice: Number(item.price), capturedAt: now.toISOString(), serialVerified, originalBoxIntact: payload.originalBoxIntact ?? null, sealIntact: payload.sealIntact ?? null, unauthorizedRepair: payload.unauthorizedRepair ?? null, exchangeDays: 15, exchangeExpiresAt: exchangeExpiresAt.toISOString(), requiresExceptionApproval: payload.type === "RETURN", ...warranty }, history: { create: { toStatus: initialStatus, changedBy: Number(userId), note: payload.reason } } }, include: detail });
-    if (assignedTech) await tx.notification.create({ data: { userId: assignedTech.id, title: "Yêu cầu bảo hành mới", message: `${created.code} đang chờ tiếp nhận sản phẩm`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff" } });
+    if (assignedTech) {
+      await tx.notification.create({ data: { userId: assignedTech.id, title: "Yêu cầu bảo hành mới", message: `${created.code} đang chờ tiếp nhận sản phẩm`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff" } });
+    } else {
+      await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId, title: "Yêu cầu bảo hành mới chưa được phân công", message: `${created.code} cần Technical tiếp nhận`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff" });
+    }
     await tx.auditLog.create({ data: { userId: Number(userId), module: "after_sales", action: "CREATE", description: `Created ${created.code}`, newValue: { id: created.id, status: initialStatus, type: payload.type } } });
     return created;
   }, { isolationLevel: "Serializable" });

@@ -890,6 +890,52 @@ async function createAssistantMessage(sessionId, { intent, answer, actions, sour
 }
 
 const quick = (id, label, value = label) => ({ id, label, value });
+const ACTIVE_AFTER_SALES_STATUSES = { notIn: ["COMPLETED", "REJECTED", "CANCELLED"] };
+
+async function findActiveAfterSalesCase(userId, state = {}) {
+  if (!userId || (!state.orderItemId && !state.posOrderItemId)) return null;
+
+  return prisma.afterSalesCase.findFirst({
+    where: {
+      customerId: Number(userId),
+      ...(state.orderItemId
+        ? { orderItemId: Number(state.orderItemId) }
+        : { posOrderItemId: Number(state.posOrderItemId) }),
+      status: ACTIVE_AFTER_SALES_STATUSES,
+    },
+    select: {
+      id: true,
+      code: true,
+      status: true,
+      requestedAt: true,
+    },
+    orderBy: { requestedAt: "desc" },
+  });
+}
+
+function buildExistingAfterSalesDraft(activeCase) {
+  const statusLabels = {
+    WAITING_FOR_PRODUCT: "Chờ tiếp nhận sản phẩm",
+    SERIAL_MISMATCH: "Cần xác minh lại serial",
+    PRODUCT_RECEIVED: "Đã tiếp nhận sản phẩm",
+    TECH_INSPECTING: "Kỹ thuật đang kiểm tra",
+    WAITING_REPLACEMENT_APPROVAL: "Chờ duyệt đổi máy",
+    TECH_RECHECK_REQUIRED: "Cần kỹ thuật kiểm tra lại",
+    REPLACEMENT_APPROVED: "Đã duyệt đổi máy",
+    READY_TO_DELIVER_REPLACEMENT: "Máy thay thế sẵn sàng bàn giao",
+    WAITING_CUSTOMER_SUPPLIER_CONFIRMATION: "Chờ khách xác nhận gửi nhà cung cấp",
+    WAITING_SUPPLIER_DISPATCH: "Chờ gửi nhà cung cấp",
+    SENT_TO_SUPPLIER: "Đã gửi nhà cung cấp",
+    READY_TO_RETURN: "Sẵn sàng trả sản phẩm",
+  };
+  const statusLabel = statusLabels[activeCase.status] || "Đang xử lý";
+  return {
+    answer: `Sản phẩm này đang có yêu cầu ${activeCase.code} chưa hoàn tất. Trạng thái hiện tại: ${statusLabel}. Bạn không cần tạo thêm yêu cầu mới; hãy mở hồ sơ hiện có để theo dõi hoặc bổ sung thông tin.`,
+    actions: [quick(`view-after-sales-${activeCase.id}`, "Xem yêu cầu hiện có", `AFTER_SALES:${activeCase.id}`)],
+    sources: [],
+    escalate: false,
+  };
+}
 const normalized = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const technicalComplaint = (value) => /(khong len nguon|khong hut|khong ve dock|bao loi|dock khong|robot bi hu|kiem tra may)/.test(normalized(value));
 const explicitConfirmation = (value) => ["xac nhan", "xac nhan gui", "xac nhan gui yeu cau", "dong y gui"].includes(normalized(value).trim());
@@ -990,6 +1036,11 @@ async function handleStructuredSupportFlow({ user, session, message }) {
       const order = await prisma.order.findFirst({ where: { id: state.orderId, customerId: user.id, status: "DELIVERED" }, include: { items: { include: { product: true, serials: true } } } });
       const item = order?.items.find((row) => row.id === itemId);
       if (!item) return { answer: "Sản phẩm không thuộc đơn hàng đã chọn.", actions: [], sources: [], escalate: false };
+      const activeCase = await findActiveAfterSalesCase(user.id, { orderItemId: item.id });
+      if (activeCase) {
+        await updateFlow(session, "EXISTING_CASE", { ...state, orderItemId: item.id, productId: item.productId, activeCaseId: activeCase.id });
+        return buildExistingAfterSalesDraft(activeCase);
+      }
       const start = order.deliveredAt || order.updatedAt; const end = new Date(start); end.setMonth(end.getMonth() + Number(item.product.warrantyMonths || 24)); const coverage = end >= new Date() ? "ACTIVE" : "EXPIRED";
       const next = { ...state, orderItemId: item.id, productId: item.productId, productName: item.product.name, serialNumber: item.serials[0]?.serialNumber || null, warrantyStatus: coverage, warrantyStartDate: new Date(start).toISOString(), warrantyEndDate: end.toISOString() };
       await updateFlow(session, "ISSUE", next);
@@ -1010,6 +1061,13 @@ async function handleStructuredSupportFlow({ user, session, message }) {
       try {
         created = await afterSalesService.createSelf(user.id, { orderId: state.orderId, orderItemId: state.orderItemId, productId: state.productId, type: "WARRANTY", componentType: "MAIN_DEVICE", requestedQuantity: 1, serialNumber: state.serialNumber || undefined, issueCategory: state.issueCategory, deliveryMethod: state.deliveryMethod, reason: state.description });
       } catch (error) {
+        if (["AFTER_SALES_QUANTITY_EXCEEDED", "SERIAL_ALREADY_IN_ACTIVE_CASE"].includes(error?.code)) {
+          const activeCase = await findActiveAfterSalesCase(user.id, state);
+          if (activeCase) {
+            await updateFlow(submitting, "EXISTING_CASE", { ...state, activeCaseId: activeCase.id });
+            return buildExistingAfterSalesDraft(activeCase);
+          }
+        }
         await updateFlow(submitting, "CONFIRM", state);
         throw error;
       }
