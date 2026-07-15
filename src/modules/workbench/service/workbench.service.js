@@ -268,9 +268,46 @@ async function listTransfers(userId, query = {}) {
   if (getRoleName(scope) !== ROLES.WAREHOUSE_STAFF || branchIds === null) return rows;
   return rows.filter((row) => {
     const status = String(row.status || "");
-    if (status === "WAITING_SOURCE_WAREHOUSE") return branchIds.includes(Number(row.fromWarehouse?.branch?.id));
-    if (["IN_TRANSIT", "DESTINATION_RECEIVING", "PARTIALLY_RECEIVED"].includes(status)) return branchIds.includes(Number(row.toWarehouse?.branch?.id));
+    if (["WAITING_SOURCE_WAREHOUSE", "APPROVED", "SOURCE_WAREHOUSE_PICKING", "PARTIALLY_DISPATCHED", "DISPATCHED"].includes(status)) {
+      return branchIds.includes(Number(row.fromWarehouse?.branch?.id));
+    }
+    if (status === "IN_TRANSIT") return false;
+    if (["DESTINATION_RECEIVING", "PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED"].includes(status)) {
+      return Number(row.receiver?.id) === Number(userId)
+        && branchIds.includes(Number(row.toWarehouse?.branch?.id));
+    }
     return branchIds.includes(Number(row.fromWarehouse?.branch?.id)) || branchIds.includes(Number(row.toWarehouse?.branch?.id));
+  });
+}
+
+async function listTransferReceiverOptions(userId, id) {
+  const scope = await getScope(userId);
+  assertRole(getRoleName(scope), [ROLES.STORE_SUPERVISOR], "Only the receiving branch supervisor can assign a receiver");
+  const transfer = (await repo.listTransfers({ branchIds: scope.branchIds })).find((row) => Number(row.id) === Number(id));
+  if (!transfer) throw { status: 404, code: "RESOURCE_NOT_FOUND", message: "Transfer not found" };
+  const receivingBranchId = Number(transfer.toWarehouse?.branch?.id);
+  if (scope.branchIds !== null && !scope.branchIds.includes(receivingBranchId)) {
+    throw { status: 403, code: "PERMISSION_DENIED", message: "Supervisor can only assign receipts for their own branch" };
+  }
+  if (!["IN_TRANSIT", "DESTINATION_RECEIVING"].includes(transfer.status)) {
+    throw { status: 409, code: "INVALID_WORKFLOW_STATE", message: "Transfer is not waiting for receiver assignment" };
+  }
+  return repo.listEligibleTransferReceivers(receivingBranchId);
+}
+
+async function assignTransferReceiver(userId, id, payload) {
+  const scope = await getScope(userId);
+  assertRole(getRoleName(scope), [ROLES.STORE_SUPERVISOR], "Only the receiving branch supervisor can assign a receiver");
+  const transfer = (await repo.listTransfers({ branchIds: scope.branchIds })).find((row) => Number(row.id) === Number(id));
+  if (!transfer) throw { status: 404, code: "RESOURCE_NOT_FOUND", message: "Transfer not found" };
+  const receivingBranchId = Number(transfer.toWarehouse?.branch?.id);
+  if (scope.branchIds !== null && !scope.branchIds.includes(receivingBranchId)) {
+    throw { status: 403, code: "PERMISSION_DENIED", message: "Supervisor can only assign receipts for their own branch" };
+  }
+  return repo.assignTransferReceiver({
+    transferId: id,
+    warehouseStaffId: payload.warehouseStaffId,
+    supervisorId: userId,
   });
 }
 
@@ -353,14 +390,14 @@ async function updateTransferStatus(userId, id, payload) {
   } else if (payload.status === "IN_TRANSIT" && existed.status === "WAITING_SOURCE_WAREHOUSE") {
     assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only source warehouse can confirm transfer outbound");
     if (branchIds !== null && !branchIds.includes(Number(existed.fromWarehouse.branch.id))) throw { status: 403, message: "Only source branch warehouse can confirm outbound", code: "PERMISSION_DENIED" };
-  } else if (["IN_TRANSIT", "DESTINATION_RECEIVING"].includes(payload.status)) {
-    assertRole(roleName, [ROLES.OPERATIONS_MANAGER, ROLES.WAREHOUSE_STAFF], "Only operations or destination warehouse can progress transfer");
-    assertStatusTransition(existed.status, payload.status, { DISPATCHED: ["IN_TRANSIT", "DESTINATION_RECEIVING"], IN_TRANSIT: ["DESTINATION_RECEIVING"] });
-    if (roleName === ROLES.WAREHOUSE_STAFF && branchIds !== null && !branchIds.includes(Number(existed.toWarehouse.branch.id))) throw { status: 403, message: "Only destination branch warehouse can receive this transfer", code: "PERMISSION_DENIED" };
+  } else if (payload.status === "IN_TRANSIT") {
+    assertRole(roleName, [ROLES.OPERATIONS_MANAGER], "Only operations can mark a dispatched transfer in transit");
+    assertStatusTransition(existed.status, payload.status, { DISPATCHED: ["IN_TRANSIT"] });
   } else if (["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(payload.status)) {
     assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only destination warehouse can receive transfer");
-    assertStatusTransition(existed.status, payload.status, { IN_TRANSIT: ["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"], DESTINATION_RECEIVING: ["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"], PARTIALLY_RECEIVED: ["PARTIALLY_RECEIVED", "COMPLETED", "DISCREPANCY_REPORTED"], COMPLETED: ["COMPLETED"] });
+    assertStatusTransition(existed.status, payload.status, { DESTINATION_RECEIVING: ["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"], PARTIALLY_RECEIVED: ["PARTIALLY_RECEIVED", "COMPLETED", "DISCREPANCY_REPORTED"], COMPLETED: ["COMPLETED"] });
     if (branchIds !== null && !branchIds.includes(Number(existed.toWarehouse.branch.id))) throw { status: 403, message: "Only destination branch warehouse can receive", code: "PERMISSION_DENIED" };
+    if (Number(existed.receiver?.id) !== Number(userId)) throw { status: 403, message: "Only the assigned warehouse staff can receive this transfer", code: "TRANSFER_RECEIVER_MISMATCH" };
   } else if (payload.status === "REJECTED" || payload.status === "CANCELLED") {
     assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only supervisor or ops can reject/cancel transfer requests");
     assertStatusTransition(existed.status, payload.status, { PENDING: ["REJECTED", "CANCELLED"], WAITING_SOURCE_SUPERVISOR: ["REJECTED", "CANCELLED"], APPROVED: ["CANCELLED"], WAITING_SOURCE_WAREHOUSE: ["CANCELLED"], SOURCE_WAREHOUSE_PICKING: ["CANCELLED"] });
@@ -371,7 +408,9 @@ async function updateTransferStatus(userId, id, payload) {
     status: payload.status,
     actorId: userId,
     items: payload.items,
-    note: payload.note,
+    note: payload.status === "DISCREPANCY_REPORTED" && payload.issueType
+      ? `[${payload.issueType}] ${payload.note}`
+      : payload.note,
     idempotencyKey: payload.idempotencyKey,
   });
 
@@ -1556,6 +1595,7 @@ export {
   createProcurementRequest,
   createStocktaking,
   createTransferRequest,
+  assignTransferReceiver,
   completeWarehousePickRequest,
   escalateFaultyProductToBod,
   getBranchPerformanceReport,
@@ -1589,6 +1629,7 @@ export {
   listStocktakingDiscrepancies,
   listStocktakings,
   listTransfers,
+  listTransferReceiverOptions,
   listWarehouses,
   listWarehousePickRequests,
   reportStocktakingDiscrepancy,

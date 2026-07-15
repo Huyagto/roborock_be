@@ -100,7 +100,9 @@ model User {
   carts                         Cart[]
   faultyReported                FaultyProduct[]        @relation("FaultyReportedBy")
   faultyResolved                FaultyProduct[]        @relation("FaultyResolvedBy")
-  importReceipts                ImportReceipt[]
+  importReceipts                ImportReceipt[]        @relation("ImportReceiptCreatedBy")
+  importReceiptsAssigned        ImportReceipt[]        @relation("ImportReceiptAssignedWarehouse")
+  importReceiptsAssignedBy      ImportReceipt[]        @relation("ImportReceiptAssignedBySupervisor")
   inventoryTransactions         InventoryTransaction[]
   notifications                 Notification[]
   oauthAccounts                 OAuthAccount[]
@@ -115,6 +117,7 @@ model User {
   stocktakingsConfirmed         Stocktaking[]          @relation("StocktakingConfirmedBy")
   stocktakingsCreated           Stocktaking[]          @relation("StocktakingCreatedBy")
   transfersApproved             TransferRequest[]      @relation("TransferApprovedBy")
+  transfersAssignedBy           TransferRequest[]      @relation("TransferAssignedBySupervisor")
   transfersReceived             TransferRequest[]      @relation("TransferReceivedBy")
   transfersRequested            TransferRequest[]      @relation("TransferRequestedBy")
   role                          Role                   @relation(fields: [roleId], references: [id])
@@ -485,32 +488,38 @@ model InventoryAlert {
 }
 
 model ImportReceipt {
-  id                    Int                     @id @default(autoincrement())
-  warehouseId           Int                     @map("warehouse_id")
-  supplierId            Int                     @map("supplier_id")
-  createdBy             Int                     @map("created_by")
-  note                  String?
-  supplierInvoiceNumber String?                 @map("supplier_invoice_number") @db.VarChar(120)
-  supplierInvoiceDate   DateTime?               @map("supplier_invoice_date") @db.Date
-  shippingCost          Decimal                 @default(0) @map("shipping_cost") @db.Decimal(15, 2)
-  otherCost             Decimal                 @default(0) @map("other_cost") @db.Decimal(15, 2)
-  createdAt             DateTime                @default(now()) @map("created_at")
-  items                 ImportReceiptItem[]
-  creator               User                    @relation(fields: [createdBy], references: [id])
-  procurementRequest    ProcurementRequest?     @relation("ProcurementImportReceipt")
-  purchaseOrderId       Int?                    @map("purchase_order_id")
-  receiptCode           String?                 @unique @map("receipt_code") @db.VarChar(120)
-  status                GoodsReceiptStatus      @default(POSTED)
-  receivedAt            DateTime?               @map("received_at")
-  postedAt              DateTime?               @map("posted_at")
-  purchaseOrder         PurchaseOrder?          @relation(fields: [purchaseOrderId], references: [id])
-  supplier              Supplier                @relation(fields: [supplierId], references: [id])
-  warehouse             Warehouse               @relation(fields: [warehouseId], references: [id])
-  inventoryTransactions InventoryTransaction[]
-  evidence              ImportReceiptEvidence[]
+  id                       Int                     @id @default(autoincrement())
+  warehouseId              Int                     @map("warehouse_id")
+  supplierId               Int                     @map("supplier_id")
+  createdBy                Int                     @map("created_by")
+  assignedWarehouseStaffId Int?                    @map("assigned_warehouse_staff_id")
+  assignedBySupervisorId   Int?                    @map("assigned_by_supervisor_id")
+  assignedAt               DateTime?               @map("assigned_at")
+  note                     String?
+  supplierInvoiceNumber    String?                 @map("supplier_invoice_number") @db.VarChar(120)
+  supplierInvoiceDate      DateTime?               @map("supplier_invoice_date") @db.Date
+  shippingCost             Decimal                 @default(0) @map("shipping_cost") @db.Decimal(15, 2)
+  otherCost                Decimal                 @default(0) @map("other_cost") @db.Decimal(15, 2)
+  createdAt                DateTime                @default(now()) @map("created_at")
+  items                    ImportReceiptItem[]
+  creator                  User                    @relation("ImportReceiptCreatedBy", fields: [createdBy], references: [id])
+  assignedWarehouseStaff   User?                   @relation("ImportReceiptAssignedWarehouse", fields: [assignedWarehouseStaffId], references: [id])
+  assignedBySupervisor     User?                   @relation("ImportReceiptAssignedBySupervisor", fields: [assignedBySupervisorId], references: [id])
+  procurementRequest       ProcurementRequest?     @relation("ProcurementImportReceipt")
+  purchaseOrderId          Int?                    @map("purchase_order_id")
+  receiptCode              String?                 @unique @map("receipt_code") @db.VarChar(120)
+  status                   GoodsReceiptStatus      @default(POSTED)
+  receivedAt               DateTime?               @map("received_at")
+  postedAt                 DateTime?               @map("posted_at")
+  purchaseOrder            PurchaseOrder?          @relation(fields: [purchaseOrderId], references: [id])
+  supplier                 Supplier                @relation(fields: [supplierId], references: [id])
+  warehouse                Warehouse               @relation(fields: [warehouseId], references: [id])
+  inventoryTransactions    InventoryTransaction[]
+  evidence                 ImportReceiptEvidence[]
 
   @@unique([supplierId, supplierInvoiceNumber], map: "uq_import_receipt_supplier_invoice")
   @@index([warehouseId], map: "idx_import_receipts_warehouse")
+  @@index([assignedWarehouseStaffId, status], map: "idx_import_receipts_assignee_status")
   @@map("import_receipts")
 }
 
@@ -566,37 +575,41 @@ model ProductSerial {
 }
 
 model TransferRequest {
-  id                    Int                    @id @default(autoincrement())
-  fromWarehouseId       Int                    @map("from_warehouse_id")
-  toWarehouseId         Int                    @map("to_warehouse_id")
-  requestedBy           Int                    @map("requested_by")
-  approvedBy            Int?                   @map("approved_by")
-  dispatchedBy          Int?                   @map("dispatched_by")
-  receivedBy            Int?                   @map("received_by")
-  procurementRequestId  Int?                   @map("procurement_request_id")
-  rejectedBy            Int?                   @map("rejected_by")
-  status                TransferStatus         @default(PENDING)
-  note                  String?
-  rejectionReason       String?                @map("rejection_reason")
-  approvedAt            DateTime?              @map("approved_at")
-  rejectedAt            DateTime?              @map("rejected_at")
-  receivedAt            DateTime?              @map("received_at")
-  dispatchedAt          DateTime?              @map("dispatched_at")
-  version               Int                    @default(1)
-  completedAt           DateTime?              @map("completed_at")
-  createdAt             DateTime               @default(now()) @map("created_at")
-  inventoryTransactions InventoryTransaction[]
-  items                 TransferRequestItem[]
-  discrepancies         TransferDiscrepancy[]
-  movements             TransferMovement[]
-  approver              User?                  @relation("TransferApprovedBy", fields: [approvedBy], references: [id])
-  fromWarehouse         Warehouse              @relation("TransferFrom", fields: [fromWarehouseId], references: [id])
-  receiver              User?                  @relation("TransferReceivedBy", fields: [receivedBy], references: [id])
-  requester             User                   @relation("TransferRequestedBy", fields: [requestedBy], references: [id])
-  toWarehouse           Warehouse              @relation("TransferTo", fields: [toWarehouseId], references: [id])
-  procurementRequest    ProcurementRequest?    @relation(fields: [procurementRequestId], references: [id])
+  id                     Int                    @id @default(autoincrement())
+  fromWarehouseId        Int                    @map("from_warehouse_id")
+  toWarehouseId          Int                    @map("to_warehouse_id")
+  requestedBy            Int                    @map("requested_by")
+  approvedBy             Int?                   @map("approved_by")
+  dispatchedBy           Int?                   @map("dispatched_by")
+  receivedBy             Int?                   @map("received_by")
+  assignedBySupervisorId Int?                   @map("assigned_by_supervisor_id")
+  assignedAt             DateTime?              @map("assigned_at")
+  procurementRequestId   Int?                   @map("procurement_request_id")
+  rejectedBy             Int?                   @map("rejected_by")
+  status                 TransferStatus         @default(PENDING)
+  note                   String?
+  rejectionReason        String?                @map("rejection_reason")
+  approvedAt             DateTime?              @map("approved_at")
+  rejectedAt             DateTime?              @map("rejected_at")
+  receivedAt             DateTime?              @map("received_at")
+  dispatchedAt           DateTime?              @map("dispatched_at")
+  version                Int                    @default(1)
+  completedAt            DateTime?              @map("completed_at")
+  createdAt              DateTime               @default(now()) @map("created_at")
+  inventoryTransactions  InventoryTransaction[]
+  items                  TransferRequestItem[]
+  discrepancies          TransferDiscrepancy[]
+  movements              TransferMovement[]
+  approver               User?                  @relation("TransferApprovedBy", fields: [approvedBy], references: [id])
+  assignedBySupervisor   User?                  @relation("TransferAssignedBySupervisor", fields: [assignedBySupervisorId], references: [id])
+  fromWarehouse          Warehouse              @relation("TransferFrom", fields: [fromWarehouseId], references: [id])
+  receiver               User?                  @relation("TransferReceivedBy", fields: [receivedBy], references: [id])
+  requester              User                   @relation("TransferRequestedBy", fields: [requestedBy], references: [id])
+  toWarehouse            Warehouse              @relation("TransferTo", fields: [toWarehouseId], references: [id])
+  procurementRequest     ProcurementRequest?    @relation(fields: [procurementRequestId], references: [id])
 
   @@index([status], map: "idx_transfer_status")
+  @@index([receivedBy, status], map: "idx_transfer_receiver_status")
   @@index([procurementRequestId, createdAt], map: "idx_transfer_procurement_date")
   @@map("transfer_requests")
 }
@@ -929,8 +942,8 @@ model FaultyProduct {
   quantity              Int
   afterSalesCaseId      Int?                   @unique @map("after_sales_case_id")
   reason                String
-  serialNumber          String?                  @map("serial_number") @db.VarChar(120)
-  ownership             ProductOwnership         @default(COMPANY) @map("ownership")
+  serialNumber          String?                @map("serial_number") @db.VarChar(120)
+  ownership             ProductOwnership       @default(COMPANY) @map("ownership")
   status                FaultyStatus           @default(PENDING)
   resolvedAt            DateTime?              @map("resolved_at")
   createdAt             DateTime               @default(now()) @map("created_at")
@@ -983,64 +996,64 @@ model CustomerTicket {
 }
 
 model AfterSalesCase {
-  id                  Int                   @id @default(autoincrement())
-  code                String                @unique @db.VarChar(40)
-  ticketId            Int?                  @unique @map("ticket_id")
-  customerId          Int                   @map("customer_id")
-  branchId            Int                   @map("branch_id")
-  orderId             Int?                  @map("order_id")
-  posOrderId          Int?                  @map("pos_order_id")
-  orderItemId         Int?                  @map("order_item_id")
-  posOrderItemId      Int?                  @map("pos_order_item_id")
-  productId           Int                   @map("product_id")
-  type                AfterSalesType
-  componentType       String                @default("MAIN_DEVICE") @map("component_type") @db.VarChar(30)
-  status              AfterSalesStatus      @default(SUBMITTED)
-  requestedQuantity   Int                   @map("requested_quantity")
-  acceptedQuantity    Int                   @default(0) @map("accepted_quantity")
-  serialNumber        String?               @map("serial_number") @db.VarChar(120)
-  actualSerialNumber  String?               @map("actual_serial_number") @db.VarChar(120)
-  serialVerification  SerialVerificationStatus @default(PENDING) @map("serial_verification")
-  warrantyStartDate   DateTime?             @map("warranty_start_date")
-  warrantyEndDate     DateTime?             @map("warranty_end_date")
-  warrantyStatus      WarrantyCoverageStatus @default(UNKNOWN) @map("warranty_status")
-  issueCategory       String?               @map("issue_category") @db.VarChar(100)
-  deliveryMethod      WarrantyDeliveryMethod? @map("delivery_method")
-  shippingPayer       String?               @map("shipping_payer") @db.VarChar(50)
-  receivedCondition   String?               @map("received_condition")
-  receivedAccessories Json?                 @map("received_accessories")
-  handoverImages      Json?                 @map("handover_images")
-  inspectionChecklist Json?                 @map("inspection_checklist")
-  selectedFaultCodes  Json?                 @map("selected_fault_codes")
-  inspectionResult    WarrantyInspectionResult? @map("inspection_result")
-  inspectionNote      String?               @map("inspection_note")
-  inspectedAt         DateTime?             @map("inspected_at")
-  customerSupplierConsent Boolean?          @map("customer_supplier_consent")
-  supplierSentAt      DateTime?             @map("supplier_sent_at")
-  reason              String
-  policySnapshot      Json?                 @map("policy_snapshot")
-  assignedServiceId   Int?                  @map("assigned_service_id")
-  assignedTechId      Int?                  @map("assigned_tech_id")
-  approvedBy          Int?                  @map("approved_by")
-  receivedBy          Int?                  @map("received_by")
-  completedBy         Int?                  @map("completed_by")
-  resolutionType      String?               @map("resolution_type") @db.VarChar(80)
-  resolutionNote      String?               @map("resolution_note")
-  rejectionReasonCode String?               @map("rejection_reason_code") @db.VarChar(50)
-  inspectionDueAt     DateTime?             @map("inspection_due_at")
-  resolutionDueAt     DateTime?             @map("resolution_due_at")
-  customerNotifiedAt  DateTime?             @map("customer_notified_at")
-  version             Int                   @default(1)
-  requestedAt         DateTime              @default(now()) @map("requested_at")
-  approvedAt          DateTime?             @map("approved_at")
-  receivedAt          DateTime?             @map("received_at")
-  completedAt         DateTime?             @map("completed_at")
-  updatedAt           DateTime              @updatedAt @map("updated_at")
-  history             AfterSalesHistory[]
-  refunds             AfterSalesRefund[]
-  evidence            AfterSalesEvidence[]
-  replacement         ReplacementOrderLink?
-  faultyProduct       FaultyProduct?
+  id                      Int                       @id @default(autoincrement())
+  code                    String                    @unique @db.VarChar(40)
+  ticketId                Int?                      @unique @map("ticket_id")
+  customerId              Int                       @map("customer_id")
+  branchId                Int                       @map("branch_id")
+  orderId                 Int?                      @map("order_id")
+  posOrderId              Int?                      @map("pos_order_id")
+  orderItemId             Int?                      @map("order_item_id")
+  posOrderItemId          Int?                      @map("pos_order_item_id")
+  productId               Int                       @map("product_id")
+  type                    AfterSalesType
+  componentType           String                    @default("MAIN_DEVICE") @map("component_type") @db.VarChar(30)
+  status                  AfterSalesStatus          @default(SUBMITTED)
+  requestedQuantity       Int                       @map("requested_quantity")
+  acceptedQuantity        Int                       @default(0) @map("accepted_quantity")
+  serialNumber            String?                   @map("serial_number") @db.VarChar(120)
+  actualSerialNumber      String?                   @map("actual_serial_number") @db.VarChar(120)
+  serialVerification      SerialVerificationStatus  @default(PENDING) @map("serial_verification")
+  warrantyStartDate       DateTime?                 @map("warranty_start_date")
+  warrantyEndDate         DateTime?                 @map("warranty_end_date")
+  warrantyStatus          WarrantyCoverageStatus    @default(UNKNOWN) @map("warranty_status")
+  issueCategory           String?                   @map("issue_category") @db.VarChar(100)
+  deliveryMethod          WarrantyDeliveryMethod?   @map("delivery_method")
+  shippingPayer           String?                   @map("shipping_payer") @db.VarChar(50)
+  receivedCondition       String?                   @map("received_condition")
+  receivedAccessories     Json?                     @map("received_accessories")
+  handoverImages          Json?                     @map("handover_images")
+  inspectionChecklist     Json?                     @map("inspection_checklist")
+  selectedFaultCodes      Json?                     @map("selected_fault_codes")
+  inspectionResult        WarrantyInspectionResult? @map("inspection_result")
+  inspectionNote          String?                   @map("inspection_note")
+  inspectedAt             DateTime?                 @map("inspected_at")
+  customerSupplierConsent Boolean?                  @map("customer_supplier_consent")
+  supplierSentAt          DateTime?                 @map("supplier_sent_at")
+  reason                  String
+  policySnapshot          Json?                     @map("policy_snapshot")
+  assignedServiceId       Int?                      @map("assigned_service_id")
+  assignedTechId          Int?                      @map("assigned_tech_id")
+  approvedBy              Int?                      @map("approved_by")
+  receivedBy              Int?                      @map("received_by")
+  completedBy             Int?                      @map("completed_by")
+  resolutionType          String?                   @map("resolution_type") @db.VarChar(80)
+  resolutionNote          String?                   @map("resolution_note")
+  rejectionReasonCode     String?                   @map("rejection_reason_code") @db.VarChar(50)
+  inspectionDueAt         DateTime?                 @map("inspection_due_at")
+  resolutionDueAt         DateTime?                 @map("resolution_due_at")
+  customerNotifiedAt      DateTime?                 @map("customer_notified_at")
+  version                 Int                       @default(1)
+  requestedAt             DateTime                  @default(now()) @map("requested_at")
+  approvedAt              DateTime?                 @map("approved_at")
+  receivedAt              DateTime?                 @map("received_at")
+  completedAt             DateTime?                 @map("completed_at")
+  updatedAt               DateTime                  @updatedAt @map("updated_at")
+  history                 AfterSalesHistory[]
+  refunds                 AfterSalesRefund[]
+  evidence                AfterSalesEvidence[]
+  replacement             ReplacementOrderLink?
+  faultyProduct           FaultyProduct?
 
   @@index([branchId, status], map: "idx_after_sales_branch_status")
   @@index([customerId, requestedAt], map: "idx_after_sales_customer_date")
@@ -1529,22 +1542,22 @@ model Article {
 }
 
 model ChatSession {
-  id         Int               @id @default(autoincrement())
-  publicId   String            @unique @default(uuid()) @map("public_id") @db.VarChar(50)
-  customerId Int?              @map("customer_id")
-  title      String?           @db.VarChar(200)
-  status     ChatSessionStatus @default(ACTIVE)
-  locale     String?           @db.VarChar(20)
-  metadata   Json?
-  conversationType ConversationType @default(GENERAL) @map("conversation_type")
-  flowStep   String?            @map("flow_step") @db.VarChar(80)
-  flowState  Json?              @map("flow_state")
-  flowVersion Int               @default(1) @map("flow_version")
-  anonymousTokenHash String?     @map("anonymous_token_hash") @db.VarChar(64)
-  createdAt  DateTime          @default(now()) @map("created_at")
-  updatedAt  DateTime          @updatedAt @map("updated_at")
-  customer   User?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  messages   ChatMessage[]
+  id                 Int               @id @default(autoincrement())
+  publicId           String            @unique @default(uuid()) @map("public_id") @db.VarChar(50)
+  customerId         Int?              @map("customer_id")
+  title              String?           @db.VarChar(200)
+  status             ChatSessionStatus @default(ACTIVE)
+  locale             String?           @db.VarChar(20)
+  metadata           Json?
+  conversationType   ConversationType  @default(GENERAL) @map("conversation_type")
+  flowStep           String?           @map("flow_step") @db.VarChar(80)
+  flowState          Json?             @map("flow_state")
+  flowVersion        Int               @default(1) @map("flow_version")
+  anonymousTokenHash String?           @map("anonymous_token_hash") @db.VarChar(64)
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+  customer           User?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  messages           ChatMessage[]
 
   @@index([customerId, createdAt], map: "idx_chat_sessions_customer_date")
   @@index([status, updatedAt], map: "idx_chat_sessions_status_updated")
@@ -1622,25 +1635,25 @@ enum ChatSessionStatus {
 }
 
 model CustomerProductHolding {
-  id                      Int      @id @default(autoincrement())
-  customerId              Int      @map("customer_id")
-  afterSalesCaseId        Int      @unique @map("after_sales_case_id")
-  orderId                 Int?     @map("order_id")
-  orderItemId             Int?     @map("order_item_id")
-  productId               Int      @map("product_id")
-  serialNumber            String   @map("serial_number") @db.VarChar(120)
-  branchId                Int      @map("branch_id")
-  receivedBy              Int      @map("received_by")
-  receivedAt              DateTime @default(now()) @map("received_at")
-  externalCondition       String?  @map("external_condition")
-  customerConsent         Boolean  @default(false) @map("customer_consent")
-  supplierId              Int?     @map("supplier_id")
-  supplierReturnRequestId Int?     @map("supplier_return_request_id")
-  sentToSupplierAt        DateTime? @map("sent_to_supplier_at")
-  sentToSupplierBy        Int?     @map("sent_to_supplier_by")
+  id                      Int                          @id @default(autoincrement())
+  customerId              Int                          @map("customer_id")
+  afterSalesCaseId        Int                          @unique @map("after_sales_case_id")
+  orderId                 Int?                         @map("order_id")
+  orderItemId             Int?                         @map("order_item_id")
+  productId               Int                          @map("product_id")
+  serialNumber            String                       @map("serial_number") @db.VarChar(120)
+  branchId                Int                          @map("branch_id")
+  receivedBy              Int                          @map("received_by")
+  receivedAt              DateTime                     @default(now()) @map("received_at")
+  externalCondition       String?                      @map("external_condition")
+  customerConsent         Boolean                      @default(false) @map("customer_consent")
+  supplierId              Int?                         @map("supplier_id")
+  supplierReturnRequestId Int?                         @map("supplier_return_request_id")
+  sentToSupplierAt        DateTime?                    @map("sent_to_supplier_at")
+  sentToSupplierBy        Int?                         @map("sent_to_supplier_by")
   status                  CustomerProductHoldingStatus @default(HOLDING)
-  createdAt               DateTime @default(now()) @map("created_at")
-  updatedAt               DateTime @updatedAt @map("updated_at")
+  createdAt               DateTime                     @default(now()) @map("created_at")
+  updatedAt               DateTime                     @updatedAt @map("updated_at")
 
   @@index([branchId, status], map: "idx_customer_product_holding_branch_status")
   @@index([customerId, createdAt], map: "idx_customer_product_holding_customer")

@@ -54,6 +54,13 @@ router.get(
 );
 router.get("/transfers", canAll("inventory.read"), validate(validation.statusFilterSchema, "query"), controller.listTransfers);
 router.get("/transfers/:id", canAny("inventory.read", "transfer.read"), controller.getTransferDetail);
+router.get("/transfers/:id/receiver-options", canAll("workflow.approve"), controller.listTransferReceiverOptions);
+router.patch(
+  "/transfers/:id/assign-receiver",
+  canAll("workflow.approve"),
+  validate(validation.transferReceiverAssignmentSchema),
+  controller.assignTransferReceiver,
+);
 router.post("/transfers", canAny("inventory.outbound.create", "workflow.approve"), validate(validation.transferCreateSchema), controller.createTransfer);
 router.patch(
   "/transfers/:id/status",

@@ -86,6 +86,22 @@ async function updateTransferStatus(req, res, next) {
   }
 }
 
+async function listTransferReceiverOptions(req, res, next) {
+  try {
+    return ok(res, "Eligible receiving warehouse staff retrieved", await service.listTransferReceiverOptions(req.user.id, req.params.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function assignTransferReceiver(req, res, next) {
+  try {
+    return ok(res, "Transfer receiver assigned", await service.assignTransferReceiver(req.user.id, req.params.id, req.validated));
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function resolveTransferDiscrepancy(req, res, next) {
   try {
     return ok(res, "Transfer discrepancy resolved successfully", await service.resolveTransferDiscrepancy(req.user.id, req.params.id, req.params.discrepancyId, req.validated));
@@ -568,6 +584,7 @@ export {
   listStocktakingDiscrepancies,
   listStocktakings,
   listTransfers,
+  listTransferReceiverOptions,
   listWarehouses,
   listWarehousePickRequests,
   reportStocktakingDiscrepancy,
@@ -585,4 +602,5 @@ export {
   updatePosOrderStatus,
   updateProcurementRequestStatus,
   updateTransferStatus,
+  assignTransferReceiver,
 };

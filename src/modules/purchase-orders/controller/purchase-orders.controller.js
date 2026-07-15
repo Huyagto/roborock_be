@@ -7,3 +7,5 @@ export const action = wrap("Purchase order updated", (req) => service.action(req
 export const createReceipt = wrap("Goods receipt created", (req) => service.createReceipt(req.user.id, req.params.id, req.validated, req.get("Idempotency-Key")), 201);
 export const receiptAction = wrap("Goods receipt updated", (req) => service.receiptAction(req.user.id, req.params.id, req.params.receiptId, req.params.action, req.validated));
 export const addReceiptEvidence = wrap("Goods receipt evidence added", (req) => service.addReceiptEvidence(req.user.id, req.params.id, req.params.receiptId, req.validated), 201);
+export const receiptReceiverOptions = wrap("Eligible warehouse staff retrieved", (req) => service.receiptReceiverOptions(req.user.id, req.params.id, req.params.receiptId));
+export const assignReceiptReceiver = wrap("Goods receipt receiver assigned", (req) => service.assignReceiptReceiver(req.user.id, req.params.id, req.params.receiptId, req.validated.warehouseStaffId));
