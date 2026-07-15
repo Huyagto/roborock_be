@@ -340,7 +340,7 @@ async function startWarrantyInspection(userId, id) {
 
 async function submitWarrantyInspection(userId, id, payload) {
   const current = await warrantyActor(userId, id, ["TECHNICAL_STAFF"]);
-  if (current.status !== "TECH_INSPECTING") throw { status: 409, code: "INSPECTION_NOT_STARTED", message: "Start technical inspection first" };
+  if (!["TECH_INSPECTING", "INSPECTING"].includes(current.status)) throw { status: 409, code: "INSPECTION_NOT_STARTED", message: "Start technical inspection first" };
   let next;
   try { next = resolveInspectionStatus({ result: payload.result, warrantyStatus: current.warrantyStatus, selectedFaultCodes: payload.selectedFaultCodes }); }
   catch (error) { throw { status: 409, code: "INVALID_INSPECTION_RESULT", message: error.message }; }
