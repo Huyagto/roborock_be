@@ -34,7 +34,7 @@ async function listMessages(req, res, next) {
       res,
       200,
       "Chat messages retrieved successfully",
-      await service.listSessionMessages(req.user || null, req.params.id),
+      await service.listSessionMessages(req.user || null, req.params.id, req.validated?.sessionAccessToken),
     );
   } catch (error) {
     next(error);

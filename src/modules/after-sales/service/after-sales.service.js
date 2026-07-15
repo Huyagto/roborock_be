@@ -3,6 +3,7 @@ import { ROLES } from "@/shared/constants/roles.js";
 import { notifyRole, reservePosInventory } from "@/modules/workbench/repository/workbench-shared.repository.js";
 import afterSalesWorkflow from "../domain/after-sales.workflow.js";
 import { buildWarrantyCoverage } from "../domain/warranty-coverage.js";
+import { canStartInspection, resolveInspectionStatus } from "../domain/warranty-workflow.policy.js";
 
 const detail = { history: { orderBy: { createdAt: "asc" } }, refunds: { orderBy: { createdAt: "desc" } }, evidence: { orderBy: { createdAt: "desc" } }, replacement: true, faultyProduct: true };
 const terminalStatuses = ["COMPLETED", "REJECTED", "CANCELLED"];
@@ -21,8 +22,7 @@ function assertWarranty(product, componentType, startAt) {
   const months = componentType === "BATTERY" ? 12 : componentType === "ACCESSORY" ? 6 : Number(product?.warrantyMonths ?? 24);
   if (!months) throw { status: 400, code: "WARRANTY_NOT_AVAILABLE", message: "Product has no active warranty policy" };
   const expiresAt = new Date(startAt); expiresAt.setMonth(expiresAt.getMonth() + months);
-  if (expiresAt < new Date()) throw { status: 400, code: "WARRANTY_EXPIRED", message: "Product warranty has expired" };
-  return { componentType, warrantyMonths: months, warrantyStartedAt: new Date(startAt).toISOString(), warrantyExpiresAt: expiresAt.toISOString() };
+  return { componentType, warrantyMonths: months, warrantyStartedAt: new Date(startAt).toISOString(), warrantyExpiresAt: expiresAt.toISOString(), warrantyStatus: expiresAt >= new Date() ? "ACTIVE" : "EXPIRED" };
 }
 
 async function create(userId, payload) {
@@ -44,9 +44,10 @@ async function create(userId, payload) {
     throw { status: 403, code: "BRANCH_SCOPE_DENIED", message: "Order is outside the staff member's assigned branch" };
   }
   if (!item || Number(item.productId) !== Number(payload.productId)) throw { status: 400, message: "Invalid order item" };
+  if (payload.componentType === "MAIN_DEVICE" && Number(payload.requestedQuantity) !== 1) throw { status: 400, code: "MAIN_DEVICE_SINGLE_UNIT_REQUIRED", message: "A main-device case must contain exactly one physical unit" };
   const purchaseAt = new Date(order.createdAt);
   const exchangeExpiresAt = new Date(purchaseAt); exchangeExpiresAt.setDate(exchangeExpiresAt.getDate() + 15);
-  if (["WARRANTY", "EXCHANGE"].includes(payload.type) && payload.componentType === "MAIN_DEVICE" && !payload.serialNumber) throw { status: 400, code: "SERIAL_REQUIRED", message: "Serial is required for the main device" };
+  if (payload.type === "EXCHANGE" && payload.componentType === "MAIN_DEVICE" && !payload.serialNumber) throw { status: 400, code: "SERIAL_REQUIRED", message: "Serial is required for a main-device exchange" };
   if (payload.type === "EXCHANGE" && exchangeExpiresAt < new Date()) throw { status: 400, code: "EXCHANGE_WINDOW_EXPIRED", message: "The 15-day replacement window has expired" };
   if (payload.type === "EXCHANGE" && payload.originalBoxIntact !== true) throw { status: 400, code: "ORIGINAL_BOX_REQUIRED", message: "An intact original box is required for replacement" };
   const claimed = await prisma.afterSalesCase.aggregate({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, _sum: { requestedQuantity: true } });
@@ -67,7 +68,12 @@ async function create(userId, payload) {
       const activeSerial = await tx.afterSalesCase.findFirst({ where: { serialNumber: payload.serialNumber, status: { notIn: terminalStatuses } }, select: { id: true } });
       if (activeSerial) throw { status: 409, code: "SERIAL_ALREADY_IN_ACTIVE_CASE", message: "Serial already belongs to an active after-sales case" };
     }
-    return tx.afterSalesCase.create({ data: { code: `AS-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ticketId: payload.ticketId, customerId: payload.customerId, branchId, orderId: payload.orderId, posOrderId: payload.posOrderId, orderItemId: payload.orderItemId, posOrderItemId: payload.posOrderItemId, productId: payload.productId, type: payload.type, componentType: payload.componentType, requestedQuantity: payload.requestedQuantity, serialNumber: payload.serialNumber, reason: payload.reason, inspectionDueAt: addBusinessDays(now, 3), resolutionDueAt: addBusinessDays(now, 13), policySnapshot: { version: "ROBOROCK_VN_2026_07", sourceUrl: "https://roborock.com.vn/pages/chinh-sach-bao-hanh-doi-tra", orderStatus: order.status, purchaseAt: purchaseAt.toISOString(), unitPrice: Number(item.price), capturedAt: now.toISOString(), serialVerified, originalBoxIntact: payload.originalBoxIntact ?? null, sealIntact: payload.sealIntact ?? null, unauthorizedRepair: payload.unauthorizedRepair ?? null, exchangeDays: 15, exchangeExpiresAt: exchangeExpiresAt.toISOString(), requiresExceptionApproval: payload.type === "RETURN", ...warranty }, history: { create: { toStatus: "SUBMITTED", changedBy: Number(userId), note: payload.reason } } }, include: detail });
+    const assignedTech = payload.type === "WARRANTY" ? await tx.user.findFirst({ where: { status: "ACTIVE", role: { name: "TECHNICAL_STAFF" }, branchStaffs: { some: { branchId } } }, select: { id: true }, orderBy: { id: "asc" } }) : null;
+    const initialStatus = payload.type === "WARRANTY" ? "WAITING_FOR_PRODUCT" : "SUBMITTED";
+    const created = await tx.afterSalesCase.create({ data: { code: `AS-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ticketId: payload.ticketId, customerId: payload.customerId, branchId, orderId: payload.orderId, posOrderId: payload.posOrderId, orderItemId: payload.orderItemId, posOrderItemId: payload.posOrderItemId, productId: payload.productId, type: payload.type, componentType: payload.componentType, status: initialStatus, requestedQuantity: payload.requestedQuantity, serialNumber: payload.serialNumber, issueCategory: payload.issueCategory, deliveryMethod: payload.deliveryMethod, shippingPayer: payload.shippingPayer, warrantyStartDate: warranty.warrantyStartedAt ? new Date(warranty.warrantyStartedAt) : null, warrantyEndDate: warranty.warrantyExpiresAt ? new Date(warranty.warrantyExpiresAt) : null, warrantyStatus: warranty.warrantyStatus || "UNKNOWN", assignedTechId: assignedTech?.id, reason: payload.reason, inspectionDueAt: addBusinessDays(now, 3), resolutionDueAt: addBusinessDays(now, 13), policySnapshot: { version: "ROBOROCK_VN_2026_07", sourceUrl: "https://roborock.com.vn/pages/chinh-sach-bao-hanh-doi-tra", orderStatus: order.status, purchaseAt: purchaseAt.toISOString(), unitPrice: Number(item.price), capturedAt: now.toISOString(), serialVerified, originalBoxIntact: payload.originalBoxIntact ?? null, sealIntact: payload.sealIntact ?? null, unauthorizedRepair: payload.unauthorizedRepair ?? null, exchangeDays: 15, exchangeExpiresAt: exchangeExpiresAt.toISOString(), requiresExceptionApproval: payload.type === "RETURN", ...warranty }, history: { create: { toStatus: initialStatus, changedBy: Number(userId), note: payload.reason } } }, include: detail });
+    if (assignedTech) await tx.notification.create({ data: { userId: assignedTech.id, title: "Yêu cầu bảo hành mới", message: `${created.code} đang chờ tiếp nhận sản phẩm`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff" } });
+    await tx.auditLog.create({ data: { userId: Number(userId), module: "after_sales", action: "CREATE", description: `Created ${created.code}`, newValue: { id: created.id, status: initialStatus, type: payload.type } } });
+    return created;
   }, { isolationLevel: "Serializable" });
 }
 
@@ -107,7 +113,7 @@ async function action(userId, id, name, payload = {}) {
   return prisma.$transaction(async (tx) => {
     const updated = await tx.afterSalesCase.updateMany({ where: { id: current.id, version: current.version, status: current.status }, data: { status: nextStatus, version: { increment: 1 }, acceptedQuantity, rejectionReasonCode: name === "reject" ? payload.rejectionReasonCode : undefined, assignedServiceId: name === "review" ? Number(userId) : undefined, assignedTechId: name === "inspect" ? Number(userId) : undefined, approvedBy: name.startsWith("approve-") ? Number(userId) : undefined, receivedBy: name === "receive" ? Number(userId) : undefined, completedBy: name === "complete" ? Number(userId) : undefined, resolutionType: payload.resolutionType, resolutionNote: payload.note, approvedAt: name.startsWith("approve-") ? new Date() : undefined, receivedAt: name === "receive" ? new Date() : undefined, completedAt: name === "complete" ? new Date() : undefined } });
     if (updated.count !== 1) throw { status: 409, code: "STALE_WORKFLOW_VERSION", message: "After-sales case was changed by another user" };
-    if (name === "receive") await receiveIntoFaultyStock(tx, current, Number(userId), acceptedQuantity);
+    // Physical receipt must not move a customer-owned product into faulty stock.
     if (name === "complete") await releaseRepairedProduct(tx, current, Number(userId));
     await tx.afterSalesHistory.create({ data: { caseId: current.id, fromStatus: current.status, toStatus: nextStatus, changedBy: Number(userId), note: payload.note } });
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
@@ -266,4 +272,140 @@ async function createReplacement(userId, id, payload) {
   });
 }
 
-export { action, addEvidence, addSelfEvidence, create, createSelf, createReplacement, get, getSelf, list, listSelf, listWarrantyItems, refund };
+async function warrantyActor(userId, caseId, roles) {
+  const scope = await actor(userId);
+  if (!roles.includes(scope.role)) throw { status: 403, code: "WARRANTY_ACTION_DENIED", message: "You cannot perform this warranty action" };
+  const current = await get(userId, caseId);
+  if (current.type !== "WARRANTY") throw { status: 409, code: "NOT_WARRANTY_CASE", message: "This action only applies to warranty cases" };
+  if (scope.role === "TECHNICAL_STAFF" && current.assignedTechId && current.assignedTechId !== Number(userId)) throw { status: 403, code: "WARRANTY_NOT_ASSIGNED", message: "Warranty case is assigned to another technician" };
+  return current;
+}
+
+async function transitionWarranty(tx, current, actorId, status, note, data = {}) {
+  const changed = await tx.afterSalesCase.updateMany({ where: { id: current.id, status: current.status, version: current.version }, data: { ...data, status, version: { increment: 1 } } });
+  if (changed.count !== 1) throw { status: 409, code: "STALE_WORKFLOW_VERSION", message: "Warranty case was changed by another user" };
+  await tx.afterSalesHistory.create({ data: { caseId: current.id, fromStatus: current.status, toStatus: status, changedBy: Number(actorId), note } });
+  await tx.auditLog.create({ data: { userId: Number(actorId), module: "warranty", action: "TRANSITION", description: note, oldValue: { status: current.status }, newValue: { status } } });
+}
+
+async function notifyCustomer(tx, current, title, message) {
+  await tx.notification.create({ data: { userId: current.customerId, title, message, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: `/support/after-sales?id=${current.id}` } });
+}
+
+async function receiveWarrantyProduct(userId, id, payload) {
+  const current = await warrantyActor(userId, id, ["TECHNICAL_STAFF", "WAREHOUSE_STAFF"]);
+  if (!["WAITING_FOR_PRODUCT", "SERIAL_MISMATCH"].includes(current.status)) throw { status: 409, code: "PRODUCT_NOT_EXPECTED", message: "Warranty case is not waiting for product receipt or serial correction" };
+  const registeredSerial = await prisma.productSerial.findFirst({ where: { serialNumber: payload.actualSerialNumber, productId: current.productId, ...(current.orderItemId ? { orderItemId: current.orderItemId } : { posOrderItemId: current.posOrderItemId }) }, select: { id: true } });
+  const duplicateCase = await prisma.afterSalesCase.findFirst({ where: { id: { not: current.id }, actualSerialNumber: payload.actualSerialNumber, status: { notIn: terminalStatuses } }, select: { id: true } });
+  const matched = Boolean(registeredSerial) && !duplicateCase;
+  const status = matched ? "PRODUCT_RECEIVED" : "SERIAL_MISMATCH";
+  return prisma.$transaction(async (tx) => {
+    await transitionWarranty(tx, current, userId, status, matched ? "Product and serial received" : "Actual serial is not registered to the selected order item", { serialNumber: matched ? payload.actualSerialNumber : current.serialNumber, actualSerialNumber: payload.actualSerialNumber, serialVerification: matched ? "MATCHED" : "MISMATCH", receivedCondition: payload.receivedCondition, receivedAccessories: payload.receivedAccessories, handoverImages: payload.handoverImages, receivedAt: new Date(), receivedBy: Number(userId) });
+    await notifyCustomer(tx, current, matched ? "Chi nhánh đã nhận sản phẩm" : "Cần xác minh lại serial", matched ? "Sản phẩm đã được tiếp nhận và chờ Technical kiểm tra." : "Serial thực tế không khớp với yêu cầu bảo hành. Vui lòng liên hệ để xác minh.");
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  });
+}
+
+async function startWarrantyInspection(userId, id) {
+  const current = await warrantyActor(userId, id, ["TECHNICAL_STAFF"]);
+  if (!canStartInspection(current)) throw { status: 409, code: "SERIAL_NOT_VERIFIED", message: "Receive the product and verify its serial before inspection" };
+  return prisma.$transaction(async (tx) => {
+    await transitionWarranty(tx, current, userId, "TECH_INSPECTING", "Technical inspection started", { assignedTechId: Number(userId) });
+    await notifyCustomer(tx, current, "Technical bắt đầu kiểm tra", "Sản phẩm của bạn đang được kiểm tra kỹ thuật.");
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  });
+}
+
+async function submitWarrantyInspection(userId, id, payload) {
+  const current = await warrantyActor(userId, id, ["TECHNICAL_STAFF"]);
+  if (current.status !== "TECH_INSPECTING") throw { status: 409, code: "INSPECTION_NOT_STARTED", message: "Start technical inspection first" };
+  let next;
+  try { next = resolveInspectionStatus({ result: payload.result, warrantyStatus: current.warrantyStatus, selectedFaultCodes: payload.selectedFaultCodes }); }
+  catch (error) { throw { status: 409, code: "INVALID_INSPECTION_RESULT", message: error.message }; }
+  return prisma.$transaction(async (tx) => {
+    await transitionWarranty(tx, current, userId, next, payload.inspectionNote, { inspectionChecklist: payload.inspectionChecklist, selectedFaultCodes: payload.selectedFaultCodes, inspectionResult: payload.result, inspectionNote: payload.inspectionNote, inspectedAt: new Date() });
+    if (next === "WAITING_REPLACEMENT_APPROVAL") await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Đề xuất đổi máy bảo hành", message: `${current.code} chờ duyệt đổi máy`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor" });
+    await notifyCustomer(tx, current, next === "READY_TO_RETURN" ? "Đã hoàn tất kiểm tra" : next === "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION" ? "Cần xác nhận gửi nhà cung cấp" : "Đang chờ duyệt đổi máy", payload.inspectionNote);
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  });
+}
+
+async function approveWarrantyReplacement(userId, id, payload) {
+  const current = await warrantyActor(userId, id, ["STORE_SUPERVISOR", "OPERATIONS_MANAGER", "BOD"]);
+  if (current.status !== "WAITING_REPLACEMENT_APPROVAL") throw { status: 409, message: "Case is not waiting for replacement approval" };
+  const next = payload.approved ? "REPLACEMENT_APPROVED" : "TECH_RECHECK_REQUIRED";
+  return prisma.$transaction(async (tx) => {
+    await transitionWarranty(tx, current, userId, next, payload.note, { approvedBy: payload.approved ? Number(userId) : null, approvedAt: payload.approved ? new Date() : null });
+    if (payload.approved) await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Yêu cầu xuất máy bảo hành", message: `${current.code} đã được duyệt đổi máy`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff" });
+    await notifyCustomer(tx, current, payload.approved ? "Đã duyệt đổi máy" : "Technical cần kiểm tra bổ sung", payload.note);
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  });
+}
+
+async function supplierConsent(userId, id, payload) {
+  const current = await getSelf(userId, id);
+  if (current.status !== "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION") throw { status: 409, message: "Case is not waiting for supplier consent" };
+  const next = payload.approved ? "WAITING_SUPPLIER_DISPATCH" : "READY_TO_RETURN";
+  return prisma.$transaction(async (tx) => {
+    await transitionWarranty(tx, current, userId, next, payload.approved ? "Customer approved supplier return" : "Customer declined supplier return", { customerSupplierConsent: payload.approved });
+    if (payload.approved) {
+      await tx.customerProductHolding.create({ data: { customerId: current.customerId, afterSalesCaseId: current.id, orderId: current.orderId, orderItemId: current.orderItemId, productId: current.productId, serialNumber: current.actualSerialNumber || current.serialNumber, branchId: current.branchId, receivedBy: current.receivedBy || current.assignedTechId, receivedAt: current.receivedAt || new Date(), externalCondition: current.receivedCondition, customerConsent: true, status: "WAITING_SUPPLIER_DISPATCH" } });
+      await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Máy khách chờ gửi nhà cung cấp", message: `${current.code} đã được khách đồng ý gửi NCC`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff" });
+    }
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  });
+}
+
+async function issueWarrantyReplacement(userId, id, payload) {
+  const current = await warrantyActor(userId, id, ["WAREHOUSE_STAFF"]);
+  if (current.status !== "REPLACEMENT_APPROVED") throw { status: 409, message: "Replacement is not approved" };
+  return prisma.$transaction(async (tx) => {
+    const warehouse = await tx.warehouse.findFirst({ where: { id: payload.warehouseId, branchId: current.branchId }, select: { id: true } });
+    if (!warehouse) throw { status: 403, code: "WARRANTY_WAREHOUSE_SCOPE_DENIED", message: "Replacement warehouse must belong to the warranty case branch" };
+    const replacementSerial = await tx.productSerial.findFirst({ where: { serialNumber: payload.replacementSerialNumber, productId: current.productId, orderItemId: null, posOrderItemId: null }, select: { id: true } });
+    if (!replacementSerial) throw { status: 409, code: "REPLACEMENT_SERIAL_UNAVAILABLE", message: "Replacement serial is invalid, belongs to another product, or has already been sold" };
+    const usedReplacement = await tx.afterSalesCase.findFirst({ where: { id: { not: current.id }, resolutionType: "REPLACEMENT", resolutionNote: payload.replacementSerialNumber }, select: { id: true } });
+    if (usedReplacement) throw { status: 409, code: "REPLACEMENT_SERIAL_ALREADY_USED", message: "Replacement serial was already assigned to another case" };
+    const inventory = await tx.inventory.findUnique({ where: { uq_inventories_wh_prod: { warehouseId: payload.warehouseId, productId: current.productId } } });
+    if (!inventory || inventory.availableQuantity < current.requestedQuantity) throw { status: 409, code: "INSUFFICIENT_INVENTORY", message: "Insufficient replacement inventory" };
+    const changed = await tx.inventory.updateMany({ where: { id: inventory.id, availableQuantity: { gte: current.requestedQuantity } }, data: { availableQuantity: { decrement: current.requestedQuantity }, faultyQuantity: { increment: current.requestedQuantity } } });
+    if (changed.count !== 1) throw { status: 409, code: "INVENTORY_CHANGED", message: "Inventory changed while issuing replacement" };
+    const faulty = await tx.faultyProduct.create({ data: { warehouseId: payload.warehouseId, productId: current.productId, reportedBy: Number(userId), afterSalesCaseId: current.id, quantity: current.requestedQuantity, serialNumber: current.actualSerialNumber || current.serialNumber, ownership: "COMPANY", reason: current.inspectionNote || current.reason, status: "WARRANTY" } });
+    await tx.inventoryTransaction.create({ data: { warehouseId: payload.warehouseId, productId: current.productId, type: "WARRANTY_REPLACEMENT_OUT", quantity: current.requestedQuantity, faultyProductId: faulty.id, createdBy: Number(userId) } });
+    await transitionWarranty(tx, current, userId, "READY_TO_DELIVER_REPLACEMENT", "Replacement product issued", { resolutionType: "REPLACEMENT", resolutionNote: payload.replacementSerialNumber || null });
+    await notifyCustomer(tx, current, "Máy mới sẵn sàng bàn giao", "Máy thay thế đã được chuẩn bị và sẵn sàng bàn giao cho bạn.");
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  });
+}
+
+async function dispatchWarrantySupplier(userId, id, payload) {
+  const current = await warrantyActor(userId, id, ["WAREHOUSE_STAFF"]);
+  if (current.status !== "WAITING_SUPPLIER_DISPATCH") throw { status: 409, message: "Product is not waiting for supplier dispatch" };
+  return prisma.$transaction(async (tx) => {
+    const supplier = await tx.supplier.findFirst({ where: { id: payload.supplierId, status: "ACTIVE" }, select: { id: true } });
+    if (!supplier) throw { status: 400, code: "SUPPLIER_NOT_ACTIVE", message: "Supplier does not exist or is inactive" };
+    const holding = await tx.customerProductHolding.findUnique({ where: { afterSalesCaseId: current.id } });
+    if (!holding || holding.supplierReturnRequestId) throw { status: 409, code: "SUPPLIER_RETURN_ALREADY_CREATED", message: "Customer product holding is missing or already linked to a supplier return" };
+    const warehouse = await tx.warehouse.findFirst({ where: { branchId: current.branchId }, orderBy: { id: "asc" }, select: { id: true } });
+    if (!warehouse) throw { status: 409, code: "BRANCH_WAREHOUSE_NOT_FOUND", message: "Branch has no warehouse for supplier return coordination" };
+    const supplierReturn = await tx.supplierReturnCase.create({ data: { code: `SRN-${Date.now()}-${current.id}`, supplierId: supplier.id, warehouseId: warehouse.id, requestedBy: Number(userId), reason: current.inspectionNote || current.reason, note: payload.note, items: { create: { customerProductHoldingId: holding.id, productId: current.productId, quantity: 1 } }, history: { create: { toStatus: "DRAFT", changedBy: Number(userId), note: payload.note || `Created from ${current.code}` } } } });
+    await tx.customerProductHolding.update({ where: { id: holding.id }, data: { supplierId: payload.supplierId, supplierReturnRequestId: supplierReturn.id, status: "WAITING_SUPPLIER_DISPATCH" } });
+    await tx.afterSalesHistory.create({ data: { caseId: current.id, fromStatus: current.status, toStatus: current.status, changedBy: Number(userId), note: `Supplier return ${supplierReturn.code} created and waiting for Operations/BOD approval` } });
+    await tx.auditLog.create({ data: { userId: Number(userId), module: "warranty", action: "CREATE_SUPPLIER_RETURN", description: `Created ${supplierReturn.code} from ${current.code}`, newValue: { supplierReturnId: supplierReturn.id, supplierId: supplier.id } } });
+    await notifyCustomer(tx, current, "Đã tạo yêu cầu gửi nhà cung cấp", "Yêu cầu gửi sản phẩm đến nhà cung cấp đã được tạo và đang chờ bộ phận vận hành phê duyệt.");
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  });
+}
+
+async function confirmWarrantyHandover(userId, id) {
+  const current = await getSelf(userId, id);
+  if (!["READY_TO_RETURN", "READY_TO_DELIVER_REPLACEMENT"].includes(current.status)) throw { status: 409, message: "Product is not ready for customer handover" };
+  return prisma.$transaction(async (tx) => {
+    await transitionWarranty(tx, current, userId, "COMPLETED", "Customer confirmed product handover", { completedBy: Number(userId), completedAt: new Date() });
+    await tx.customerProductHolding.updateMany({ where: { afterSalesCaseId: current.id, status: "READY_TO_RETURN" }, data: { status: "RETURNED_TO_CUSTOMER" } });
+    await notifyCustomer(tx, current, "Yêu cầu đã hoàn thành", `${current.code} đã hoàn tất sau khi bạn xác nhận nhận sản phẩm.`);
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  });
+}
+
+export { action, addEvidence, addSelfEvidence, approveWarrantyReplacement, confirmWarrantyHandover, create, createSelf, createReplacement, dispatchWarrantySupplier, get, getSelf, issueWarrantyReplacement, list, listSelf, listWarrantyItems, receiveWarrantyProduct, refund, startWarrantyInspection, submitWarrantyInspection, supplierConsent };

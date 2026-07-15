@@ -48,6 +48,18 @@ async function create(userId, payload) {
 
 async function shipItems(tx, supplierReturn, actorId) {
   for (const item of supplierReturn.items) {
+    if (item.customerProductHoldingId) {
+      const holding = await tx.customerProductHolding.findUnique({ where: { id: item.customerProductHoldingId } });
+      if (!holding || holding.status !== "WAITING_SUPPLIER_DISPATCH") throw { status: 409, code: "CUSTOMER_HOLDING_CHANGED", message: "Customer-owned product is no longer ready for supplier shipment" };
+      await tx.customerProductHolding.update({ where: { id: holding.id }, data: { status: "SENT_TO_SUPPLIER", sentToSupplierAt: new Date(), sentToSupplierBy: actorId } });
+      const afterSalesCase = await tx.afterSalesCase.findUnique({ where: { id: holding.afterSalesCaseId } });
+      if (afterSalesCase) {
+        await tx.afterSalesCase.update({ where: { id: afterSalesCase.id }, data: { status: "SENT_TO_SUPPLIER", supplierSentAt: new Date(), version: { increment: 1 } } });
+        await tx.afterSalesHistory.create({ data: { caseId: afterSalesCase.id, fromStatus: afterSalesCase.status, toStatus: "SENT_TO_SUPPLIER", changedBy: actorId, note: `Shipped in ${supplierReturn.code}` } });
+        await tx.notification.create({ data: { userId: afterSalesCase.customerId, title: "Sản phẩm đã gửi nhà cung cấp", message: `${afterSalesCase.code} đã được gửi đến nhà cung cấp.`, entityType: "AFTER_SALES_CASE", entityId: afterSalesCase.id, actionUrl: `/support/after-sales?id=${afterSalesCase.id}` } });
+      }
+      continue;
+    }
     const faulty = await tx.faultyProduct.findUnique({ where: { id: item.faultyProductId } });
     if (!faulty || faulty.quantity < item.quantity) throw { status: 409, code: "FAULTY_STOCK_CHANGED", message: "Faulty stock changed before shipment" };
     await tx.faultyProduct.update({ where: { id: faulty.id }, data: { quantity: { decrement: item.quantity } } });
@@ -75,7 +87,7 @@ async function action(userId, id, name, payload = {}) {
       if (!settlements.length) throw { status: 400, code: "SETTLEMENT_ITEMS_INVALID", message: "Settlement rows are required" };
       const requestedByLine = new Map();
       for (const settlement of settlements) {
-        const line = supplierReturn.items.find((item) => item.faultyProductId === Number(settlement.faultyProductId));
+        const line = supplierReturn.items.find((item) => settlement.faultyProductId ? item.faultyProductId === Number(settlement.faultyProductId) : item.customerProductHoldingId === Number(settlement.customerProductHoldingId));
         const settled = line?.settlements.reduce((sum, row) => sum + Number(row.quantity), 0) || 0;
         const requested = Number(requestedByLine.get(line?.id) || 0) + Number(settlement.quantity);
         if (!line || requested > Number(line.quantity) - settled) throw { status: 409, code: "SETTLEMENT_QUANTITY_EXCEEDED", message: "Settlement quantity exceeds unsettled return quantity" };
@@ -95,8 +107,18 @@ async function action(userId, id, name, payload = {}) {
         if (!settlement || Number(replacement.quantity) > remaining) throw { status: 409, code: "REPLACEMENT_QUANTITY_EXCEEDED", message: "Replacement receipt exceeds supplier commitment" };
         await tx.supplierReturnSettlement.update({ where: { id: settlement.id }, data: { replacementReceivedQuantity: { increment: Number(replacement.quantity) } } });
         await tx.supplierReturnItem.update({ where: { id: settlement.item.id }, data: { replacementReceivedQuantity: { increment: Number(replacement.quantity) } } });
-        await tx.inventory.upsert({ where: { uq_inventories_wh_prod: { warehouseId: supplierReturn.warehouseId, productId: settlement.item.productId } }, update: { availableQuantity: { increment: Number(replacement.quantity) } }, create: { warehouseId: supplierReturn.warehouseId, productId: settlement.item.productId, availableQuantity: Number(replacement.quantity) } });
-        await tx.inventoryTransaction.create({ data: { warehouseId: supplierReturn.warehouseId, productId: settlement.item.productId, type: "GOODS_RECEIPT", quantity: Number(replacement.quantity), createdBy: Number(userId) } });
+        if (settlement.item.customerProductHoldingId) {
+          const holding = await tx.customerProductHolding.update({ where: { id: settlement.item.customerProductHoldingId }, data: { status: "READY_TO_RETURN" } });
+          const afterSalesCase = await tx.afterSalesCase.findUnique({ where: { id: holding.afterSalesCaseId } });
+          if (afterSalesCase) {
+            await tx.afterSalesCase.update({ where: { id: afterSalesCase.id }, data: { status: "READY_TO_RETURN", version: { increment: 1 } } });
+            await tx.afterSalesHistory.create({ data: { caseId: afterSalesCase.id, fromStatus: afterSalesCase.status, toStatus: "READY_TO_RETURN", changedBy: Number(userId), note: `Supplier replacement received in ${supplierReturn.code}` } });
+            await tx.notification.create({ data: { userId: afterSalesCase.customerId, title: "Sản phẩm đã sẵn sàng bàn giao", message: `${afterSalesCase.code} đã nhận kết quả thay thế từ nhà cung cấp.`, entityType: "AFTER_SALES_CASE", entityId: afterSalesCase.id, actionUrl: `/support/after-sales?id=${afterSalesCase.id}` } });
+          }
+        } else {
+          await tx.inventory.upsert({ where: { uq_inventories_wh_prod: { warehouseId: supplierReturn.warehouseId, productId: settlement.item.productId } }, update: { availableQuantity: { increment: Number(replacement.quantity) } }, create: { warehouseId: supplierReturn.warehouseId, productId: settlement.item.productId, availableQuantity: Number(replacement.quantity) } });
+          await tx.inventoryTransaction.create({ data: { warehouseId: supplierReturn.warehouseId, productId: settlement.item.productId, type: "GOODS_RECEIPT", quantity: Number(replacement.quantity), createdBy: Number(userId) } });
+        }
       }
       const lines = await tx.supplierReturnItem.findMany({ where: { caseId: supplierReturn.id }, include: { settlements: true } });
       nextStatus = settlementState(lines);

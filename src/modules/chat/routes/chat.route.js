@@ -43,6 +43,6 @@ const chatLimiter = createRateLimiter({ windowMs: 60_000, max: 30, code: "CHAT_R
 
 router.post("/sessions", chatLimiter, validate(validation.createChatSessionSchema), controller.createSession);
 router.post("/messages", chatLimiter, validate(validation.chatMessageSchema), controller.sendMessage);
-router.get("/sessions/:id/messages", validate(validation.chatSessionMessagesParamsSchema, "params"), controller.listMessages);
+router.get("/sessions/:id/messages", validate(validation.chatSessionMessagesParamsSchema, "params"), validate(validation.chatSessionMessagesQuerySchema, "query"), controller.listMessages);
 
 export default router;

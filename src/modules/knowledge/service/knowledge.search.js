@@ -1,7 +1,7 @@
 import env from "@/config/env.js";
 import prisma from "@/config/prisma.js";
 
-import { embedText, normalizeText } from "./knowledge.ingest.js";
+import { embedText, normalizeSearchText } from "./knowledge.ingest.js";
 
 function cosineSimilarity(left = [], right = []) {
   if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length || !left.length) {
@@ -25,8 +25,8 @@ function cosineSimilarity(left = [], right = []) {
 }
 
 function scoreLexicalMatch(query, content) {
-  const normalizedQuery = normalizeText(query);
-  const normalizedContent = normalizeText(content);
+  const normalizedQuery = normalizeSearchText(query);
+  const normalizedContent = normalizeSearchText(content);
   if (!normalizedQuery || !normalizedContent) return 0;
 
   const keywords = [...new Set(normalizedQuery.split(/\s+/).filter((item) => item.length >= 2))];

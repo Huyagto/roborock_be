@@ -476,6 +476,18 @@ const PERMISSIONS = [
   ["after_sales.approve", "Approve after-sales resolutions"],
   ["after_sales.refund", "Process sandbox after-sales refunds"],
   ["after_sales.exception_approve", "Approve exceptional return and refund cases"],
+  ["complaint.create_self", "Create own complaint"],
+  ["complaint.read", "View complaint tickets"],
+  ["complaint.review", "Review complaint tickets"],
+  ["complaint.resolve", "Resolve complaint tickets"],
+  ["warranty.create_self", "Create own warranty request"],
+  ["warranty.read_self", "View own warranty requests"],
+  ["warranty.supplier_consent", "Confirm supplier return for own product"],
+  ["warranty.receive", "Receive warranty products"],
+  ["warranty.inspect", "Inspect warranty products"],
+  ["warranty.replacement_approve", "Approve warranty replacement"],
+  ["warranty.replacement_issue", "Issue warranty replacement inventory"],
+  ["warranty.supplier_dispatch", "Dispatch warranty products to supplier"],
   ["supplier_return.read", "View supplier return cases"],
   ["supplier_return.create", "Create supplier return cases"],
   ["supplier_return.ops_review", "Review supplier return cases"],
@@ -864,7 +876,7 @@ const INTRODUCE_SECTION_DEFINITIONS_V2 = INTRODUCE_SECTION_DEFINITIONS;
 const ROLE_PERMISSION_KEYS = {
   SYSTEM_ADMIN: PERMISSIONS.map(([key]) => key),
   PRODUCT_MANAGER: PRODUCT_MANAGER_PERMISSIONS,
-  CUSTOMER: ["cart.read", "cart.update", "profile.read", "profile.update"],
+  CUSTOMER: ["cart.read", "cart.update", "profile.read", "profile.update", "complaint.create_self", "warranty.create_self", "warranty.read_self", "warranty.supplier_consent"],
   POS_STAFF: [
     "customer.read",
     "customer.update",
@@ -905,6 +917,9 @@ const ROLE_PERMISSION_KEYS = {
     "goods_receipt.post",
     "after_sales.read",
     "after_sales.receive",
+    "warranty.receive",
+    "warranty.replacement_issue",
+    "warranty.supplier_dispatch",
     "supplier_return.read",
     "supplier_return.create",
     "supplier_return.receive_replacement",
@@ -922,6 +937,7 @@ const ROLE_PERMISSION_KEYS = {
     "warranty.read",
     "after_sales.read",
     "after_sales.diagnose",
+    "warranty.inspect",
   ],
   CUSTOMER_SERVICE_STAFF: [
     "customer.read",
@@ -939,6 +955,9 @@ const ROLE_PERMISSION_KEYS = {
     "after_sales.read",
     "after_sales.create",
     "after_sales.service_review",
+    "complaint.read",
+    "complaint.review",
+    "complaint.resolve",
   ],
   STORE_SUPERVISOR: [
     "analytics.read",
@@ -975,6 +994,7 @@ const ROLE_PERMISSION_KEYS = {
     "after_sales.create",
     "after_sales.service_review",
     "after_sales.approve",
+    "warranty.replacement_approve",
     "after_sales.refund",
   ],
   OPERATIONS_MANAGER: [
@@ -1008,6 +1028,7 @@ const ROLE_PERMISSION_KEYS = {
     "supplier_return.create",
     "supplier_return.ops_review",
     "supplier_return.settle",
+    "warranty.replacement_approve",
   ],
   BOD: [
     "analytics.read",
@@ -1039,6 +1060,7 @@ const ROLE_PERMISSION_KEYS = {
     "after_sales.exception_approve",
     "supplier_return.read",
     "supplier_return.bod_approve",
+    "warranty.replacement_approve",
   ],
 };
 

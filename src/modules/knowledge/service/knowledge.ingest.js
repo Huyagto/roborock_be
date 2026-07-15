@@ -7,6 +7,17 @@ function normalizeText(value) {
   return String(value || "").replace(/\r\n/g, "\n").trim();
 }
 
+function normalizeSearchText(value) {
+  return normalizeText(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function estimateTokenCount(value) {
   return Math.max(1, Math.ceil(String(value || "").length / 4));
 }
@@ -45,7 +56,7 @@ function chunkArticleContent(content) {
       content: normalizedBuffer,
       contentHash: createContentHash(normalizedBuffer),
       tokenCount: estimateTokenCount(normalizedBuffer),
-      searchText: normalizedBuffer.toLowerCase(),
+      searchText: normalizeSearchText(normalizedBuffer),
     });
     chunkIndex += 1;
   };
@@ -72,7 +83,7 @@ function chunkArticleContent(content) {
         content: head,
         contentHash: createContentHash(head),
         tokenCount: estimateTokenCount(head),
-        searchText: head.toLowerCase(),
+        searchText: normalizeSearchText(head),
       });
       chunkIndex += 1;
       buffer = buffer.slice(Math.max(0, splitIndex - overlapChars)).trim();
@@ -120,4 +131,5 @@ export {
   embedText,
   estimateTokenCount,
   normalizeText,
+  normalizeSearchText,
 };

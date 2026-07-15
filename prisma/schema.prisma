@@ -929,6 +929,8 @@ model FaultyProduct {
   quantity              Int
   afterSalesCaseId      Int?                   @unique @map("after_sales_case_id")
   reason                String
+  serialNumber          String?                  @map("serial_number") @db.VarChar(120)
+  ownership             ProductOwnership         @default(COMPANY) @map("ownership")
   status                FaultyStatus           @default(PENDING)
   resolvedAt            DateTime?              @map("resolved_at")
   createdAt             DateTime               @default(now()) @map("created_at")
@@ -997,6 +999,24 @@ model AfterSalesCase {
   requestedQuantity   Int                   @map("requested_quantity")
   acceptedQuantity    Int                   @default(0) @map("accepted_quantity")
   serialNumber        String?               @map("serial_number") @db.VarChar(120)
+  actualSerialNumber  String?               @map("actual_serial_number") @db.VarChar(120)
+  serialVerification  SerialVerificationStatus @default(PENDING) @map("serial_verification")
+  warrantyStartDate   DateTime?             @map("warranty_start_date")
+  warrantyEndDate     DateTime?             @map("warranty_end_date")
+  warrantyStatus      WarrantyCoverageStatus @default(UNKNOWN) @map("warranty_status")
+  issueCategory       String?               @map("issue_category") @db.VarChar(100)
+  deliveryMethod      WarrantyDeliveryMethod? @map("delivery_method")
+  shippingPayer       String?               @map("shipping_payer") @db.VarChar(50)
+  receivedCondition   String?               @map("received_condition")
+  receivedAccessories Json?                 @map("received_accessories")
+  handoverImages      Json?                 @map("handover_images")
+  inspectionChecklist Json?                 @map("inspection_checklist")
+  selectedFaultCodes  Json?                 @map("selected_fault_codes")
+  inspectionResult    WarrantyInspectionResult? @map("inspection_result")
+  inspectionNote      String?               @map("inspection_note")
+  inspectedAt         DateTime?             @map("inspected_at")
+  customerSupplierConsent Boolean?          @map("customer_supplier_consent")
+  supplierSentAt      DateTime?             @map("supplier_sent_at")
   reason              String
   policySnapshot      Json?                 @map("policy_snapshot")
   assignedServiceId   Int?                  @map("assigned_service_id")
@@ -1127,7 +1147,8 @@ model SupplierReturnEvidence {
 model SupplierReturnItem {
   id                          Int                        @id @default(autoincrement())
   caseId                      Int                        @map("case_id")
-  faultyProductId             Int                        @map("faulty_product_id")
+  faultyProductId             Int?                       @map("faulty_product_id")
+  customerProductHoldingId    Int?                       @map("customer_product_holding_id")
   productId                   Int                        @map("product_id")
   quantity                    Int
   approvedQuantity            Int                        @default(0) @map("approved_quantity")
@@ -1138,6 +1159,7 @@ model SupplierReturnItem {
   case                        SupplierReturnCase         @relation(fields: [caseId], references: [id], onDelete: Cascade)
 
   @@unique([caseId, faultyProductId], name: "uq_supplier_return_faulty")
+  @@unique([caseId, customerProductHoldingId], name: "uq_supplier_return_customer_holding")
   @@map("supplier_return_items")
 }
 
@@ -1514,6 +1536,11 @@ model ChatSession {
   status     ChatSessionStatus @default(ACTIVE)
   locale     String?           @db.VarChar(20)
   metadata   Json?
+  conversationType ConversationType @default(GENERAL) @map("conversation_type")
+  flowStep   String?            @map("flow_step") @db.VarChar(80)
+  flowState  Json?              @map("flow_state")
+  flowVersion Int               @default(1) @map("flow_version")
+  anonymousTokenHash String?     @map("anonymous_token_hash") @db.VarChar(64)
   createdAt  DateTime          @default(now()) @map("created_at")
   updatedAt  DateTime          @updatedAt @map("updated_at")
   customer   User?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
@@ -1592,6 +1619,38 @@ enum ChatSessionStatus {
   ACTIVE
   ARCHIVED
   CLOSED
+}
+
+model CustomerProductHolding {
+  id                      Int      @id @default(autoincrement())
+  customerId              Int      @map("customer_id")
+  afterSalesCaseId        Int      @unique @map("after_sales_case_id")
+  orderId                 Int?     @map("order_id")
+  orderItemId             Int?     @map("order_item_id")
+  productId               Int      @map("product_id")
+  serialNumber            String   @map("serial_number") @db.VarChar(120)
+  branchId                Int      @map("branch_id")
+  receivedBy              Int      @map("received_by")
+  receivedAt              DateTime @default(now()) @map("received_at")
+  externalCondition       String?  @map("external_condition")
+  customerConsent         Boolean  @default(false) @map("customer_consent")
+  supplierId              Int?     @map("supplier_id")
+  supplierReturnRequestId Int?     @map("supplier_return_request_id")
+  sentToSupplierAt        DateTime? @map("sent_to_supplier_at")
+  sentToSupplierBy        Int?     @map("sent_to_supplier_by")
+  status                  CustomerProductHoldingStatus @default(HOLDING)
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  @@index([branchId, status], map: "idx_customer_product_holding_branch_status")
+  @@index([customerId, createdAt], map: "idx_customer_product_holding_customer")
+  @@map("customer_product_holdings")
+}
+
+enum ConversationType {
+  GENERAL
+  COMPLAINT
+  WARRANTY
 }
 
 enum ChatMessageRole {
@@ -1697,6 +1756,12 @@ enum InventoryTransactionType {
   STOCKTAKE_ADJUSTMENT
   FAULTY_QUARANTINE
   FAULTY_RELEASE
+  WARRANTY_REPLACEMENT_OUT
+}
+
+enum ProductOwnership {
+  COMPANY
+  CUSTOMER
 }
 
 enum ShortageSourceType {
@@ -1858,6 +1923,7 @@ enum TicketType {
   PRODUCT_FAULT
   WARRANTY
   FEEDBACK
+  COMPLAINT
 }
 
 enum TicketStatus {
@@ -1895,6 +1961,53 @@ enum AfterSalesStatus {
   COMPLETED
   REJECTED
   CANCELLED
+  WAITING_FOR_PRODUCT
+  SERIAL_MISMATCH
+  TECH_INSPECTING
+  NO_FAULT_FOUND
+  WAITING_REPLACEMENT_APPROVAL
+  TECH_RECHECK_REQUIRED
+  REPLACEMENT_APPROVED
+  WARRANTY_REJECTED
+  WAITING_CUSTOMER_SUPPLIER_CONFIRMATION
+  CUSTOMER_APPROVED_SUPPLIER_RETURN
+  CUSTOMER_DECLINED_SUPPLIER_RETURN
+  WAITING_SUPPLIER_DISPATCH
+  SENT_TO_SUPPLIER
+  READY_TO_RETURN
+  READY_TO_DELIVER_REPLACEMENT
+}
+
+enum WarrantyCoverageStatus {
+  ACTIVE
+  EXPIRED
+  UNKNOWN
+}
+
+enum WarrantyInspectionResult {
+  NO_FAULT_FOUND
+  WARRANTY_ELIGIBLE
+  WARRANTY_REJECTED
+  OUT_OF_WARRANTY_SUPPLIER_RETURN
+}
+
+enum WarrantyDeliveryMethod {
+  SELF_DROPOFF
+  CARRIER_PICKUP
+}
+
+enum SerialVerificationStatus {
+  PENDING
+  MATCHED
+  MISMATCH
+}
+
+enum CustomerProductHoldingStatus {
+  HOLDING
+  WAITING_SUPPLIER_DISPATCH
+  SENT_TO_SUPPLIER
+  READY_TO_RETURN
+  RETURNED_TO_CUSTOMER
 }
 
 enum RefundStatus {

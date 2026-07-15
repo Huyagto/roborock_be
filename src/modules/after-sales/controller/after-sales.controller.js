@@ -21,3 +21,11 @@ export const listWarrantyItems = wrap("My warranty items retrieved", (req) => se
 export const getSelf = wrap("My case retrieved", (req) => service.getSelf(req.user.id, req.params.id));
 export const createSelf = wrap("After-sales request submitted", (req) => service.createSelf(req.user.id, req.validated), 201);
 export const addSelfEvidence = wrap("Evidence added", (req) => service.addSelfEvidence(req.user.id, req.params.id, req.validated), 201);
+export const receiveWarrantyProduct = wrap("Warranty product received", (req) => service.receiveWarrantyProduct(req.user.id, req.params.id, req.validated));
+export const startWarrantyInspection = wrap("Warranty inspection started", (req) => service.startWarrantyInspection(req.user.id, req.params.id));
+export const submitWarrantyInspection = wrap("Warranty inspection submitted", (req) => service.submitWarrantyInspection(req.user.id, req.params.id, req.validated));
+export const approveWarrantyReplacement = wrap("Warranty replacement decision recorded", (req) => service.approveWarrantyReplacement(req.user.id, req.params.id, req.validated));
+export const supplierConsent = wrap("Supplier consent recorded", (req) => service.supplierConsent(req.user.id, req.params.id, req.validated));
+export const issueWarrantyReplacement = wrap("Warranty replacement issued", (req) => service.issueWarrantyReplacement(req.user.id, req.params.id, req.validated));
+export const dispatchWarrantySupplier = wrap("Product dispatched to supplier", (req) => service.dispatchWarrantySupplier(req.user.id, req.params.id, req.validated));
+export const confirmWarrantyHandover = wrap("Warranty handover confirmed", (req) => service.confirmWarrantyHandover(req.user.id, req.params.id));
