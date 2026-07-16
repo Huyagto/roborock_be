@@ -550,10 +550,12 @@ async function updateStocktakingStatus(userId, id, payload) {
 }
 
 async function listFaultyProducts(userId, query = {}) {
-  const { branchIds } = await getScope(userId);
+  const scope = await getScope(userId);
+  const { branchIds } = scope;
   return repo.listFaultyProducts({
     branchIds,
     status: query.status,
+    warehouseReplacementOnly: getRoleName(scope) === ROLES.WAREHOUSE_STAFF,
   });
 }
 
@@ -569,6 +571,9 @@ async function updateFaultyProductStatus(userId, id, payload) {
   }
 
   const isWarehouseReceipt = roleName === ROLES.WAREHOUSE_STAFF && existed.status === "PENDING" && payload.status === "WARRANTY";
+  if (isWarehouseReceipt && existed.afterSalesCaseId) {
+    throw { status: 409, code: "USE_WARRANTY_REPLACEMENT_ENDPOINT", message: "Complete an approved warranty replacement with its replacement serial instead of updating the faulty-product status" };
+  }
   if (["REPAIRING", "WARRANTY", "DISPOSAL", "DESTROYED", "RESOLVED"].includes(payload.status) && !isWarehouseReceipt) {
     assertRole(roleName, [ROLES.TECHNICAL_STAFF, ROLES.STORE_SUPERVISOR, ROLES.BOD], "Only tech, supervisor or BOD can update faulty product workflow");
   }

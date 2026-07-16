@@ -14,5 +14,5 @@ export const receiveProductSchema = z.object({ productConfirmed: z.literal(true)
 export const inspectionSchema = z.object({ inspectionChecklist: z.array(z.enum(WARRANTY_INSPECTION_CHECKS)).min(1).max(WARRANTY_INSPECTION_CHECKS.length), selectedFaultCodes: z.array(z.enum(WARRANTY_FAULT_CODES)).max(WARRANTY_FAULT_CODES.length).default([]), result: z.enum(["NO_FAULT_FOUND", "WARRANTY_ELIGIBLE", "WARRANTY_REJECTED", "OUT_OF_WARRANTY_SUPPLIER_RETURN"]), inspectionNote: z.string().trim().min(3).max(3000) });
 export const replacementApprovalSchema = z.object({ approved: z.boolean(), note: z.string().trim().min(3).max(2000) });
 export const supplierConsentSchema = z.object({ approved: z.boolean() });
-export const replacementIssueSchema = z.object({ warehouseId: z.coerce.number().int().positive(), replacementSerialNumber: z.string().trim().min(1).max(120) });
+export const replacementIssueSchema = z.object({ warehouseId: z.coerce.number().int().positive() });
 export const supplierDispatchSchema = z.object({ supplierId: z.coerce.number().int().positive(), note: z.string().trim().max(1000).optional() });

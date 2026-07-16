@@ -725,11 +725,16 @@ async function createStocktaking({ warehouseId, createdBy, note, items }) {
   return result;
 }
 
-async function listFaultyProducts({ branchIds, status }) {
+async function listFaultyProducts({ branchIds, status, warehouseReplacementOnly = false }) {
   return prisma.faultyProduct.findMany({
     where: {
       ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}),
       ...(status ? { status } : {}),
+      ...(warehouseReplacementOnly ? { OR: [
+        { afterSalesCaseId: null },
+        { status: { not: "PENDING" } },
+        { afterSalesCase: { status: "REPLACEMENT_APPROVED", approvedBy: { not: null }, approvedAt: { not: null } } },
+      ] } : {}),
     },
     select: {
       id: true,
@@ -743,7 +748,7 @@ async function listFaultyProducts({ branchIds, status }) {
       product: { select: { id: true, name: true, sku: true, thumbnail: true } },
       reporter: { select: { id: true, fullName: true } },
       resolver: { select: { id: true, fullName: true } },
-      afterSalesCase: { select: { id: true, code: true, receivedCondition: true, inspectionChecklist: true, selectedFaultCodes: true, inspectionResult: true, inspectionNote: true, inspectedAt: true } },
+      afterSalesCase: { select: { id: true, code: true, status: true, approvedBy: true, approvedAt: true, receivedCondition: true, inspectionChecklist: true, selectedFaultCodes: true, inspectionResult: true, inspectionNote: true, inspectedAt: true } },
       diagnostics: {
         orderBy: { createdAt: "desc" },
         take: 1,

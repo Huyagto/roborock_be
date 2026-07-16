@@ -17,9 +17,9 @@ test("inspection rejects fault and checklist values outside the controlled catal
   assert.equal(inspectionSchema.safeParse({ ...base, inspectionChecklist: ["CUSTOM_ARBITRARY_CHECK"] }).success, false);
 });
 
-test("replacement inventory issue requires the physical replacement serial", () => {
-  assert.equal(replacementIssueSchema.safeParse({ warehouseId: 1 }).success, false);
-  assert.equal(replacementIssueSchema.safeParse({ warehouseId: 1, replacementSerialNumber: "RR-001" }).success, true);
+test("replacement inventory issue only requires the approved branch warehouse", () => {
+  assert.equal(replacementIssueSchema.safeParse({}).success, false);
+  assert.equal(replacementIssueSchema.safeParse({ warehouseId: 1 }).success, true);
 });
 
 test("supplier settlements identify exactly one company or customer-owned source", () => {

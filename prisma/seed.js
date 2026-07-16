@@ -1954,6 +1954,53 @@ async function main() {
     },
   ];
 
+  const customer1Historical2021OrderSpecs = [
+    ["001", "2021-01-10", "Chi Nhánh Bến Nghé", "GHN", "BANK_TRANSFER", "roborock-f25-rt-gen-2", 7490000],
+    ["002", "2021-02-18", "Chi Nhánh Tân Hưng", "GHTK", "VNPAY", "roborock-h60-hub-ultra", 11990000],
+    ["003", "2021-04-05", "Chi Nhánh Bến Nghé", "JNT", "BANK_TRANSFER", "roborock-qrevo-edge-2", 24990000],
+    ["004", "2021-05-22", "Chi Nhánh Tân Hưng", "GHN", "VNPAY", "roborock-f25-gen-2", 9490000],
+    ["005", "2021-07-14", "Chi Nhánh Bến Nghé", "GHTK", "BANK_TRANSFER", "roborock-f25-rt-gen-2", 7490000],
+    ["006", "2021-09-03", "Chi Nhánh Tân Hưng", "JNT", "VNPAY", "roborock-h60-hub-ultra", 11990000],
+    ["007", "2021-11-19", "Chi Nhánh Bến Nghé", "GHN", "BANK_TRANSFER", "roborock-f25-gen-2", 9490000],
+  ];
+
+  demoOnlineOrders.push(...customer1Historical2021OrderSpecs.map(([
+    suffix,
+    purchaseDate,
+    branchName,
+    shippingProvider,
+    paymentMethod,
+    slug,
+    price,
+  ]) => {
+    const createdAt = new Date(`${purchaseDate}T08:00:00.000Z`);
+    const dateAfter = (days) => new Date(createdAt.getTime() + days * 24 * 60 * 60 * 1000);
+    return {
+      seedCode: `RBV-C1-2021-${suffix}`,
+      legacySeedCode: `RBV-C1-2019-${suffix}`,
+      customerEmail: "customer1@gmail.com",
+      branchName,
+      status: "DELIVERED",
+      paymentMethod,
+      paymentStatus: "SUCCEEDED",
+      paymentTransactionCode: `SEED-C1-2021-PAY-${suffix}`,
+      shippingFee: 30000,
+      shippingProvider,
+      shippingOrderCode: `${shippingProvider}-C1-2021-${suffix}`,
+      trackingNumber: `TRACK-C1-2021-${suffix}`,
+      trackingUrl: `https://roborock.com.vn/orders/c1-2021-${suffix}`,
+      shippingAddress: "Nguyen Van A | 0901111222 | 123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh",
+      note: `[seed-customer1-2021] Đơn mua năm 2021 số ${suffix}`,
+      createdAt,
+      confirmedAt: dateAfter(1),
+      packedAt: dateAfter(2),
+      shippedAt: dateAfter(3),
+      deliveredAt: dateAfter(5),
+      paidAt: dateAfter(1),
+      items: [{ slug, quantity: 1, price }],
+    };
+  }));
+
   for (const [demoOrderIndex, demoOrder] of demoOnlineOrders.entries()) {
     const customerId = userMap[demoOrder.customerEmail];
     const branchId = branchMap[demoOrder.branchName] || (demoOrderIndex === 1 ? branchIdQ7 : branchIdQ1);
@@ -1973,7 +2020,7 @@ async function main() {
     const totalAmount =
       items.reduce((sum, item) => sum + item.price * item.quantity, 0) +
       Number(demoOrder.shippingFee || 0);
-    const orderCode = `RBV-SEED-${String(demoOrderIndex + 1).padStart(6, "0")}`;
+    const orderCode = demoOrder.seedCode || `RBV-SEED-${String(demoOrderIndex + 1).padStart(6, "0")}`;
     const orderData = {
       code: orderCode,
       customerId,
@@ -1999,6 +2046,13 @@ async function main() {
       where: { code: orderCode },
       select: { id: true },
     });
+
+    if (!existingOrder && demoOrder.legacySeedCode) {
+      existingOrder = await prisma.order.findUnique({
+        where: { code: demoOrder.legacySeedCode },
+        select: { id: true },
+      });
+    }
 
     if (!existingOrder && demoOrder.shippingProvider && demoOrder.shippingOrderCode) {
       existingOrder = await prisma.order.findFirst({
@@ -2227,78 +2281,26 @@ async function main() {
       await prisma.payment.create({ data: posPaymentData });
     }
 
-    const seededPosItem = await prisma.posOrderItem.findFirst({
-      where: { posOrderId: posOrder.id, productId: demoPosOrderSeed.productId },
-      select: { id: true },
+    // Remove the old synthetic warranty scenarios. Real warranty cases must only
+    // be created through the customer/service/technical workflow.
+    await prisma.afterSalesCase.deleteMany({
+      where: { code: { startsWith: "SEED-C1-WARRANTY-" } },
     });
-    const warrantyCaseSeeds = [
-      ["WAITING", "WAITING_FOR_PRODUCT", null, null],
-      ["RECEIVED", "PRODUCT_RECEIVED", null, null],
-      ["INSPECTING", "TECH_INSPECTING", null, null],
-      ["NO-FAULT", "READY_TO_RETURN", "NO_FAULT_FOUND", "Không phát hiện lỗi sau kiểm tra"],
-      ["ELIGIBLE", "WAITING_REPLACEMENT_APPROVAL", "WARRANTY_ELIGIBLE", "Pin suy giảm bất thường, đủ điều kiện bảo hành"],
-      ["RECHECK", "TECH_RECHECK_REQUIRED", "WARRANTY_ELIGIBLE", "Supervisor yêu cầu kiểm tra lại"],
-      ["REPLACEMENT", "REPLACEMENT_APPROVED", "WARRANTY_ELIGIBLE", "Đã duyệt đổi sản phẩm"],
-      ["REJECTED", "READY_TO_RETURN", "WARRANTY_REJECTED", "Hư hỏng do sử dụng sai hướng dẫn"],
-      ["SUPPLIER-CONFIRM", "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION", "OUT_OF_WARRANTY_SUPPLIER_RETURN", "Chờ khách đồng ý gửi nhà cung cấp"],
-      ["SUPPLIER-DISPATCH", "WAITING_SUPPLIER_DISPATCH", "OUT_OF_WARRANTY_SUPPLIER_RETURN", "Khách đã đồng ý, chờ Warehouse gửi NCC"],
-      ["SENT-SUPPLIER", "SENT_TO_SUPPLIER", "OUT_OF_WARRANTY_SUPPLIER_RETURN", "Sản phẩm đã gửi nhà cung cấp"],
-      ["RETURN", "READY_TO_RETURN", "NO_FAULT_FOUND", "Sản phẩm sẵn sàng trả khách"],
-      ["DELIVER-REPLACEMENT", "READY_TO_DELIVER_REPLACEMENT", "WARRANTY_ELIGIBLE", "Máy thay thế sẵn sàng bàn giao"],
-      ["COMPLETED", "COMPLETED", "NO_FAULT_FOUND", "Khách đã nhận lại sản phẩm"],
-      ["SERIAL-MISMATCH", "SERIAL_MISMATCH", null, "Dữ liệu cũ cần xác minh thông tin sản phẩm"],
-    ];
-    for (const [suffix, status, inspectionResult, inspectionNote] of warrantyCaseSeeds) {
-      const code = `SEED-C1-WARRANTY-${suffix}`;
-      const received = !["WAITING_FOR_PRODUCT", "SERIAL_MISMATCH"].includes(status);
-      const inspecting = ["TECH_INSPECTING", "TECH_RECHECK_REQUIRED"].includes(status) || Boolean(inspectionResult);
-      const completed = status === "COMPLETED";
-      const caseData = {
-        customerId: demoPosOrderSeed.customerId,
-        branchId: demoPosOrderSeed.branchId,
-        posOrderId: posOrder.id,
-        posOrderItemId: seededPosItem.id,
-        productId: demoPosOrderSeed.productId,
-        type: "WARRANTY",
-        componentType: "MAIN_DEVICE",
-        status,
-        requestedQuantity: 1,
-        acceptedQuantity: received ? 1 : 0,
-        serialVerification: received ? "MATCHED" : "PENDING",
-        warrantyStartDate: suffix.startsWith("SUPPLIER") ? orderDateOffset(800) : demoPosOrderSeed.createdAt,
-        warrantyEndDate: suffix.startsWith("SUPPLIER") ? orderDateOffset(435) : new Date(demoPosOrderSeed.createdAt.getTime() + 24 * 30 * 24 * 60 * 60 * 1000),
-        warrantyStatus: suffix.startsWith("SUPPLIER") ? "EXPIRED" : "ACTIVE",
-        issueCategory: "Lỗi vận hành",
-        deliveryMethod: "SELF_DROPOFF",
-        receivedCondition: received ? "Ngoại quan nguyên vẹn, có dấu hiệu hoạt động không ổn định" : null,
-        inspectionChecklist: inspecting ? ["Ngoại quan", "Nguồn điện", "Pin", "Khả năng sạc", "Khả năng quay về dock"] : undefined,
-        selectedFaultCodes: inspectionResult && inspectionResult !== "NO_FAULT_FOUND" ? ["Pin tụt nhanh", "Không quay về dock"] : undefined,
-        inspectionResult,
-        inspectionNote,
-        inspectedAt: inspecting ? orderDateOffset(1) : null,
-        reason: `[seed-warranty] ${code} - máy tụt pin nhanh và không quay về dock`,
-        policySnapshot: { version: "SEED-CUSTOMER1", demo: true },
-        assignedTechId: userMap["tech@roborock.com"],
-        approvedBy: received ? userMap["supervisor.q1@roborock.com"] : null,
-        receivedBy: received ? userMap["tech@roborock.com"] : null,
-        completedBy: completed ? demoPosOrderSeed.customerId : null,
-        requestedAt: orderDateOffset(2),
-        receivedAt: received ? orderDateOffset(1) : null,
-        completedAt: completed ? new Date() : null,
-      };
-      const warrantyCase = await prisma.afterSalesCase.upsert({
-        where: { code },
-        update: caseData,
-        create: { code, ...caseData },
-      });
-      const existingHistory = await prisma.afterSalesHistory.findFirst({ where: { caseId: warrantyCase.id, toStatus: status, note: "Seed customer1 warranty scenario" }, select: { id: true } });
-      if (!existingHistory) await prisma.afterSalesHistory.create({ data: { caseId: warrantyCase.id, toStatus: status, changedBy: userMap["tech@roborock.com"], note: "Seed customer1 warranty scenario", metadata: { demo: true, suffix } } });
-    }
+    await prisma.customerTicket.deleteMany({
+      where: { customerId: demoPosOrderSeed.customerId, source: "seed:customer1:technical" },
+    });
+    await prisma.notification.deleteMany({
+      where: {
+        userId: demoPosOrderSeed.customerId,
+        OR: ["warranty-received", "warranty-inspecting", "warranty-completed"].map((demoKey) => ({
+          metadata: { path: ["demoKey"], equals: demoKey },
+        })),
+      },
+    });
 
     const customerTicketSeeds = [
       { key: "general", type: "GENERAL", status: "OPEN", subject: "Hướng dẫn vệ sinh cảm biến", message: "Tôi cần hướng dẫn vệ sinh cảm biến chống rơi của máy.", daysAgo: 8 },
       { key: "order", type: "ORDER_SUPPORT", status: "SERVICE_REVIEWING", subject: "Kiểm tra phụ kiện trong đơn hàng", message: "Nhờ kiểm tra giúp bộ phụ kiện đi kèm sản phẩm.", daysAgo: 18 },
-      { key: "technical", type: "PRODUCT_FAULT", status: "TECH_REVIEWING", subject: "Máy phát tiếng ồn khi vận hành", message: "Máy có tiếng ồn bất thường khi chuyển sang chế độ làm sạch sâu.", daysAgo: 34 },
     ];
     for (const seed of customerTicketSeeds) {
       const source = `seed:customer1:${seed.key}`;
@@ -2321,9 +2323,6 @@ async function main() {
       ["order-delivered", "Đơn hàng đã giao", "Đơn hàng của bạn đã được giao thành công.", "ORDER", `/orders/${posOrder.id}`],
       ["support-received", "Đã tiếp nhận yêu cầu hỗ trợ", "Yêu cầu hướng dẫn vệ sinh cảm biến đã được tiếp nhận.", "CUSTOMER_TICKET", "/support?tab=support"],
       ["support-processing", "Yêu cầu đang được xử lý", "Nhân viên chăm sóc khách hàng đang kiểm tra yêu cầu của bạn.", "CUSTOMER_TICKET", "/support?tab=support"],
-      ["warranty-received", "Đã nhận sản phẩm bảo hành", "Trung tâm kỹ thuật đã nhận sản phẩm của bạn.", "AFTER_SALES_CASE", "/support?tab=warranty"],
-      ["warranty-inspecting", "Sản phẩm đang được kiểm tra", "Kỹ thuật viên đang kiểm tra tình trạng sản phẩm.", "AFTER_SALES_CASE", "/support?tab=warranty"],
-      ["warranty-completed", "Hoàn tất yêu cầu bảo hành", "Một yêu cầu bảo hành của bạn đã hoàn tất.", "AFTER_SALES_CASE", "/support?tab=warranty"],
     ];
     for (const [key, title, message, entityType, actionUrl] of customerNotificationSeeds) {
       const existingNotification = await prisma.notification.findFirst({ where: { userId: demoPosOrderSeed.customerId, title, metadata: { path: ["demoKey"], equals: key } }, select: { id: true } });
