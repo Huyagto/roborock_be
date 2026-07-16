@@ -118,6 +118,22 @@ async function markNotificationRead(req, res, next) {
   }
 }
 
+async function updateNotificationStatus(req, res, next) {
+  try {
+    return success(res, 200, "Notification updated successfully", await service.updateNotificationStatus(req.user.id, req.params.id, req.validated.isRead));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function markAllNotificationsRead(req, res, next) {
+  try {
+    return success(res, 200, "Notifications marked as read", await service.markAllNotificationsRead(req.user.id));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function createCustomerTicket(req, res, next) {
   try {
     return success(res, 201, "Customer ticket created successfully", await service.createCustomerTicket(req.user.id, req.validated));
@@ -150,6 +166,14 @@ async function createCustomerTicketWithAssistant(req, res, next) {
 async function listCustomerTickets(req, res, next) {
   try {
     return success(res, 200, "Customer tickets retrieved successfully", await service.listCustomerTickets(req.user.id, req.validated));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getCustomerTicketDetail(req, res, next) {
+  try {
+    return success(res, 200, "Customer ticket retrieved successfully", await service.getCustomerTicketDetail(req.user.id, req.params.reference));
   } catch (err) {
     next(err);
   }
@@ -202,10 +226,13 @@ export {
   getOnlineOrder,
   listNotifications,
   markNotificationRead,
+  updateNotificationStatus,
+  markAllNotificationsRead,
   createCustomerTicket,
   analyzeSupportAssistant,
   createCustomerTicketWithAssistant,
   listCustomerTickets,
+  getCustomerTicketDetail,
   listCustomerTicketAttachments,
   uploadCustomerTicketAttachments,
   getCategoryBySlug,

@@ -1063,25 +1063,26 @@ async function getOnlineOrder(customerId, orderId) {
 }
 
 async function listNotifications(customerId, query = {}) {
+  const page = Math.max(1, Number(query.page || 1));
   const limit = Math.min(50, Math.max(1, Number(query.limit || 20)));
-
-  return prisma.notification.findMany({
-    where: {
-      userId: Number(customerId),
-      ...(query.unreadOnly === true || query.unreadOnly === "true"
-        ? { isRead: false }
-        : {}),
-    },
-    select: {
-      id: true,
-      title: true,
-      message: true,
-      isRead: true,
-      createdAt: true,
-    },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-  });
+  const requestedRead = query.unreadOnly === "true" ? false : query.isRead === "true" ? true : query.isRead === "false" ? false : undefined;
+  const where = {
+    userId: Number(customerId),
+    ...(typeof requestedRead === "boolean" ? { isRead: requestedRead } : {}),
+    ...(query.entityType ? { entityType: query.entityType } : {}),
+  };
+  const [items, total, unreadCount] = await Promise.all([
+    prisma.notification.findMany({
+      where,
+      select: { id: true, title: true, message: true, entityType: true, entityId: true, actionUrl: true, metadata: true, isRead: true, createdAt: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    prisma.notification.count({ where }),
+    prisma.notification.count({ where: { userId: Number(customerId), isRead: false } }),
+  ]);
+  return { items, pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }, unreadCount };
 }
 
 async function markNotificationRead(customerId, id) {
@@ -1109,9 +1110,24 @@ async function markNotificationRead(customerId, id) {
       title: true,
       message: true,
       isRead: true,
-      createdAt: true,
+      entityType: true, entityId: true, actionUrl: true, metadata: true, createdAt: true,
     },
   });
+}
+
+async function updateNotificationStatus(customerId, id, isRead) {
+  const notification = await prisma.notification.findFirst({ where: { id: Number(id), userId: Number(customerId) }, select: { id: true } });
+  if (!notification) throw { status: 404, code: "NOTIFICATION_NOT_FOUND", message: "Notification not found" };
+  return prisma.notification.update({
+    where: { id: notification.id },
+    data: { isRead: Boolean(isRead) },
+    select: { id: true, title: true, message: true, entityType: true, entityId: true, actionUrl: true, metadata: true, isRead: true, createdAt: true },
+  });
+}
+
+async function markAllNotificationsRead(customerId) {
+  const result = await prisma.notification.updateMany({ where: { userId: Number(customerId), isRead: false }, data: { isRead: true } });
+  return { updatedCount: result.count };
 }
 
 function buildCustomerTicketSelect() {
@@ -1268,6 +1284,7 @@ async function createCustomerTicketRecord(customerId, payload, options = {}) {
     subject: payload.subject,
     message: payload.message,
     customer: { connect: { id: Number(customerId) } },
+    history: { create: { toStatus: "OPEN", changedBy: Number(customerId), note: payload.message } },
     ...(branchId ? { branch: { connect: { id: Number(branchId) } } } : {}),
     ...(payload.orderId ? { order: { connect: { id: Number(payload.orderId) } } } : {}),
     ...(payload.productId ? { product: { connect: { id: Number(payload.productId) } } } : {}),
@@ -1441,109 +1458,94 @@ async function createCustomerTicketWithAssistant(customerId, payload) {
 }
 
 async function listCustomerTickets(customerId, query = {}) {
+  const page = Math.max(1, Number(query.page || 1));
   const limit = Math.min(50, Math.max(1, Number(query.limit || 20)));
+  const [tickets, cases] = await Promise.all([
+    prisma.customerTicket.findMany({
+      where: { customerId: Number(customerId) },
+      include: {
+        branch: { select: { id: true, name: true } }, order: { select: { id: true, code: true, deliveredAt: true } }, posOrder: { select: { id: true, createdAt: true, status: true } },
+        product: { select: { id: true, name: true, sku: true, thumbnail: true } }, assignedService: { select: { id: true, fullName: true } }, assignedTech: { select: { id: true, fullName: true } },
+      },
+    }),
+    prisma.afterSalesCase.findMany({ where: { customerId: Number(customerId) } }),
+  ]);
+  const linkedTicketIds = new Set(cases.map((item) => Number(item.ticketId)).filter(Boolean));
+  const productIds = [...new Set(cases.map((item) => Number(item.productId)).filter(Boolean))];
+  const branchIds = [...new Set(cases.map((item) => Number(item.branchId)).filter(Boolean))];
+  const orderIds = [...new Set(cases.map((item) => Number(item.orderId)).filter(Boolean))];
+  const posOrderIds = [...new Set(cases.map((item) => Number(item.posOrderId)).filter(Boolean))];
+  const [products, branches, orders, posOrders] = await Promise.all([
+    prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, sku: true, thumbnail: true } }),
+    prisma.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true } }),
+    prisma.order.findMany({ where: { id: { in: orderIds } }, select: { id: true, code: true, deliveredAt: true } }),
+    prisma.posOrder.findMany({ where: { id: { in: posOrderIds } }, select: { id: true, createdAt: true, status: true } }),
+  ]);
+  const productMap = new Map(products.map((item) => [item.id, item]));
+  const branchMap = new Map(branches.map((item) => [item.id, item]));
+  const orderMap = new Map(orders.map((item) => [item.id, item]));
+  const posOrderMap = new Map(posOrders.map((item) => [item.id, item]));
+  const isTechTicket = (ticket) => Boolean(
+    ticket.assignedTechId
+    || ["ESCALATED_TO_TECH", "TECH_REVIEWING"].includes(ticket.status)
+    || ticket.metadata?.currentDepartment === ROLES.TECHNICAL_STAFF
+    || ticket.metadata?.targetDepartment === ROLES.TECHNICAL_STAFF
+  );
+  let items = [
+    ...tickets.filter((ticket) => !linkedTicketIds.has(ticket.id)).map((ticket) => ({
+      ...ticket, reference: `ticket-${ticket.id}`, code: `TKT-${String(ticket.id).padStart(6, "0")}`, recordSource: "CUSTOMER_TICKET",
+      tab: isTechTicket(ticket) ? "warranty" : "support", requestedAt: ticket.createdAt,
+      posOrder: ticket.posOrder ? { ...ticket.posOrder, code: `POS-${ticket.posOrder.id}`, completedAt: ticket.posOrder.createdAt } : null,
+    })),
+    ...cases.map((item) => ({
+      ...item, reference: `after-sales-${item.id}`, recordSource: "AFTER_SALES_CASE", tab: "warranty", subject: item.reason,
+      message: item.reason, createdAt: item.requestedAt, resolvedAt: item.completedAt, product: productMap.get(item.productId) || null, branch: branchMap.get(item.branchId) || null,
+      order: orderMap.get(item.orderId) || null,
+      posOrder: posOrderMap.has(item.posOrderId) ? { ...posOrderMap.get(item.posOrderId), code: `POS-${item.posOrderId}`, completedAt: posOrderMap.get(item.posOrderId).createdAt } : null,
+    })),
+  ];
+  if (query.tab) items = items.filter((item) => item.tab === query.tab);
+  if (query.status) items = items.filter((item) => item.status === query.status || item.warrantyStatus === query.status);
+  const search = String(query.search || "").trim().toLocaleLowerCase("vi");
+  if (search) items = items.filter((item) => [item.code, item.subject, item.message, item.product?.name, item.product?.sku].some((value) => String(value || "").toLocaleLowerCase("vi").includes(search)));
+  items.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+  const counts = {
+    support: tickets.filter((ticket) => !linkedTicketIds.has(ticket.id) && !isTechTicket(ticket)).length,
+    warranty: cases.length + tickets.filter((ticket) => !linkedTicketIds.has(ticket.id) && isTechTicket(ticket)).length,
+  };
+  const total = items.length;
+  return { items: items.slice((page - 1) * limit, page * limit), pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }, counts };
+}
 
-  let tickets;
-  try {
-    tickets = await prisma.customerTicket.findMany({
-      where: {
-        customerId: Number(customerId),
+async function getCustomerTicketDetail(customerId, reference) {
+  const value = String(reference || "");
+  const match = value.match(/^(ticket|after-sales)-(\d+)$/);
+  if (!match) throw { status: 404, code: "TICKET_NOT_FOUND", message: "Customer ticket not found" };
+  const id = Number(match[2]);
+  if (match[1] === "ticket") {
+    const ticket = await prisma.customerTicket.findFirst({
+      where: { id, customerId: Number(customerId) },
+      include: {
+        branch: { select: { id: true, name: true } }, order: { select: { id: true, code: true, deliveredAt: true } }, posOrder: { select: { id: true, createdAt: true, status: true } },
+        product: { select: { id: true, name: true, sku: true, thumbnail: true } }, assignedService: { select: { id: true, fullName: true } }, assignedTech: { select: { id: true, fullName: true } },
+        history: { orderBy: { createdAt: "asc" }, include: { actor: { select: { id: true, fullName: true } } } },
       },
-      select: {
-        id: true,
-        type: true,
-        status: true,
-        subject: true,
-        message: true,
-        source: true,
-        metadata: true,
-        createdAt: true,
-        updatedAt: true,
-        branch: { select: { id: true, name: true } },
-        order: { select: { id: true, code: true } },
-        product: { select: { id: true, name: true, sku: true } },
-        assignedService: { select: { id: true, fullName: true } },
-        assignedTech: { select: { id: true, fullName: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: limit,
     });
-  } catch (error) {
-    if (!isMissingCustomerTicketAiColumnError(error)) {
-      throw error;
-    }
-
-    tickets = await prisma.customerTicket.findMany({
-      where: {
-        customerId: Number(customerId),
-      },
-      select: {
-        id: true,
-        type: true,
-        status: true,
-        subject: true,
-        message: true,
-        createdAt: true,
-        updatedAt: true,
-        branch: { select: { id: true, name: true } },
-        order: { select: { id: true, code: true } },
-        product: { select: { id: true, name: true, sku: true } },
-        assignedService: { select: { id: true, fullName: true } },
-        assignedTech: { select: { id: true, fullName: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: limit,
-    });
+    if (!ticket) throw { status: 404, code: "TICKET_NOT_FOUND", message: "Customer ticket not found" };
+    const attachments = await listCustomerTicketAttachments(customerId, id);
+    return { ...ticket, reference: value, code: `TKT-${String(id).padStart(6, "0")}`, recordSource: "CUSTOMER_TICKET", posOrder: ticket.posOrder ? { ...ticket.posOrder, code: `POS-${ticket.posOrder.id}`, completedAt: ticket.posOrder.createdAt } : null, timeline: ticket.history, attachments };
   }
-
-  if (!tickets.length) return tickets;
-
-  const attachments = await prisma.mediaAsset.findMany({
-    where: {
-      OR: tickets.map((ticket) => ({
-        sourceRefs: {
-          path: ["ticketId"],
-          equals: Number(ticket.id),
-        },
-      })),
-    },
-    select: {
-      id: true,
-      fileName: true,
-      mediaType: true,
-      mimeType: true,
-      sizeBytes: true,
-      cloudinaryUrl: true,
-      publicPath: true,
-      createdAt: true,
-      sourceRefs: true,
-    },
-    orderBy: [{ createdAt: "desc" }],
-  });
-
-  const attachmentsByTicketId = new Map();
-  attachments.forEach((attachment) => {
-    const ticketId = Number(attachment?.sourceRefs?.ticketId);
-    if (!Number.isFinite(ticketId)) return;
-
-    const current = attachmentsByTicketId.get(ticketId) || [];
-    current.push({
-      id: attachment.id,
-      fileName: attachment.fileName,
-      mediaType: attachment.mediaType,
-      mimeType: attachment.mimeType,
-      sizeBytes: attachment.sizeBytes,
-      cloudinaryUrl: attachment.cloudinaryUrl,
-      publicPath: attachment.publicPath,
-      createdAt: attachment.createdAt,
-    });
-    attachmentsByTicketId.set(ticketId, current);
-  });
-
-  return tickets.map((ticket) => ({
-    ...ticket,
-    attachments: attachmentsByTicketId.get(Number(ticket.id)) || [],
-  }));
+  const item = await prisma.afterSalesCase.findFirst({ where: { id, customerId: Number(customerId) }, include: { history: { orderBy: { createdAt: "asc" } }, evidence: { orderBy: { createdAt: "desc" } }, faultyProduct: true } });
+  if (!item) throw { status: 404, code: "TICKET_NOT_FOUND", message: "Customer ticket not found" };
+  const [product, branch, order, posOrder, staff] = await Promise.all([
+    prisma.product.findUnique({ where: { id: item.productId }, select: { id: true, name: true, sku: true, thumbnail: true } }),
+    prisma.branch.findUnique({ where: { id: item.branchId }, select: { id: true, name: true } }),
+    item.orderId ? prisma.order.findUnique({ where: { id: item.orderId }, select: { id: true, code: true, deliveredAt: true } }) : null,
+    item.posOrderId ? prisma.posOrder.findUnique({ where: { id: item.posOrderId }, select: { id: true, createdAt: true, status: true } }) : null,
+    prisma.user.findMany({ where: { id: { in: [item.assignedServiceId, item.assignedTechId].filter(Boolean) } }, select: { id: true, fullName: true } }),
+  ]);
+  const staffMap = new Map(staff.map((user) => [user.id, user]));
+  return { ...item, reference: value, recordSource: "AFTER_SALES_CASE", subject: item.reason, message: item.reason, createdAt: item.requestedAt, resolvedAt: item.completedAt, product, branch, order, posOrder: posOrder ? { ...posOrder, code: `POS-${posOrder.id}`, completedAt: posOrder.createdAt } : null, assignedService: staffMap.get(item.assignedServiceId) || null, assignedTech: staffMap.get(item.assignedTechId) || null, timeline: item.history };
 }
 
 async function findScopedCustomerTicket(customerId, ticketId, db = prisma) {
@@ -1756,10 +1758,13 @@ export {
   getOnlineOrder,
   listNotifications,
   markNotificationRead,
+  updateNotificationStatus,
+  markAllNotificationsRead,
   analyzeSupportAssistant,
   createCustomerTicket,
   createCustomerTicketWithAssistant,
   listCustomerTickets,
+  getCustomerTicketDetail,
   findScopedCustomerTicket,
   listCustomerTicketAttachments,
   uploadCustomerTicketAttachments,

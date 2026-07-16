@@ -17,9 +17,12 @@ export function normalizeOrderCustomer(order) {
 }
 
 export function normalizeTicketCustomer(ticket) {
-  if (!ticket?.customer) return ticket;
+  if (!ticket) return ticket;
   return {
     ...ticket,
-    customer: normalizeCustomerPhone(ticket.customer),
+    customer: ticket.customer ? normalizeCustomerPhone(ticket.customer) : ticket.customer,
+    posOrder: ticket.posOrder
+      ? { ...ticket.posOrder, code: `POS-${ticket.posOrder.id}` }
+      : null,
   };
 }

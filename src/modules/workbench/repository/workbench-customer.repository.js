@@ -449,6 +449,7 @@ async function createCustomerTicket({ customerId, branchId, orderId, posOrderId,
         type,
         subject,
         message,
+        ...(customerId ? { history: { create: { toStatus: "OPEN", changedBy: Number(customerId), note: message } } } : {}),
       },
       select: {
         id: true,
@@ -502,6 +503,12 @@ async function updateCustomerTicketStatus(id, { status, actorId, resolution }) {
       },
       select: CUSTOMER_TICKET_WORKBENCH_SELECT,
     });
+
+    if (current.status !== status) {
+      await tx.customerTicketHistory.create({
+        data: { ticketId: current.id, fromStatus: current.status, toStatus: status, changedBy: Number(actorId), note: resolution || null },
+      });
+    }
 
     if (status === "ESCALATED_TO_TECH" || status === "TECH_REVIEWING") {
       await notifyRole(tx, {

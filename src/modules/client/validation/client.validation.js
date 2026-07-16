@@ -91,7 +91,23 @@ const supportAssistantTicketCreateSchema = z.object({
 });
 
 const customerTicketQuerySchema = z.object({
-  limit: numberLike(z.number().int().positive().max(20).default(5)),
+  page: numberLike(z.number().int().positive().default(1)),
+  limit: numberLike(z.number().int().positive().max(50).default(10)),
+  tab: z.enum(["support", "warranty"]).optional(),
+  status: z.string().trim().max(60).optional(),
+  search: z.string().trim().max(200).optional(),
+});
+
+const notificationQuerySchema = z.object({
+  page: numberLike(z.number().int().positive().default(1)),
+  limit: numberLike(z.number().int().positive().max(50).default(10)),
+  isRead: z.enum(["true", "false"]).optional(),
+  unreadOnly: z.enum(["true", "false"]).optional(),
+  entityType: z.string().trim().max(50).optional(),
+});
+
+const notificationStatusSchema = z.object({
+  isRead: z.boolean(),
 });
 
 const onlineOrderQuerySchema = z.object({
@@ -115,4 +131,6 @@ export {
   supportAssistantAnalyzeSchema,
   supportAssistantTicketCreateSchema,
   customerTicketQuerySchema,
+  notificationQuerySchema,
+  notificationStatusSchema,
 };

@@ -877,7 +877,7 @@ const INTRODUCE_SECTION_DEFINITIONS_V2 = INTRODUCE_SECTION_DEFINITIONS;
 const ROLE_PERMISSION_KEYS = {
   SYSTEM_ADMIN: PERMISSIONS.map(([key]) => key),
   PRODUCT_MANAGER: PRODUCT_MANAGER_PERMISSIONS,
-  CUSTOMER: ["cart.read", "cart.update", "profile.read", "profile.update", "complaint.create_self", "warranty.create_self", "warranty.read_self", "warranty.supplier_consent"],
+  CUSTOMER: ["cart.read", "cart.update", "profile.read", "profile.update", "complaint.create_self", "warranty.create_self", "warranty.read_self", "warranty.supplier_consent", "notification.read", "notification.update"],
   POS_STAFF: [
     "customer.read",
     "customer.update",
@@ -2265,8 +2265,8 @@ async function main() {
         requestedQuantity: 1,
         acceptedQuantity: received ? 1 : 0,
         serialVerification: received ? "MATCHED" : "PENDING",
-        warrantyStartDate: demoPosOrderSeed.createdAt,
-        warrantyEndDate: new Date(demoPosOrderSeed.createdAt.getTime() + 24 * 30 * 24 * 60 * 60 * 1000),
+        warrantyStartDate: suffix.startsWith("SUPPLIER") ? orderDateOffset(800) : demoPosOrderSeed.createdAt,
+        warrantyEndDate: suffix.startsWith("SUPPLIER") ? orderDateOffset(435) : new Date(demoPosOrderSeed.createdAt.getTime() + 24 * 30 * 24 * 60 * 60 * 1000),
         warrantyStatus: suffix.startsWith("SUPPLIER") ? "EXPIRED" : "ACTIVE",
         issueCategory: "Lỗi vận hành",
         deliveryMethod: "SELF_DROPOFF",
@@ -2293,6 +2293,43 @@ async function main() {
       });
       const existingHistory = await prisma.afterSalesHistory.findFirst({ where: { caseId: warrantyCase.id, toStatus: status, note: "Seed customer1 warranty scenario" }, select: { id: true } });
       if (!existingHistory) await prisma.afterSalesHistory.create({ data: { caseId: warrantyCase.id, toStatus: status, changedBy: userMap["tech@roborock.com"], note: "Seed customer1 warranty scenario", metadata: { demo: true, suffix } } });
+    }
+
+    const customerTicketSeeds = [
+      { key: "general", type: "GENERAL", status: "OPEN", subject: "Hướng dẫn vệ sinh cảm biến", message: "Tôi cần hướng dẫn vệ sinh cảm biến chống rơi của máy.", daysAgo: 8 },
+      { key: "order", type: "ORDER_SUPPORT", status: "SERVICE_REVIEWING", subject: "Kiểm tra phụ kiện trong đơn hàng", message: "Nhờ kiểm tra giúp bộ phụ kiện đi kèm sản phẩm.", daysAgo: 18 },
+      { key: "technical", type: "PRODUCT_FAULT", status: "TECH_REVIEWING", subject: "Máy phát tiếng ồn khi vận hành", message: "Máy có tiếng ồn bất thường khi chuyển sang chế độ làm sạch sâu.", daysAgo: 34 },
+    ];
+    for (const seed of customerTicketSeeds) {
+      const source = `seed:customer1:${seed.key}`;
+      const data = {
+        customerId: demoPosOrderSeed.customerId, branchId: demoPosOrderSeed.branchId, posOrderId: posOrder.id,
+        productId: demoPosOrderSeed.productId, assignedServiceId: userMap["service@roborock.com"],
+        assignedTechId: seed.status === "TECH_REVIEWING" ? userMap["tech@roborock.com"] : null,
+        type: seed.type, status: seed.status, subject: seed.subject, message: seed.message, source,
+        metadata: { demo: true, demoKey: source }, createdAt: orderDateOffset(seed.daysAgo),
+      };
+      const existingTicket = await prisma.customerTicket.findFirst({ where: { customerId: demoPosOrderSeed.customerId, source }, select: { id: true } });
+      const ticket = existingTicket
+        ? await prisma.customerTicket.update({ where: { id: existingTicket.id }, data, select: { id: true } })
+        : await prisma.customerTicket.create({ data, select: { id: true } });
+      const existingTicketHistory = await prisma.customerTicketHistory.findFirst({ where: { ticketId: ticket.id, toStatus: seed.status }, select: { id: true } });
+      if (!existingTicketHistory) await prisma.customerTicketHistory.create({ data: { ticketId: ticket.id, toStatus: seed.status, changedBy: demoPosOrderSeed.customerId, note: seed.message, metadata: { demo: true } } });
+    }
+
+    const customerNotificationSeeds = [
+      ["order-delivered", "Đơn hàng đã giao", "Đơn hàng của bạn đã được giao thành công.", "ORDER", `/orders/${posOrder.id}`],
+      ["support-received", "Đã tiếp nhận yêu cầu hỗ trợ", "Yêu cầu hướng dẫn vệ sinh cảm biến đã được tiếp nhận.", "CUSTOMER_TICKET", "/support?tab=support"],
+      ["support-processing", "Yêu cầu đang được xử lý", "Nhân viên chăm sóc khách hàng đang kiểm tra yêu cầu của bạn.", "CUSTOMER_TICKET", "/support?tab=support"],
+      ["warranty-received", "Đã nhận sản phẩm bảo hành", "Trung tâm kỹ thuật đã nhận sản phẩm của bạn.", "AFTER_SALES_CASE", "/support?tab=warranty"],
+      ["warranty-inspecting", "Sản phẩm đang được kiểm tra", "Kỹ thuật viên đang kiểm tra tình trạng sản phẩm.", "AFTER_SALES_CASE", "/support?tab=warranty"],
+      ["warranty-completed", "Hoàn tất yêu cầu bảo hành", "Một yêu cầu bảo hành của bạn đã hoàn tất.", "AFTER_SALES_CASE", "/support?tab=warranty"],
+    ];
+    for (const [key, title, message, entityType, actionUrl] of customerNotificationSeeds) {
+      const existingNotification = await prisma.notification.findFirst({ where: { userId: demoPosOrderSeed.customerId, title, metadata: { path: ["demoKey"], equals: key } }, select: { id: true } });
+      const notificationData = { userId: demoPosOrderSeed.customerId, title, message, entityType, actionUrl, isRead: key === "order-delivered", metadata: { demo: true, demoKey: key } };
+      if (existingNotification) await prisma.notification.update({ where: { id: existingNotification.id }, data: notificationData });
+      else await prisma.notification.create({ data: notificationData });
     }
   }
 

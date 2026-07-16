@@ -150,8 +150,25 @@ export const CUSTOMER_TICKET_WORKBENCH_SELECT = {
   assignedService: { select: USER_NAME_SELECT },
   assignedTech: { select: USER_NAME_SELECT },
   resolver: { select: USER_NAME_SELECT },
-  order: { select: { id: true, status: true } },
-  posOrder: { select: { id: true, status: true } },
+  order: {
+    select: {
+      id: true,
+      code: true,
+      status: true,
+      paymentMethod: true,
+      shippingAddress: true,
+      createdAt: true,
+      deliveredAt: true,
+    },
+  },
+  posOrder: {
+    select: {
+      id: true,
+      status: true,
+      paymentMethod: true,
+      createdAt: true,
+    },
+  },
   product: { select: PRODUCT_BASIC_SELECT },
 };
 
