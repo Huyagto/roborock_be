@@ -15,3 +15,4 @@ export const receiptSchema = z.object({
 });
 export const evidenceSchema = z.object({ type: z.string().trim().min(2).max(80), url: z.string().trim().url().max(1000) });
 export const receiptActionSchema = z.object({ reason: z.string().trim().max(1000).optional() });
+export const receiptAssignmentSchema = z.object({ warehouseStaffId: z.coerce.number().int().positive() });

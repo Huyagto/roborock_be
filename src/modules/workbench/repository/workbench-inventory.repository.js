@@ -15,6 +15,12 @@ import {
 } from "@/modules/workbench/repository/workbench.selectors.js";
 import { notifyRole, notifyUsers } from "@/modules/workbench/repository/workbench-shared.repository.js";
 
+const WORKBENCH_TRANSACTION_OPTIONS = {
+  isolationLevel: "Serializable",
+  maxWait: 10000,
+  timeout: 30000,
+};
+
 async function listInventory({ branchIds, warehouseId, search }) {
   const rows = await prisma.inventory.findMany({
     where: {
@@ -72,6 +78,7 @@ async function listTransfers({ branchIds, status }) {
       rejectionReason: true,
       rejectedAt: true,
       approvedAt: true,
+      assignedAt: true,
       procurementRequest: { select: { id: true, status: true, note: true } },
       createdAt: true,
       completedAt: true,
@@ -79,6 +86,7 @@ async function listTransfers({ branchIds, status }) {
       toWarehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
       requester: { select: USER_NAME_EMAIL_SELECT },
       approver: { select: USER_NAME_SELECT },
+      assignedBySupervisor: { select: USER_NAME_SELECT },
       receiver: { select: USER_NAME_SELECT },
       items: { select: TRANSFER_ITEM_SELECT },
       discrepancies: { orderBy: { createdAt: "desc" } },
@@ -87,6 +95,110 @@ async function listTransfers({ branchIds, status }) {
     orderBy: { createdAt: "desc" },
     take: 80,
   });
+}
+
+async function listEligibleTransferReceivers(branchId) {
+  return prisma.user.findMany({
+    where: {
+      status: "ACTIVE",
+      role: { name: ROLES.WAREHOUSE_STAFF },
+      branchStaffs: { some: { branchId: Number(branchId) } },
+    },
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      status: true,
+      profiles: { select: { phone: true }, orderBy: { isDefault: "desc" }, take: 1 },
+    },
+    orderBy: [{ fullName: "asc" }, { id: "asc" }],
+  });
+}
+
+async function assignTransferReceiver({ transferId, warehouseStaffId, supervisorId }) {
+  return prisma.$transaction(async (tx) => {
+    const transfer = await tx.transferRequest.findUnique({
+      where: { id: Number(transferId) },
+      include: {
+        fromWarehouse: { include: { branch: true } },
+        toWarehouse: { include: { branch: true } },
+        receiver: { select: USER_NAME_SELECT },
+      },
+    });
+    if (!transfer) throw { status: 404, code: "RESOURCE_NOT_FOUND", message: "Transfer not found" };
+    if (!["IN_TRANSIT", "DESTINATION_RECEIVING"].includes(transfer.status)) {
+      throw { status: 409, code: "INVALID_WORKFLOW_STATE", message: "Transfer is not waiting for a destination receiver" };
+    }
+
+    const warehouseStaff = await tx.user.findFirst({
+      where: {
+        id: Number(warehouseStaffId),
+        status: "ACTIVE",
+        role: { name: ROLES.WAREHOUSE_STAFF },
+        branchStaffs: { some: { branchId: transfer.toWarehouse.branchId } },
+      },
+      select: USER_NAME_EMAIL_SELECT,
+    });
+    if (!warehouseStaff) {
+      throw { status: 400, code: "INVALID_RECEIVING_WAREHOUSE_STAFF", message: "Warehouse staff must be active and belong to the receiving branch" };
+    }
+
+    const previousReceiver = transfer.receiver;
+    const assignedAt = new Date();
+    const updated = await tx.transferRequest.update({
+      where: { id: transfer.id },
+      data: {
+        receivedBy: warehouseStaff.id,
+        assignedBySupervisorId: Number(supervisorId),
+        assignedAt,
+        status: "DESTINATION_RECEIVING",
+        version: { increment: 1 },
+      },
+      select: {
+        id: true,
+        status: true,
+        note: true,
+        createdAt: true,
+        assignedAt: true,
+        fromWarehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+        toWarehouse: { select: WAREHOUSE_WITH_BRANCH_SELECT },
+        requester: { select: USER_NAME_EMAIL_SELECT },
+        approver: { select: USER_NAME_SELECT },
+        assignedBySupervisor: { select: USER_NAME_SELECT },
+        receiver: { select: USER_NAME_EMAIL_SELECT },
+        items: { select: TRANSFER_ITEM_SELECT },
+        discrepancies: { orderBy: { createdAt: "desc" } },
+        movements: { include: { items: { include: { product: { select: PRODUCT_BASIC_SELECT } } } }, orderBy: { createdAt: "asc" } },
+      },
+    });
+
+    await notifyUsers(tx, [warehouseStaff], {
+      title: `Bạn được phân công nhận transfer #${transfer.id}`,
+      message: `Bạn được phân công nhận và kiểm tra lô hàng #${transfer.id} từ ${transfer.fromWarehouse.branch.name}.`,
+      entityType: "TRANSFER_REQUEST",
+      entityId: transfer.id,
+      actionUrl: "/staff/warehouse-staff?section=inboundQueue",
+      metadata: { transferId: transfer.id, receivingBranchId: transfer.toWarehouse.branchId },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        userId: Number(supervisorId),
+        module: "transfer",
+        action: previousReceiver ? "transfer.receiver_reassigned" : "transfer.assign_receiver",
+        description: `Assigned transfer #${transfer.id} receiver to user #${warehouseStaff.id}`,
+        oldValue: { status: transfer.status, receivingWarehouseStaffId: previousReceiver?.id || null },
+        newValue: {
+          status: "DESTINATION_RECEIVING",
+          receivingWarehouseStaffId: warehouseStaff.id,
+          assignedBySupervisorId: Number(supervisorId),
+          fromBranchId: transfer.fromWarehouse.branchId,
+          toBranchId: transfer.toWarehouse.branchId,
+        },
+      },
+    });
+    return updated;
+  }, WORKBENCH_TRANSACTION_OPTIONS);
 }
 
 async function createTransferRequest({ requestedBy, fromWarehouseId, toWarehouseId, note, items }) {
@@ -205,7 +317,7 @@ async function createProcurementInternalTransfer({ procurementRequestId, sourceW
     });
 
     return { procurementRequest, transfer };
-  }, { isolationLevel: "Serializable" });
+  }, WORKBENCH_TRANSACTION_OPTIONS);
 }
 
 async function listInventoryTransactions({ branchIds, warehouseId, search, type }) {
@@ -263,8 +375,8 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
     if (status === "IN_TRANSIT" && !["WAITING_SOURCE_WAREHOUSE", "DISPATCHED"].includes(request.status)) {
       throw { status: 409, code: "INVALID_WORKFLOW_STATE", message: "Transfer is not ready for outbound confirmation" };
     }
-    if (["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(status) && !["IN_TRANSIT", "DESTINATION_RECEIVING", "PARTIALLY_RECEIVED"].includes(request.status)) {
-      throw { status: 409, code: "INVALID_WORKFLOW_STATE", message: "Only an in-transit transfer can be received" };
+    if (["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(status) && !["DESTINATION_RECEIVING", "PARTIALLY_RECEIVED"].includes(request.status)) {
+      throw { status: 409, code: "INVALID_WORKFLOW_STATE", message: "Transfer must be assigned by the receiving supervisor before receipt" };
     }
     if (idempotencyKey && ["IN_TRANSIT", "PARTIALLY_DISPATCHED", "DISPATCHED", "PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(status)) {
       const previous = await tx.transferMovement.findUnique({ where: { idempotencyKey } });
@@ -333,14 +445,14 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         await tx.inventoryTransaction.create({ data: { warehouseId: request.fromWarehouseId, productId: item.productId, type: "TRANSFER_OUT", quantity, transferRequestId: request.id, createdBy: Number(actorId) } });
       }
     }
-    if (["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(status)) {
+    if (["PARTIALLY_RECEIVED", "COMPLETED"].includes(status)) {
       const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "RECEIPT", idempotencyKey: idempotencyKey || `TR-${request.id}-${Date.now()}`, actorId: Number(actorId), note } });
       for (const item of request.items) {
         const input = items.find((row) => Number(row.productId) === item.productId);
         const remaining = Math.max(0, Number(item.dispatchedQuantity) - Number(item.receivedQuantity) - Number(item.missingQuantity));
         const received = Number(input?.quantity ?? remaining);
         const damaged = Number(input?.damagedQuantity || 0);
-        const missing = status === "DISCREPANCY_REPORTED" ? Number(input?.missingQuantity ?? Math.max(0, remaining - received)) : 0;
+        const missing = 0;
         if (received < 0 || damaged > received || received + missing > remaining) throw { status: 409, code: "TRANSFER_RECEIPT_EXCEEDS_IN_TRANSIT", message: "Receipt and missing quantities exceed in-transit remaining quantity" };
         if (status === "COMPLETED" && received !== remaining) throw { status: 409, code: "TRANSFER_REMAINING_NOT_RECEIVED", message: "Use partial receipt or discrepancy before completing transfer" };
         const accepted = Math.max(0, received - damaged);
@@ -385,11 +497,13 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         rejectionReason: true,
         rejectedAt: true,
         approvedAt: true,
+        assignedAt: true,
         procurementRequest: { select: { id: true, status: true } },
         fromWarehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
         toWarehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
         requester: { select: { id: true, fullName: true, email: true } },
         approver: { select: { id: true, fullName: true } },
+        assignedBySupervisor: { select: { id: true, fullName: true } },
         receiver: { select: { id: true, fullName: true } },
         items: { select: { id: true, quantity: true, approvedQuantity: true, dispatchedQuantity: true, receivedQuantity: true, damagedQuantity: true, missingQuantity: true, product: { select: { id: true, name: true, sku: true } } } },
       },
@@ -410,13 +524,13 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
 
     if (status === "IN_TRANSIT" && request.status === "WAITING_SOURCE_WAREHOUSE") {
       await notifyRole(tx, {
-        roleName: ROLES.WAREHOUSE_STAFF,
+        roleName: ROLES.STORE_SUPERVISOR,
         branchId: request.toWarehouse.branchId,
-        title: `Transfer #${request.id} is in transit`,
-        message: `Goods from ${request.fromWarehouse.branch.name} are ready for destination receipt.`,
+        title: `Lô hàng #${request.id} đã sẵn sàng nhận`,
+        message: `Lô hàng #${request.id} đã sẵn sàng nhận. Vui lòng phân công nhân viên kho kiểm tra và xác nhận.`,
         entityType: "TRANSFER_REQUEST",
         entityId: request.id,
-        actionUrl: "/staff/warehouse-staff?section=outboundQueue",
+        actionUrl: "/admin/supervisor?section=approvals&view=branch-transfers",
       });
     }
 
@@ -457,10 +571,22 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         });
       }
       await notifyRole(tx, {
-        roleName: ROLES.WAREHOUSE_STAFF,
+        roleName: ROLES.STORE_SUPERVISOR,
         branchId: request.toWarehouse.branchId,
         title: `Transfer #${request.id} đã hoàn tất`,
         message: `Hàng từ ${request.fromWarehouse.branch.name} đã được ghi nhận về ${request.toWarehouse.branch.name}.`,
+      });
+    }
+
+    if (status === "DISCREPANCY_REPORTED") {
+      await notifyRole(tx, {
+        roleName: ROLES.STORE_SUPERVISOR,
+        branchId: request.toWarehouse.branchId,
+        title: `Lô hàng #${request.id} có vấn đề khi nhận`,
+        message: note || "Warehouse đã báo chênh lệch khi nhận hàng.",
+        entityType: "TRANSFER_REQUEST",
+        entityId: request.id,
+        actionUrl: "/admin/supervisor?section=approvals&view=branch-transfers",
       });
     }
 
@@ -468,7 +594,15 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
       data: {
         userId: Number(actorId),
         module: "transfer",
-        action: `transfer.${String(status).toLowerCase()}`,
+        action: status === "REJECTED"
+          ? "transfer.reject"
+          : status === "IN_TRANSIT"
+            ? "transfer.outbound_confirmed"
+            : status === "COMPLETED"
+              ? "transfer.receipt_confirmed"
+              : status === "DISCREPANCY_REPORTED"
+                ? "transfer.receipt_issue_reported"
+                : `transfer.${String(status).toLowerCase()}`,
         description: `Transfer #${request.id}: ${request.status} -> ${status}`,
         oldValue: { status: request.status },
         newValue: { status, note: note || null },
@@ -476,7 +610,7 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
     });
 
     return updated;
-  }, { isolationLevel: "Serializable" });
+  }, WORKBENCH_TRANSACTION_OPTIONS);
   return result;
 }
 
@@ -1254,7 +1388,7 @@ async function updateProcurementRequestStatus(id, { status, actorId, items, sour
     await tx.auditLog.create({ data: { userId: Number(actorId), module: "procurement", action: `procurement.${String(status).toLowerCase()}`, description: `Procurement #${current.id}: ${current.status} -> ${status}`, oldValue: { status: current.status }, newValue: { status, rejectionReason: rejectionReason || null } } });
 
     return updated;
-  });
+  }, WORKBENCH_TRANSACTION_OPTIONS);
 }
 
 export {
@@ -1277,6 +1411,8 @@ export {
   listStocktakings,
   listSuppliers,
   listTransfers,
+  listEligibleTransferReceivers,
+  assignTransferReceiver,
   updateFaultyProductStatus,
   updateStocktakingStatus,
   updateTransferRequestStatus,

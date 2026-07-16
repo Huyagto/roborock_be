@@ -27,6 +27,7 @@ const transferStatusUpdateSchema = z.object({
   status: z.enum(["WAITING_SOURCE_WAREHOUSE", "APPROVED", "SOURCE_WAREHOUSE_PICKING", "PARTIALLY_DISPATCHED", "DISPATCHED", "IN_TRANSIT", "DESTINATION_RECEIVING", "PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "REJECTED", "COMPLETED", "CANCELLED"]),
   idempotencyKey: z.string().trim().min(8).max(120).optional(),
   note: z.string().trim().max(1000).optional(),
+  issueType: z.enum(["MISSING_ITEMS", "WRONG_ITEMS", "DAMAGED_ITEMS", "OTHER"]).optional(),
   items: z.array(z.object({
     productId: z.coerce.number().int().positive(),
     quantity: z.coerce.number().int().nonnegative(),
@@ -38,6 +39,13 @@ const transferStatusUpdateSchema = z.object({
   if (payload.status === "REJECTED" && (!payload.note || payload.note.trim().length < 3)) {
     ctx.addIssue({ code: "custom", path: ["note"], message: "Rejection reason must contain at least 3 characters" });
   }
+  if (payload.status === "DISCREPANCY_REPORTED" && (!payload.note || payload.note.trim().length < 3)) {
+    ctx.addIssue({ code: "custom", path: ["note"], message: "Issue reason must contain at least 3 characters" });
+  }
+});
+
+const transferReceiverAssignmentSchema = z.object({
+  warehouseStaffId: z.coerce.number().int().positive(),
 });
 
 const transferDiscrepancyResolutionSchema = z.object({
@@ -326,5 +334,6 @@ export {
   stocktakingCreateSchema,
   transferCreateSchema,
   transferDiscrepancyResolutionSchema,
+  transferReceiverAssignmentSchema,
   transferStatusUpdateSchema,
 };

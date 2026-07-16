@@ -1883,6 +1883,75 @@ async function main() {
       deliveredAt: orderDateOffset(5),
       items: [{ slug: "roborock-f25-gen-2", quantity: 1, price: 9490000 }],
     },
+    {
+      customerEmail: "customer1@gmail.com",
+      branchName: "Chi Nhánh Bến Nghé",
+      status: "DELIVERED",
+      paymentMethod: "BANK_TRANSFER",
+      paymentStatus: "SUCCEEDED",
+      paymentTransactionCode: "SEED-WARRANTY-EXPIRED-C1-001",
+      shippingFee: 30000,
+      shippingProvider: "GHN",
+      shippingOrderCode: "GHN-SEED-WARRANTY-EXPIRED-C1-001",
+      trackingNumber: "GHN-WARRANTY-C1-001",
+      trackingUrl: "https://roborock.com.vn/orders/warranty-expired-c1-001",
+      shippingAddress:
+        "Nguyen Van A | 0901111222 | Chung cư Landmark | 123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh",
+      note: "[seed-warranty-expired] Đơn hết hạn bảo hành 1 cho customer1",
+      createdAt: new Date("2020-01-10T08:00:00.000Z"),
+      confirmedAt: new Date("2020-01-11T08:00:00.000Z"),
+      packedAt: new Date("2020-01-12T08:00:00.000Z"),
+      shippedAt: new Date("2020-01-13T08:00:00.000Z"),
+      deliveredAt: new Date("2020-01-15T08:00:00.000Z"),
+      paidAt: new Date("2020-01-11T08:00:00.000Z"),
+      items: [{ slug: "roborock-f25-rt-gen-2", quantity: 1, price: 7490000 }],
+    },
+    {
+      customerEmail: "customer1@gmail.com",
+      branchName: "Chi Nhánh Tân Hưng",
+      status: "DELIVERED",
+      paymentMethod: "VNPAY",
+      paymentStatus: "SUCCEEDED",
+      paymentTransactionCode: "SEED-WARRANTY-EXPIRED-C1-002",
+      shippingFee: 35000,
+      shippingProvider: "GHTK",
+      shippingOrderCode: "GHTK-SEED-WARRANTY-EXPIRED-C1-002",
+      trackingNumber: "GHTK-WARRANTY-C1-002",
+      trackingUrl: "https://roborock.com.vn/orders/warranty-expired-c1-002",
+      shippingAddress:
+        "Nguyen Van A | 0901111222 | Nhà riêng | 88 Nguyễn Thị Thập, Phường Tân Hưng, Thành phố Hồ Chí Minh",
+      note: "[seed-warranty-expired] Đơn hết hạn bảo hành 2 cho customer1",
+      createdAt: new Date("2020-07-20T08:00:00.000Z"),
+      confirmedAt: new Date("2020-07-21T08:00:00.000Z"),
+      packedAt: new Date("2020-07-22T08:00:00.000Z"),
+      shippedAt: new Date("2020-07-23T08:00:00.000Z"),
+      deliveredAt: new Date("2020-07-25T08:00:00.000Z"),
+      paidAt: new Date("2020-07-21T08:00:00.000Z"),
+      items: [{ slug: "roborock-qrevo-edge-2", quantity: 1, price: 24990000 }],
+    },
+    {
+      customerEmail: "customer2@gmail.com",
+      branchName: "Chi Nhánh Bến Nghé",
+      status: "DELIVERED",
+      paymentMethod: "BANK_TRANSFER",
+      paymentStatus: "SUCCEEDED",
+      paymentTransactionCode: "SEED-WARRANTY-ACTIVE-C2-001",
+      shippingFee: 25000,
+      shippingProvider: "JNT",
+      shippingOrderCode: "JNT-SEED-WARRANTY-ACTIVE-C2-001",
+      trackingNumber: "JNT-WARRANTY-C2-001",
+      trackingUrl: "https://roborock.com.vn/orders/warranty-active-c2-001",
+      shippingAddress:
+        "Tran Thi B | 0903333444 | Văn phòng | 12 Lê Lợi, Phường Bến Nghé, Thành phố Hồ Chí Minh",
+      note: "[seed-warranty-active] Đơn còn hạn bảo hành cho customer2",
+      createdAt: orderDateOffset(35),
+      confirmedAt: orderDateOffset(33),
+      packedAt: orderDateOffset(32),
+      shippedAt: orderDateOffset(31),
+      deliveredAt: orderDateOffset(30),
+      paidAt: orderDateOffset(33),
+      items: [{ slug: "roborock-f25-gen-2", quantity: 1, price: 9490000 }],
+    },
   ];
 
   for (const [demoOrderIndex, demoOrder] of demoOnlineOrders.entries()) {
@@ -1919,6 +1988,8 @@ async function main() {
       trackingUrl: demoOrder.trackingUrl || null,
       trackingNumber: demoOrder.trackingNumber || null,
       note: demoOrder.note,
+      ...(demoOrder.confirmedAt ? { confirmedAt: demoOrder.confirmedAt } : {}),
+      ...(demoOrder.packedAt ? { packedAt: demoOrder.packedAt } : {}),
       shippedAt: demoOrder.shippedAt || null,
       deliveredAt: demoOrder.deliveredAt || null,
       createdAt: demoOrder.createdAt,
@@ -1993,7 +2064,12 @@ async function main() {
       method: demoOrder.paymentMethod,
       amount: totalAmount,
       status: demoOrder.paymentStatus,
-      paidAt: demoOrder.paymentStatus === "SUCCEEDED" ? demoOrder.createdAt : null,
+      ...(demoOrder.paymentTransactionCode
+        ? { transactionCode: demoOrder.paymentTransactionCode }
+        : {}),
+      paidAt: demoOrder.paymentStatus === "SUCCEEDED"
+        ? demoOrder.paidAt || demoOrder.createdAt
+        : null,
     };
     if (payment) {
       await prisma.payment.update({ where: { id: payment.id }, data: paymentData });
@@ -2040,7 +2116,9 @@ async function main() {
           oldStatus: "PENDING_CONFIRMATION",
           newStatus: demoOrder.status,
           changedBy,
-          changedAt: demoOrder.shippedAt || demoOrder.deliveredAt || demoOrder.createdAt,
+          changedAt: demoOrder.status === "DELIVERED"
+            ? demoOrder.deliveredAt || demoOrder.createdAt
+            : demoOrder.shippedAt || demoOrder.createdAt,
       };
       if (progressHistory) {
         await prisma.orderStatusHistory.update({

@@ -9,5 +9,7 @@ router.get("/:id", requireAnyPermission("purchase_order.read", "goods_receipt.re
 router.post("/:id/actions/:action", requireAnyPermission("purchase_order.read", "purchase_order.send", "purchase_order.confirm"), validate(validation.actionSchema), controller.action);
 router.post("/:id/receipts", requireAnyPermission("goods_receipt.create"), validate(validation.receiptSchema), controller.createReceipt);
 router.post("/:id/receipts/:receiptId/evidence", requireAnyPermission("goods_receipt.create", "goods_receipt.qc"), validate(validation.evidenceSchema), controller.addReceiptEvidence);
+router.get("/:id/receipts/:receiptId/receiver-options", requireAnyPermission("workflow.approve"), controller.receiptReceiverOptions);
+router.patch("/:id/receipts/:receiptId/assign-receiver", requireAnyPermission("workflow.approve"), validate(validation.receiptAssignmentSchema), controller.assignReceiptReceiver);
 router.post("/:id/receipts/:receiptId/actions/:action", requireAnyPermission("goods_receipt.count", "goods_receipt.qc", "goods_receipt.post"), validate(validation.receiptActionSchema), controller.receiptAction);
 export default router;
