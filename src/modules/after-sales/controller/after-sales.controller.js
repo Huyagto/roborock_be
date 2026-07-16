@@ -37,3 +37,6 @@ export const returnExternalRepair = wrap("Robot returned from external repair", 
 export const deliverExternalRepair = wrap("Robot delivered to customer", (req) => service.deliverExternalRepair(req.user.id, req.params.id, req.validated));
 export const handoverExternalRepairToWarehouse = wrap("Robot handed over to warehouse", (req) => service.handoverExternalRepairToWarehouse(req.user.id, req.params.id, req.validated));
 export const receiveExternalRepairAtWarehouse = wrap("Warehouse received robot from Technical", (req) => service.receiveExternalRepairAtWarehouse(req.user.id, req.params.id, req.validated));
+export const lookupWalkInCustomer = wrap("Customer found", (req) => service.lookupWalkInCustomer(req.user.id, req.validated.q));
+export const listWalkInCustomerOrders = wrap("Customer orders retrieved", (req) => service.listWalkInCustomerOrders(req.user.id, req.validated.customerId));
+export const createWalkInRepair = wrap("Walk-in repair created", (req) => service.createWalkInRepair(req.user.id, req.validated), 201);

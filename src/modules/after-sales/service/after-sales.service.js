@@ -7,6 +7,7 @@ import { buildWarrantyCoverage } from "../domain/warranty-coverage.js";
 import { canStartInspection, resolveInspectionStatus } from "../domain/warranty-workflow.policy.js";
 import { assertSupervisorReplacementDecision, assertWarehouseReplacementIssue } from "../domain/warranty-replacement.policy.js";
 import { EXTERNAL_REPAIR_VISIBLE_STATUSES, getExternalRepairDecisionConfig, resolveExternalRepairCustodyAction, resolveExternalRepairDecision, resolveWarehouseExternalRepairAction } from "../domain/external-repair.policy.js";
+import { classifyCustomerLookup } from "../domain/walk-in-repair.js";
 
 const detail = { history: { orderBy: { createdAt: "asc" } }, refunds: { orderBy: { createdAt: "desc" } }, evidence: { orderBy: { createdAt: "desc" } }, replacement: true, faultyProduct: true, externalRepair: true };
 const terminalStatuses = ["COMPLETED", "REJECTED", "CANCELLED"];
@@ -25,8 +26,8 @@ async function attachProducts(rows) {
   ]).filter(Boolean))];
   const [products, orders, posOrders, customers, branches, staff] = await Promise.all([
     prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, sku: true, thumbnail: true } }),
-    prisma.order.findMany({ where: { id: { in: orderIds } }, select: { id: true, code: true, createdAt: true } }),
-    prisma.posOrder.findMany({ where: { id: { in: posOrderIds } }, select: { id: true, createdAt: true } }),
+    prisma.order.findMany({ where: { id: { in: orderIds } }, select: { id: true, code: true, createdAt: true, branch: { select: { id: true, name: true } } } }),
+    prisma.posOrder.findMany({ where: { id: { in: posOrderIds } }, select: { id: true, createdAt: true, branch: { select: { id: true, name: true } } } }),
     prisma.user.findMany({ where: { id: { in: customerIds } }, select: { id: true, fullName: true, email: true, profiles: { select: { phone: true, address: true }, orderBy: { isDefault: "desc" }, take: 1 } } }),
     prisma.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true, address: true, phone: true, openingHours: true } }),
     prisma.user.findMany({ where: { id: { in: staffIds } }, select: { id: true, fullName: true, email: true, role: { select: { name: true } } } }),
@@ -51,6 +52,68 @@ async function attachProducts(rows) {
   return Array.isArray(rows) ? enriched : enriched[0];
 }
 async function actor(id) { const user = await prisma.user.findUnique({ where: { id: Number(id) }, select: { role: { select: { name: true } }, branchStaffs: { select: { branchId: true } }, managedBranches: { select: { id: true } } } }); if (!user) throw { status: 401, message: "Unauthorized" }; const global = ["SYSTEM_ADMIN", "OPERATIONS_MANAGER", "BOD"].includes(user.role.name); return { role: user.role.name, branches: global ? null : [...new Set([...user.branchStaffs.map((item) => item.branchId), ...user.managedBranches.map((item) => item.id)])] }; }
+
+async function technicalWalkInActor(userId) {
+  const user = await prisma.user.findUnique({ where: { id: Number(userId) }, select: { id: true, status: true, role: { select: { name: true } }, branchStaffs: { where: { branch: { status: "ACTIVE" } }, select: { branch: { select: { id: true, name: true } } } } } });
+  if (!user || user.status !== "ACTIVE" || user.role?.name !== ROLES.TECHNICAL_STAFF) throw { status: 403, code: "TECHNICAL_WALK_IN_DENIED", message: "Only active Technical staff can use walk-in repair" };
+  const branches = [...new Map(user.branchStaffs.map(({ branch }) => [branch.id, branch])).values()];
+  if (branches.length !== 1) throw { status: 409, code: "TECHNICAL_BRANCH_AMBIGUOUS", message: "Technical staff must belong to exactly one active branch" };
+  return { user, branch: branches[0] };
+}
+
+function customerLookupResult(customer) {
+  const profile = customer.profiles?.find((item) => item.isDefault) || customer.profiles?.[0] || null;
+  return { id: customer.id, fullName: customer.fullName, email: customer.email, phone: profile?.phone || null, address: profile?.address || null, status: customer.status };
+}
+
+async function lookupWalkInCustomer(userId, query) {
+  await technicalWalkInActor(userId);
+  const lookup = classifyCustomerLookup(query);
+  let customerIds = [];
+  if (lookup.type === "email") {
+    const matches = await prisma.user.findMany({ where: { email: { equals: lookup.value, mode: "insensitive" }, deletedAt: null, role: { name: "CUSTOMER" } }, select: { id: true }, take: 2 });
+    customerIds = matches.map((item) => item.id);
+  } else {
+    const matches = await prisma.$queryRaw`
+      SELECT DISTINCT u.id
+      FROM users u
+      JOIN roles r ON r.id = u.role_id
+      JOIN profiles p ON p.user_id = u.id
+      WHERE u.deleted_at IS NULL
+        AND r.name = 'CUSTOMER'
+        AND CASE
+          WHEN regexp_replace(p.phone, '[^0-9+]', '', 'g') LIKE '+84%' THEN '0' || substring(regexp_replace(p.phone, '[^0-9+]', '', 'g') FROM 4)
+          WHEN regexp_replace(p.phone, '[^0-9+]', '', 'g') LIKE '84%' THEN '0' || substring(regexp_replace(p.phone, '[^0-9+]', '', 'g') FROM 3)
+          ELSE regexp_replace(p.phone, '[^0-9+]', '', 'g')
+        END = ${lookup.value}
+      LIMIT 2
+    `;
+    customerIds = matches.map((item) => Number(item.id));
+  }
+  if (!customerIds.length) throw { status: 404, code: "CUSTOMER_NOT_FOUND", message: "Không tìm thấy khách hàng theo email hoặc số điện thoại này" };
+  if (customerIds.length > 1) throw { status: 409, code: "CUSTOMER_CONTACT_DUPLICATED", message: "Có nhiều khách hàng trùng thông tin liên hệ; cần xử lý dữ liệu trước khi tiếp tục" };
+  const customer = await prisma.user.findUnique({ where: { id: customerIds[0] }, select: { id: true, fullName: true, email: true, status: true, profiles: { select: { phone: true, address: true, isDefault: true }, orderBy: [{ isDefault: "desc" }, { id: "asc" }] } } });
+  return customerLookupResult(customer);
+}
+
+async function listWalkInCustomerOrders(userId, customerId) {
+  await technicalWalkInActor(userId);
+  const customer = await prisma.user.findFirst({ where: { id: Number(customerId), deletedAt: null, role: { name: "CUSTOMER" } }, select: { id: true } });
+  if (!customer) throw { status: 404, code: "CUSTOMER_NOT_FOUND", message: "Customer not found" };
+  const paidStatuses = ["SUCCEEDED", "PARTIALLY_REFUNDED"];
+  const [onlineOrders, posOrders] = await Promise.all([
+    prisma.order.findMany({ where: { customerId: customer.id, status: "DELIVERED", payments: { some: { status: { in: paidStatuses } } } }, select: { id: true, code: true, status: true, totalAmount: true, deliveredAt: true, createdAt: true, branch: { select: { id: true, name: true } }, items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } } } } }, orderBy: { deliveredAt: "desc" } }),
+    prisma.posOrder.findMany({ where: { customerId: customer.id, status: "COMPLETED", payments: { some: { status: { in: paidStatuses } } } }, select: { id: true, status: true, totalAmount: true, createdAt: true, branch: { select: { id: true, name: true } }, items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } } } } }, orderBy: { createdAt: "desc" } }),
+  ]);
+  const mapOrder = (sourceType, order) => {
+    const completedAt = sourceType === "ONLINE" ? order.deliveredAt || order.createdAt : order.createdAt;
+    return { sourceType, id: order.id, code: sourceType === "ONLINE" ? order.code : `POS-${order.id}`, status: order.status, totalAmount: Number(order.totalAmount), completedAt, branch: order.branch, items: order.items.map((item) => {
+      const coverage = buildWarrantyCoverage(completedAt, item.product.warrantyMonths ?? 24);
+      return { ...item, price: Number(item.price), coverage: { ...coverage, mainDevice: { ...coverage.mainDevice, daysRemaining: Math.ceil((new Date(coverage.mainDevice.expiresAt).getTime() - Date.now()) / 86_400_000) } } };
+    }) };
+  };
+  return [...onlineOrders.map((order) => mapOrder("ONLINE", order)), ...posOrders.map((order) => mapOrder("POS", order))].sort((left, right) => new Date(right.completedAt) - new Date(left.completedAt));
+}
 function afterSalesVisibility(scope) {
   // Service handles complaint tickets; warranty/return/exchange cases belong to Tech.
   if (scope.role === ROLES.CUSTOMER_SERVICE_STAFF) return { id: -1 };
@@ -99,18 +162,21 @@ function assertWarranty(product, componentType, startAt) {
 
 async function create(userId, payload) {
   const scope = await actor(userId);
+  const isWalkIn = payload.__source === "TECHNICAL_WALK_IN";
   if (scope.role === "CUSTOMER" && Number(payload.customerId) !== Number(userId)) {
     throw { status: 403, code: "PERMISSION_DENIED", message: "Customer can only create an after-sales case for their own account" };
   }
-  let branchId; let item; let order; let itemFilter; let warrantyStart;
+  let branchId; let purchaseBranchId; let item; let order; let itemFilter; let warrantyStart;
   if (payload.orderId) {
-    order = await prisma.order.findFirst({ where: { id: Number(payload.orderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true } } } });
+    order = await prisma.order.findFirst({ where: { id: Number(payload.orderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true } }, payments: { select: { status: true } } } });
     if (!order || order.status !== "DELIVERED") throw { status: 400, message: "Online order must be delivered" };
-    item = order.items.find((row) => row.id === Number(payload.orderItemId)); branchId = order.branchId; itemFilter = { orderItemId: Number(payload.orderItemId) }; warrantyStart = order.deliveredAt || order.updatedAt || order.createdAt;
+    if (isWalkIn && !order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(payment.status))) throw { status: 400, code: "ORDER_NOT_PAID", message: "Online order must have a successful payment" };
+    item = order.items.find((row) => row.id === Number(payload.orderItemId)); purchaseBranchId = order.branchId; branchId = isWalkIn ? Number(payload.__assignedBranchId) : order.branchId; itemFilter = { orderItemId: Number(payload.orderItemId) }; warrantyStart = order.deliveredAt || order.updatedAt || order.createdAt;
   } else {
-    order = await prisma.posOrder.findFirst({ where: { id: Number(payload.posOrderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true } } } });
+    order = await prisma.posOrder.findFirst({ where: { id: Number(payload.posOrderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true } }, payments: { select: { status: true } } } });
     if (!order || order.status !== "COMPLETED") throw { status: 400, message: "POS order must be completed before after-sales" };
-    item = order.items.find((row) => row.id === Number(payload.posOrderItemId)); branchId = order.branchId; itemFilter = { posOrderItemId: Number(payload.posOrderItemId) }; warrantyStart = order.createdAt;
+    if (isWalkIn && !order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(payment.status))) throw { status: 400, code: "ORDER_NOT_PAID", message: "POS order must have a successful payment" };
+    item = order.items.find((row) => row.id === Number(payload.posOrderItemId)); purchaseBranchId = order.branchId; branchId = isWalkIn ? Number(payload.__assignedBranchId) : order.branchId; itemFilter = { posOrderItemId: Number(payload.posOrderItemId) }; warrantyStart = order.createdAt;
   }
   if (scope.role !== "CUSTOMER" && scope.branches && !scope.branches.includes(Number(branchId))) {
     throw { status: 403, code: "BRANCH_SCOPE_DENIED", message: "Order is outside the staff member's assigned branch" };
@@ -122,7 +188,9 @@ async function create(userId, payload) {
   if (payload.type === "EXCHANGE" && payload.componentType === "MAIN_DEVICE" && !payload.serialNumber) throw { status: 400, code: "SERIAL_REQUIRED", message: "Serial is required for a main-device exchange" };
   if (payload.type === "EXCHANGE" && exchangeExpiresAt < new Date()) throw { status: 400, code: "EXCHANGE_WINDOW_EXPIRED", message: "The 15-day replacement window has expired" };
   if (payload.type === "EXCHANGE" && payload.originalBoxIntact !== true) throw { status: 400, code: "ORIGINAL_BOX_REQUIRED", message: "An intact original box is required for replacement" };
+  const activeCase = await prisma.afterSalesCase.findFirst({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, select: { id: true, code: true }, orderBy: { requestedAt: "desc" } });
   const claimed = await prisma.afterSalesCase.aggregate({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, _sum: { requestedQuantity: true } });
+  if (activeCase && (isWalkIn || Number(claimed._sum.requestedQuantity || 0) + Number(payload.requestedQuantity) > Number(item.quantity))) throw { status: 409, code: "AFTER_SALES_ACTIVE_CASE_EXISTS", message: `Sản phẩm đang có phiếu xử lý ${activeCase.code}`, details: { caseId: activeCase.id, caseCode: activeCase.code } };
   if (Number(claimed._sum.requestedQuantity || 0) + Number(payload.requestedQuantity) > Number(item.quantity)) throw { status: 409, code: "AFTER_SALES_QUANTITY_EXCEEDED", message: "Sản phẩm này đang có yêu cầu hậu mãi chưa hoàn tất" };
   let serialVerified = false;
   if (payload.serialNumber) {
@@ -140,15 +208,71 @@ async function create(userId, payload) {
       const activeSerial = await tx.afterSalesCase.findFirst({ where: { serialNumber: payload.serialNumber, status: { notIn: terminalStatuses } }, select: { id: true } });
       if (activeSerial) throw { status: 409, code: "SERIAL_ALREADY_IN_ACTIVE_CASE", message: "Serial này đang thuộc một yêu cầu hậu mãi chưa hoàn tất" };
     }
-    const assignedTech = payload.type === "WARRANTY" ? await tx.user.findFirst({ where: { status: "ACTIVE", role: { name: "TECHNICAL_STAFF" }, branchStaffs: { some: { branchId } } }, select: { id: true }, orderBy: { id: "asc" } }) : null;
-    const initialStatus = payload.type === "WARRANTY" ? "WAITING_FOR_PRODUCT" : "SUBMITTED";
-    const created = await tx.afterSalesCase.create({ data: { code: `AS-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ticketId: payload.ticketId, customerId: payload.customerId, branchId, orderId: payload.orderId, posOrderId: payload.posOrderId, orderItemId: payload.orderItemId, posOrderItemId: payload.posOrderItemId, productId: payload.productId, type: payload.type, componentType: payload.componentType, status: initialStatus, requestedQuantity: payload.requestedQuantity, serialNumber: payload.serialNumber, issueCategory: payload.issueCategory, deliveryMethod: payload.deliveryMethod, shippingPayer: payload.shippingPayer, warrantyStartDate: warranty.warrantyStartedAt ? new Date(warranty.warrantyStartedAt) : null, warrantyEndDate: warranty.warrantyExpiresAt ? new Date(warranty.warrantyExpiresAt) : null, warrantyStatus: warranty.warrantyStatus || "UNKNOWN", assignedTechId: assignedTech?.id, reason: payload.reason, inspectionDueAt: addBusinessDays(now, 3), resolutionDueAt: addBusinessDays(now, 13), policySnapshot: { version: "ROBOROCK_VN_2026_07", sourceUrl: "https://roborock.com.vn/pages/chinh-sach-bao-hanh-doi-tra", orderStatus: order.status, purchaseAt: purchaseAt.toISOString(), unitPrice: Number(item.price), capturedAt: now.toISOString(), serialVerified, originalBoxIntact: payload.originalBoxIntact ?? null, sealIntact: payload.sealIntact ?? null, unauthorizedRepair: payload.unauthorizedRepair ?? null, exchangeDays: 15, exchangeExpiresAt: exchangeExpiresAt.toISOString(), requiresExceptionApproval: payload.type === "RETURN", ...warranty }, history: { create: { toStatus: initialStatus, changedBy: Number(userId), note: payload.reason } } }, include: detail });
+    const assignedTech = isWalkIn ? { id: Number(payload.__assignedTechId) } : payload.type === "WARRANTY" ? await tx.user.findFirst({ where: { status: "ACTIVE", role: { name: "TECHNICAL_STAFF" }, branchStaffs: { some: { branchId } } }, select: { id: true }, orderBy: { id: "asc" } }) : null;
+    const initialStatus = isWalkIn ? "PRODUCT_RECEIVED" : payload.type === "WARRANTY" ? "WAITING_FOR_PRODUCT" : "SUBMITTED";
+    const created = await tx.afterSalesCase.create({ data: {
+      code: `AS-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ticketId: payload.ticketId,
+      customerId: payload.customerId,
+      branchId,
+      orderId: payload.orderId,
+      posOrderId: payload.posOrderId,
+      orderItemId: payload.orderItemId,
+      posOrderItemId: payload.posOrderItemId,
+      productId: payload.productId,
+      type: payload.type,
+      componentType: payload.componentType,
+      status: initialStatus,
+      requestedQuantity: payload.requestedQuantity,
+      acceptedQuantity: isWalkIn ? payload.requestedQuantity : 0,
+      serialNumber: payload.serialNumber,
+      serialVerification: isWalkIn ? "MATCHED" : "PENDING",
+      issueCategory: payload.issueCategory,
+      deliveryMethod: isWalkIn ? "SELF_DROPOFF" : payload.deliveryMethod,
+      shippingPayer: payload.shippingPayer,
+      receivedCondition: isWalkIn ? payload.__receivedCondition : undefined,
+      receivedAccessories: isWalkIn ? payload.__receivedAccessories : undefined,
+      warrantyStartDate: warranty.warrantyStartedAt ? new Date(warranty.warrantyStartedAt) : null,
+      warrantyEndDate: warranty.warrantyExpiresAt ? new Date(warranty.warrantyExpiresAt) : null,
+      warrantyStatus: warranty.warrantyStatus || "UNKNOWN",
+      assignedTechId: assignedTech?.id,
+      receivedBy: isWalkIn ? Number(userId) : undefined,
+      receivedAt: isWalkIn ? now : undefined,
+      reason: payload.reason,
+      inspectionDueAt: addBusinessDays(now, 3),
+      resolutionDueAt: addBusinessDays(now, 13),
+      policySnapshot: {
+        version: "ROBOROCK_VN_2026_07",
+        sourceUrl: "https://roborock.com.vn/pages/chinh-sach-bao-hanh-doi-tra",
+        source: isWalkIn ? "TECHNICAL_WALK_IN" : "CUSTOMER_ONLINE",
+        intakeMethod: isWalkIn ? "BRING_TO_BRANCH" : payload.deliveryMethod,
+        purchaseBranchId,
+        assignedBranchId: branchId,
+        createdById: Number(userId),
+        receivedByTechnicalId: isWalkIn ? Number(userId) : null,
+        intakeNote: isWalkIn ? payload.__intakeNote || null : null,
+        orderStatus: order.status,
+        purchaseAt: purchaseAt.toISOString(),
+        unitPrice: Number(item.price),
+        capturedAt: now.toISOString(),
+        serialVerified: isWalkIn || serialVerified,
+        originalBoxIntact: payload.originalBoxIntact ?? null,
+        sealIntact: payload.sealIntact ?? null,
+        unauthorizedRepair: payload.unauthorizedRepair ?? null,
+        exchangeDays: 15,
+        exchangeExpiresAt: exchangeExpiresAt.toISOString(),
+        requiresExceptionApproval: payload.type === "RETURN",
+        ...warranty,
+      },
+      history: { create: { toStatus: initialStatus, changedBy: Number(userId), note: isWalkIn ? "Technical tiếp nhận sản phẩm trực tiếp tại chi nhánh" : payload.reason } },
+    }, include: detail });
     if (assignedTech) {
       await tx.notification.create({ data: { userId: assignedTech.id, title: "Yêu cầu bảo hành mới", message: `${created.code} đang chờ tiếp nhận sản phẩm`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff" } });
     } else {
       await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId, title: "Yêu cầu bảo hành mới chưa được phân công", message: `${created.code} cần Technical tiếp nhận`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff" });
     }
-    await tx.auditLog.create({ data: { userId: Number(userId), module: "after_sales", action: "CREATE", description: `Created ${created.code}`, newValue: { id: created.id, status: initialStatus, type: payload.type } } });
+    await tx.auditLog.create({ data: { userId: Number(userId), module: "after_sales", action: "CREATE", description: `Created ${created.code}`, newValue: { id: created.id, status: initialStatus, type: payload.type, source: isWalkIn ? "TECHNICAL_WALK_IN" : "CUSTOMER_ONLINE" } } });
+    if (isWalkIn) await tx.notification.create({ data: { userId: Number(payload.customerId), title: "Chi nhánh đã tiếp nhận sản phẩm", message: `Chi nhánh ${payload.__assignedBranchName} đã tiếp nhận sản phẩm và tạo phiếu ${created.code}.`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: `/support/after-sales?id=${created.id}` } });
     return created;
   }, { isolationLevel: "Serializable" });
 }
@@ -270,6 +394,30 @@ async function listWarrantyItems(userId) {
   return rows.sort((left, right) => new Date(right.purchaseAt) - new Date(left.purchaseAt));
 }
 async function getSelf(userId, id) { const row = await prisma.afterSalesCase.findFirst({ where: { id: Number(id), customerId: Number(userId) }, include: detail }); if (!row) throw { status: 404, code: "AFTER_SALES_NOT_FOUND", message: "After-sales case not found" }; return attachProducts(row); }
+async function createWalkInRepair(userId, payload) {
+  const { user, branch } = await technicalWalkInActor(userId);
+  return create(userId, {
+    customerId: payload.customerId,
+    orderId: payload.orderId,
+    posOrderId: payload.posOrderId,
+    orderItemId: payload.orderItemId,
+    posOrderItemId: payload.posOrderItemId,
+    productId: payload.productId,
+    type: "WARRANTY",
+    componentType: "MAIN_DEVICE",
+    requestedQuantity: 1,
+    issueCategory: payload.issueCategory,
+    reason: payload.reason,
+    deliveryMethod: "SELF_DROPOFF",
+    __source: "TECHNICAL_WALK_IN",
+    __assignedBranchId: branch.id,
+    __assignedBranchName: branch.name,
+    __assignedTechId: user.id,
+    __receivedCondition: payload.receivedCondition,
+    __receivedAccessories: payload.receivedAccessories,
+    __intakeNote: payload.intakeNote,
+  });
+}
 async function createSelf(userId, payload) { return create(userId, { ...payload, customerId: Number(userId) }); }
 async function addSelfEvidence(userId, id, payload) { await getSelf(userId, id); return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }
 async function createReplacement(userId, id, payload) {
@@ -659,4 +807,4 @@ async function confirmWarrantyHandover(userId, id) {
   });
 }
 
-export { action, addEvidence, addSelfEvidence, approveWarrantyReplacement, confirmWarrantyHandover, create, createSelf, createReplacement, decideExternalRepair, deliverExternalRepair, dispatchWarrantySupplier, get, getSelf, handoverExternalRepairToWarehouse, issueWarrantyReplacement, list, listSelf, listWarrantyItems, receiveExternalRepairAtWarehouse, receiveWarrantyProduct, refund, requestExternalRepair, returnExternalRepair, sendExternalRepair, startWarrantyInspection, submitWarrantyInspection, supplierConsent, uploadEvidenceImage };
+export { action, addEvidence, addSelfEvidence, approveWarrantyReplacement, confirmWarrantyHandover, create, createSelf, createReplacement, createWalkInRepair, decideExternalRepair, deliverExternalRepair, dispatchWarrantySupplier, get, getSelf, handoverExternalRepairToWarehouse, issueWarrantyReplacement, list, listSelf, listWalkInCustomerOrders, listWarrantyItems, lookupWalkInCustomer, receiveExternalRepairAtWarehouse, receiveWarrantyProduct, refund, requestExternalRepair, returnExternalRepair, sendExternalRepair, startWarrantyInspection, submitWarrantyInspection, supplierConsent, uploadEvidenceImage };

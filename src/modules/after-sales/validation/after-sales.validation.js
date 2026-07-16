@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { WARRANTY_FAULT_CODES, WARRANTY_INSPECTION_CHECKS } from "../domain/warranty-workflow.policy.js";
 export const listSchema = z.object({ status: z.string().optional(), type: z.string().optional(), flow: z.enum(["externalRepair"]).optional(), limit: z.coerce.number().int().min(1).max(200).default(100) });
+export const walkInLookupSchema = z.object({ q: z.string().trim().min(3).max(120) });
+export const walkInOrdersSchema = z.object({ customerId: z.coerce.number().int().positive() });
 const sourceFields = { ticketId: z.coerce.number().int().positive().optional(), orderId: z.coerce.number().int().positive().optional(), posOrderId: z.coerce.number().int().positive().optional(), orderItemId: z.coerce.number().int().positive().optional(), posOrderItemId: z.coerce.number().int().positive().optional(), productId: z.coerce.number().int().positive(), type: z.enum(["RETURN", "EXCHANGE", "WARRANTY"]), componentType: z.enum(["MAIN_DEVICE", "BATTERY", "ACCESSORY"]).default("MAIN_DEVICE"), requestedQuantity: z.coerce.number().int().positive(), serialNumber: z.string().trim().max(120).optional(), issueCategory: z.string().trim().max(100).optional(), deliveryMethod: z.enum(["SELF_DROPOFF", "CARRIER_PICKUP"]).optional(), shippingPayer: z.string().trim().max(50).optional(), originalBoxIntact: z.boolean().optional(), sealIntact: z.boolean().optional(), unauthorizedRepair: z.boolean().optional(), reason: z.string().trim().min(3).max(2000) };
 const validateSource = (schema) => schema.refine((value) => Boolean(value.orderId) !== Boolean(value.posOrderId), "Exactly one order source is required").refine((value) => Boolean(value.orderItemId) !== Boolean(value.posOrderItemId), "Exactly one order item source is required");
 export const createSchema = validateSource(z.object({ customerId: z.coerce.number().int().positive(), ...sourceFields }));
@@ -22,3 +24,18 @@ export const externalRepairCustodySchema = z.object({ note: z.string().trim().ma
 export const externalRepairSendSchema = z.object({ sentExternalAt: z.coerce.date().optional(), note: z.string().trim().max(2000).optional() });
 export const externalRepairReturnSchema = z.object({ returnedFromExternalAt: z.coerce.date().optional(), externalRepairResult: z.string().trim().min(3).max(3000), actualRepairCost: z.coerce.number().nonnegative().optional(), note: z.string().trim().max(2000).optional() });
 export const externalRepairDeliverySchema = z.object({ note: z.string().trim().max(2000).optional() });
+export const walkInCreateSchema = validateSource(z.object({
+  customerId: z.coerce.number().int().positive(),
+  orderId: z.coerce.number().int().positive().optional(),
+  posOrderId: z.coerce.number().int().positive().optional(),
+  orderItemId: z.coerce.number().int().positive().optional(),
+  posOrderItemId: z.coerce.number().int().positive().optional(),
+  productId: z.coerce.number().int().positive(),
+  requestedQuantity: z.literal(1).default(1),
+  issueCategory: z.string().trim().min(3).max(100),
+  reason: z.string().trim().min(3).max(2000),
+  receivedCondition: z.string().trim().min(3).max(2000),
+  receivedAccessories: z.array(z.string().trim().min(1).max(100)).max(30).default([]),
+  intakeNote: z.string().trim().max(2000).optional(),
+  confirmedBringToBranch: z.literal(true),
+}));
