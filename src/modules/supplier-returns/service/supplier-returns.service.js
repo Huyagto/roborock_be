@@ -1,8 +1,10 @@
 import prisma from "@/config/prisma.js";
+import { ROLES } from "@/shared/constants/roles.js";
+import { notifyRole } from "@/modules/workbench/repository/workbench-shared.repository.js";
 import supplierReturnWorkflow from "../domain/supplier-return.workflow.js";
 
 const include = { items: { include: { settlements: { orderBy: { createdAt: "asc" } } } }, history: { orderBy: { createdAt: "asc" } }, evidence: { orderBy: { createdAt: "desc" } } };
-const terminalStatuses = ["COMPLETED", "BOD_REJECTED"];
+const terminalStatuses = ["COMPLETED", "CANCELLED"];
 
 async function actorScope(userId) {
   const user = await prisma.user.findUnique({ where: { id: Number(userId) }, select: { role: { select: { name: true } }, branchStaffs: { select: { branchId: true } }, managedBranches: { select: { id: true } } } });
@@ -17,6 +19,30 @@ async function list(userId, query = {}) {
   return prisma.supplierReturnCase.findMany({ where: { ...(query.status ? { status: query.status } : {}), ...(warehouseIds ? { warehouseId: { in: warehouseIds } } : {}) }, include, orderBy: { createdAt: "desc" }, take: Number(query.limit) || 100 });
 }
 
+async function candidates(userId) {
+  const scope = await actorScope(userId);
+  const warehouse = await prisma.warehouse.findFirst({
+    where: scope.branchIds ? { branchId: { in: scope.branchIds }, type: "BRANCH" } : { type: "BRANCH" },
+    select: {
+      id: true,
+      name: true,
+      branch: { select: { id: true, name: true } },
+      faultyProducts: {
+        where: { quantity: { gt: 0 }, status: { not: "RESOLVED" } },
+        select: { id: true, quantity: true, reason: true, status: true, product: { select: { id: true, name: true, sku: true } } },
+        orderBy: { createdAt: "desc" },
+      },
+    },
+    orderBy: { id: "asc" },
+  });
+  const suppliers = await prisma.supplier.findMany({
+    where: { status: "ACTIVE" },
+    select: { id: true, name: true, contactName: true, phone: true },
+    orderBy: { name: "asc" },
+  });
+  return { warehouse, suppliers };
+}
+
 async function get(userId, id) {
   const scope = await actorScope(userId);
   const warehouseIds = scope.branchIds ? (await prisma.warehouse.findMany({ where: { branchId: { in: scope.branchIds } }, select: { id: true } })).map((row) => row.id) : null;
@@ -28,21 +54,22 @@ async function get(userId, id) {
 async function create(userId, payload) {
   const scope = await actorScope(userId);
   if (!["WAREHOUSE_STAFF", "OPERATIONS_MANAGER", "SYSTEM_ADMIN"].includes(scope.role)) throw { status: 403, message: "Role cannot create supplier return" };
-  if (scope.branchIds) {
-    const warehouse = await prisma.warehouse.findFirst({ where: { id: Number(payload.warehouseId), branchId: { in: scope.branchIds } } });
-    if (!warehouse) throw { status: 403, code: "WAREHOUSE_SCOPE_FORBIDDEN", message: "Warehouse is outside the user's branch scope" };
-  }
+  const warehouse = scope.role === ROLES.WAREHOUSE_STAFF
+    ? await prisma.warehouse.findFirst({ where: { branchId: { in: scope.branchIds || [] }, type: "BRANCH" }, orderBy: { id: "asc" } })
+    : await prisma.warehouse.findFirst({ where: { id: Number(payload.warehouseId), ...(scope.branchIds ? { branchId: { in: scope.branchIds } } : {}) } });
+  if (!warehouse) throw { status: 403, code: "WAREHOUSE_SCOPE_FORBIDDEN", message: "No default branch warehouse is assigned to this user" };
+  const warehouseId = warehouse.id;
   return prisma.$transaction(async (tx) => {
     const ids = payload.items.map((item) => Number(item.faultyProductId));
     if (new Set(ids).size !== ids.length) throw { status: 400, code: "DUPLICATE_FAULTY_ITEM", message: "Faulty products must be unique" };
-    const faulty = await tx.faultyProduct.findMany({ where: { id: { in: ids }, warehouseId: Number(payload.warehouseId) } });
+    const faulty = await tx.faultyProduct.findMany({ where: { id: { in: ids }, warehouseId } });
     if (faulty.length !== payload.items.length) throw { status: 400, message: "Invalid faulty items" };
     for (const request of payload.items) {
       const source = faulty.find((row) => row.id === Number(request.faultyProductId));
       const committed = await tx.supplierReturnItem.aggregate({ where: { faultyProductId: source.id, case: { status: { notIn: terminalStatuses } } }, _sum: { quantity: true } });
       if (Number(request.quantity) + Number(committed._sum.quantity || 0) > Number(source.quantity)) throw { status: 409, code: "FAULTY_RETURN_QUANTITY_COMMITTED", message: "Faulty quantity is already committed to another open supplier return" };
     }
-    return tx.supplierReturnCase.create({ data: { code: `SRN-${Date.now()}`, supplierId: payload.supplierId, warehouseId: payload.warehouseId, requestedBy: Number(userId), reason: payload.reason, note: payload.note, items: { create: payload.items.map((request) => { const source = faulty.find((row) => row.id === Number(request.faultyProductId)); return { faultyProductId: source.id, productId: source.productId, quantity: request.quantity }; }) }, history: { create: { toStatus: "DRAFT", changedBy: Number(userId), note: payload.note } } }, include });
+    return tx.supplierReturnCase.create({ data: { code: `SRN-${Date.now()}`, supplierId: payload.supplierId, warehouseId, requestedBy: Number(userId), reason: payload.reason, note: payload.note, items: { create: payload.items.map((request) => { const source = faulty.find((row) => row.id === Number(request.faultyProductId)); return { faultyProductId: source.id, productId: source.productId, quantity: request.quantity }; }) }, history: { create: { toStatus: "DRAFT", changedBy: Number(userId), note: payload.note } } }, include });
   }, { isolationLevel: "Serializable" });
 }
 
@@ -123,11 +150,23 @@ async function action(userId, id, name, payload = {}) {
       const lines = await tx.supplierReturnItem.findMany({ where: { caseId: supplierReturn.id }, include: { settlements: true } });
       nextStatus = settlementState(lines);
     }
-    await tx.supplierReturnCase.update({ where: { id: supplierReturn.id }, data: { status: nextStatus, opsReviewedBy: ["ops-review", "submit-bod"].includes(name) ? Number(userId) : undefined, bodApprovedBy: name === "bod-approve" ? Number(userId) : undefined, packedBy: name === "pack" ? Number(userId) : undefined, shippedBy: name === "ship" ? Number(userId) : undefined, completedBy: name === "complete" ? Number(userId) : undefined, supplierRmaCode: payload.supplierRmaCode, trackingNumber: payload.trackingNumber } });
+    await tx.supplierReturnCase.update({ where: { id: supplierReturn.id }, data: { status: nextStatus, supervisorApprovedBy: name === "supervisor-approve" ? Number(userId) : undefined, opsReviewedBy: ["ops-review", "submit-bod"].includes(name) ? Number(userId) : undefined, bodApprovedBy: name === "bod-approve" ? Number(userId) : undefined, packedBy: name === "pack" ? Number(userId) : undefined, shippedBy: name === "ship" ? Number(userId) : undefined, completedBy: name === "complete" ? Number(userId) : undefined, supplierRmaCode: payload.supplierRmaCode, trackingNumber: payload.trackingNumber } });
     await tx.supplierReturnHistory.create({ data: { caseId: supplierReturn.id, fromStatus: supplierReturn.status, toStatus: nextStatus, changedBy: Number(userId), note: payload.note } });
+    const warehouse = await tx.warehouse.findUnique({ where: { id: supplierReturn.warehouseId }, select: { branchId: true } });
+    const notification = {
+      submit: [ROLES.STORE_SUPERVISOR, "Kho đề nghị trả hàng lỗi NCC", `${supplierReturn.code} chờ Supervisor chi nhánh kiểm tra`, "/admin/supervisor"],
+      "supervisor-approve": [ROLES.OPERATIONS_MANAGER, "Supervisor đã duyệt trả hàng lỗi", `${supplierReturn.code} chờ Operations tiếp nhận`, "/admin/operations"],
+      "ops-review": [ROLES.OPERATIONS_MANAGER, "Operations đang kiểm tra hồ sơ trả NCC", `${supplierReturn.code} đã được Operations tiếp nhận`, "/admin/operations"],
+      "submit-bod": [ROLES.BOD, "Operations trình duyệt trả hàng NCC", `${supplierReturn.code} chờ BOD phê duyệt`, "/admin/bod"],
+      "bod-approve": [ROLES.WAREHOUSE_STAFF, "BOD đã duyệt trả hàng NCC", `${supplierReturn.code} đã được duyệt, Warehouse chuẩn bị đóng gói`, "/staff/warehouse-staff"],
+      "supervisor-reject": [ROLES.WAREHOUSE_STAFF, "Supervisor trả lại đề nghị trả NCC", `${supplierReturn.code} cần Warehouse chỉnh sửa`, "/staff/warehouse-staff"],
+      "ops-reject": [ROLES.WAREHOUSE_STAFF, "Operations trả lại hồ sơ trả NCC", `${supplierReturn.code} cần Warehouse chỉnh sửa`, "/staff/warehouse-staff"],
+      "bod-reject": [ROLES.WAREHOUSE_STAFF, "BOD từ chối hồ sơ trả NCC", `${supplierReturn.code} cần Warehouse xem lại`, "/staff/warehouse-staff"],
+    }[name];
+    if (notification) await notifyRole(tx, { roleName: notification[0], branchId: warehouse?.branchId, title: notification[1], message: notification[2], entityType: "SUPPLIER_RETURN_CASE", entityId: supplierReturn.id, actionUrl: notification[3], metadata: { action: name, fromStatus: supplierReturn.status, toStatus: nextStatus, changedBy: Number(userId) } });
     return tx.supplierReturnCase.findUnique({ where: { id: supplierReturn.id }, include });
   }, { isolationLevel: "Serializable" });
 }
 
 async function addEvidence(userId, id, payload) { await get(userId, id); return prisma.supplierReturnEvidence.create({ data: { caseId: Number(id), type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }
-export { action, addEvidence, create, get, list };
+export { action, addEvidence, candidates, create, get, list };

@@ -510,6 +510,14 @@ async function markNotificationRead(req, res, next) {
   }
 }
 
+async function markAllNotificationsRead(req, res, next) {
+  try {
+    return ok(res, "All notifications marked as read", await service.markAllNotificationsRead(req.user.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function sendBranchReport(req, res, next) {
   try {
     return ok(res, "Branch report sent successfully", await service.sendBranchReport(req.user.id, req.validated));
@@ -576,6 +584,7 @@ export {
   actOnInventoryAllocation,
   updateCustomer,
   markNotificationRead,
+  markAllNotificationsRead,
   sendBranchReport,
   updateOnlineOrderDetails,
   updateCustomerTicketStatus,

@@ -47,7 +47,7 @@ async function action(userId, id, name, payload) {
       const receipt = await createWarehouseReceiptFromConfirmedPo(tx, updated, userId);
       await tx.procurementRequest.update({ where: { id: po.procurementRequestId }, data: { status: "WAITING_WAREHOUSE_RECEIPT" } });
       const recipients = await tx.user.findMany({ where: { status: "ACTIVE", role: { name: "WAREHOUSE_STAFF" }, branchStaffs: { some: { branchId: po.warehouse.branchId } } }, select: { id: true } });
-      if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `PO ${po.code} đã được nhà cung cấp xác nhận`, message: `Phiếu nhận #${receipt?.id || "-"} đã được gửi tới ${po.warehouse.name}. Vui lòng xem và xác nhận hoặc từ chối kèm lý do.`, entityType: "PURCHASE_ORDER", entityId: po.id, actionUrl: "/staff/warehouse-staff?section=workflowCenter&domain=purchaseOrders", metadata: { purchaseOrderCode: po.code, receiptId: receipt?.id, warehouseId: po.warehouseId } })) });
+      if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `PO ${po.code} đã được nhà cung cấp xác nhận`, message: `Phiếu nhận #${receipt?.id || "-"} đã được gửi tới ${po.warehouse.name}. Vui lòng xem và xác nhận hoặc từ chối kèm lý do.`, entityType: "PURCHASE_ORDER", entityId: po.id, actionUrl: "/staff/warehouse-staff?section=outboundQueue", metadata: { purchaseOrderCode: po.code, receiptId: receipt?.id, warehouseId: po.warehouseId } })) });
     }
     return tx.purchaseOrder.findUnique({ where: { id: po.id }, include });
   }, { isolationLevel: "Serializable" });
@@ -129,7 +129,7 @@ async function receiptAction(userId, poId, receiptId, name, payload = {}) {
       const purchaseOrder = await tx.purchaseOrder.update({ where: { id: Number(poId) }, data: { status: "DELAYED" }, select: { procurementRequestId: true, code: true } });
       await tx.procurementRequest.update({ where: { id: purchaseOrder.procurementRequestId }, data: { status: "BOD_APPROVED" } });
       const recipients = await tx.user.findMany({ where: { status: "ACTIVE", role: { name: { in: ["BOD", "OPERATIONS_MANAGER"] } } }, select: { id: true, role: { select: { name: true } } } });
-      if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `Warehouse từ chối nhận ${purchaseOrder.code}`, message: reason, entityType: "PURCHASE_ORDER", entityId: Number(poId), actionUrl: `/${user.role.name === "BOD" ? "admin/bod" : "admin/operations"}?section=workflowCenter&domain=purchaseOrders`, metadata: { receiptId: receipt.id, rejectionReason: reason } })) });
+      if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `Warehouse từ chối nhận ${purchaseOrder.code}`, message: reason, entityType: "PURCHASE_ORDER", entityId: Number(poId), actionUrl: `/${user.role.name === "BOD" ? "admin/bod?section=bodProcurement" : "admin/operations?section=transferHub"}`, metadata: { receiptId: receipt.id, rejectionReason: reason } })) });
       await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: "goods_receipt.rejected", description: `Warehouse rejected goods receipt #${receipt.id}`, oldValue: { status: receipt.status }, newValue: { status: "REJECTED", reason } } });
       return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true } });
     }, { isolationLevel: "Serializable" });
@@ -168,7 +168,7 @@ async function receiptAction(userId, poId, receiptId, name, payload = {}) {
       await tx.procurementRequest.update({ where: { id: purchaseOrder.procurementRequestId }, data: { status: "COMPLETED", importReceiptId: receipt.id, completedAt: new Date() } });
     }
     const recipients = await tx.user.findMany({ where: { status: "ACTIVE", role: { name: { in: ["BOD", "OPERATIONS_MANAGER"] } } }, select: { id: true, role: { select: { name: true } } } });
-    if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `Warehouse đã xác nhận nhập ${purchaseOrder.code}`, message: `Phiếu nhận #${receipt.id} đã được ghi sổ tồn kho và hoàn tất.`, entityType: "PURCHASE_ORDER", entityId: Number(poId), actionUrl: `/${user.role.name === "BOD" ? "admin/bod" : "admin/operations"}?section=workflowCenter&domain=purchaseOrders`, metadata: { receiptId: receipt.id, status: "POSTED" } })) });
+    if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `Warehouse đã xác nhận nhập ${purchaseOrder.code}`, message: `Phiếu nhận #${receipt.id} đã được ghi sổ tồn kho và hoàn tất.`, entityType: "PURCHASE_ORDER", entityId: Number(poId), actionUrl: `/${user.role.name === "BOD" ? "admin/bod?section=bodProcurement" : "admin/operations?section=transferHub"}`, metadata: { receiptId: receipt.id, status: "POSTED" } })) });
     await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: "goods_receipt.posted", description: `Posted goods receipt #${receipt.id}`, newValue: { status: "POSTED", purchaseOrderId: Number(poId) } } });
     return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true } });
   }, { isolationLevel: "Serializable" });

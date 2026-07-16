@@ -490,6 +490,7 @@ const PERMISSIONS = [
   ["warranty.supplier_dispatch", "Dispatch warranty products to supplier"],
   ["supplier_return.read", "View supplier return cases"],
   ["supplier_return.create", "Create supplier return cases"],
+  ["supplier_return.store_approve", "Approve branch supplier return requests"],
   ["supplier_return.ops_review", "Review supplier return cases"],
   ["supplier_return.bod_approve", "Approve supplier returns"],
   ["supplier_return.ship", "Pack and ship supplier returns"],
@@ -996,6 +997,8 @@ const ROLE_PERMISSION_KEYS = {
     "after_sales.service_review",
     "after_sales.approve",
     "warranty.replacement_approve",
+    "supplier_return.read",
+    "supplier_return.store_approve",
     "after_sales.refund",
   ],
   OPERATIONS_MANAGER: [

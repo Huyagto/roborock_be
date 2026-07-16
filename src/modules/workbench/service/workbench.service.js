@@ -51,7 +51,13 @@ function assertStatusTransition(currentStatus, nextStatus, allowedTransitions, m
 }
 
 function normalizeTicketTypeValue(type, subject) {
-  if (type === "ORDER_SUPPORT" && /^đổi trả/i.test(String(subject || "").trim().toLowerCase())) {
+  const normalizedSubject = String(subject || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .trim()
+    .toLowerCase();
+  if (type === "ORDER_SUPPORT" && /^doi tra\b/.test(normalizedSubject)) {
     return "RETURN";
   }
   return type;
@@ -63,6 +69,16 @@ function normalizeTicket(ticket) {
     ...ticket,
     type: normalizeTicketTypeValue(ticket.type, ticket.subject),
   };
+}
+
+function filterTicketsForRole(roleName, tickets) {
+  if (roleName === ROLES.CUSTOMER_SERVICE_STAFF) {
+    return tickets.filter((ticket) => ticket.type === "COMPLAINT");
+  }
+  if (roleName === ROLES.TECHNICAL_STAFF) {
+    return tickets.filter((ticket) => ["RETURN", "WARRANTY"].includes(ticket.type));
+  }
+  return tickets;
 }
 
 function normalizePosOrderPayload(order) {
@@ -916,7 +932,7 @@ async function listCustomerTickets(userId, query = {}) {
     type: query.type === "RETURN" ? "ORDER_SUPPORT" : query.type,
     includeUnassigned: [ROLES.CUSTOMER_SERVICE_STAFF, ROLES.STORE_SUPERVISOR].includes(roleName),
   });
-  return items.map(normalizeTicket);
+  return filterTicketsForRole(roleName, items.map(normalizeTicket));
 }
 
 async function createCustomerTicket(userId, payload) {
@@ -1029,7 +1045,8 @@ async function updateCustomerTicketStatus(userId, id, payload) {
     type: undefined,
     includeUnassigned: [ROLES.CUSTOMER_SERVICE_STAFF, ROLES.STORE_SUPERVISOR].includes(roleName),
   });
-  const existed = tickets.find((item) => Number(item.id) === Number(id));
+  const visibleTickets = filterTicketsForRole(roleName, tickets.map(normalizeTicket));
+  const existed = visibleTickets.find((item) => Number(item.id) === Number(id));
 
   if (!existed) throw { status: 404, message: "Customer ticket not found", code: "RESOURCE_NOT_FOUND" };
 
@@ -1442,6 +1459,11 @@ async function markNotificationRead(userId, id) {
   return notification;
 }
 
+async function markAllNotificationsRead(userId) {
+  await getScope(userId);
+  return repo.markAllNotificationsRead({ userId });
+}
+
 async function sendBranchReport(userId, payload = {}) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
@@ -1597,6 +1619,7 @@ export {
   actOnInventoryAllocation,
   updateCustomer,
   markNotificationRead,
+  markAllNotificationsRead,
   sendBranchReport,
   updateOnlineOrderDetails,
   updateOnlineOrderStatus,

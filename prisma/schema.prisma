@@ -1112,6 +1112,7 @@ model SupplierReturnCase {
   warehouseId     Int                      @map("warehouse_id")
   status          SupplierReturnStatus     @default(DRAFT)
   requestedBy     Int                      @map("requested_by")
+  supervisorApprovedBy Int?                @map("supervisor_approved_by")
   opsReviewedBy   Int?                     @map("ops_reviewed_by")
   bodApprovedBy   Int?                     @map("bod_approved_by")
   packedBy        Int?                     @map("packed_by")
@@ -2030,6 +2031,8 @@ enum EvidenceType {
 
 enum SupplierReturnStatus {
   DRAFT
+  WAITING_SUPERVISOR_APPROVAL
+  SUPERVISOR_REJECTED
   SUBMITTED_TO_OPS
   OPS_REVIEWING
   WAITING_BOD_APPROVAL

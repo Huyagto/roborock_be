@@ -318,6 +318,163 @@ Chatbot không phải người ra quyết định cuối cùng về bảo hành,
 Khách không nên gửi mật khẩu, OTP, thông tin thẻ đầy đủ hoặc dữ liệu bí mật trong khung chat. Khi tạo ticket, chatbot phải hiển thị phần tóm tắt và chỉ gửi sau khi khách xác nhận rõ ràng.
     `,
   },
+  {
+    slug: "website-ban-do-dieu-huong-khach-hang",
+    title: "Bản đồ điều hướng website khách hàng",
+    category: "WEBSITE_HELP",
+    status: "PUBLISHED",
+    summary: "Chỉ dẫn nhanh đến các khu vực sản phẩm, cửa hàng, tài khoản, đơn hàng và hỗ trợ.",
+    tags: ["điều hướng", "menu", "website", "trang khách hàng"],
+    metadata: { routes: ["/", "/products", "/store", "/profile", "/orders", "/notifications", "/support"] },
+    content: `
+Trang chủ giới thiệu các nhóm sản phẩm và nội dung nổi bật. Khu vực Sản phẩm tại /products dùng để duyệt danh mục; trang chi tiết cho biết mô tả, biến thể và thông tin bán hàng của từng model. Khu vực Cửa hàng tại /store giúp xem các điểm bán hoặc chi nhánh.
+
+Sau khi đăng nhập, khách dùng /profile để quản lý thông tin và địa chỉ, /orders để xem đơn đã đặt, /notifications để đọc thông báo. Giỏ hàng nằm tại /cart và bước xác nhận mua hàng nằm tại /checkout.
+
+Khu vực /support dành cho khiếu nại, bảo hành và lịch sử hậu mãi. Chatbot có mặt trên toàn bộ website khách hàng; người dùng có thể đổi chủ đề bất cứ lúc nào và không cần quay về trang chủ hay mở lại hội thoại.
+    `,
+  },
+  {
+    slug: "gio-hang-so-luong-va-bien-the",
+    title: "Sử dụng giỏ hàng và kiểm tra sản phẩm trước khi mua",
+    category: "ORDER_GUIDE",
+    status: "PUBLISHED",
+    summary: "Cách kiểm tra biến thể, số lượng và giá tạm tính trong giỏ trước khi checkout.",
+    tags: ["giỏ hàng", "số lượng", "biến thể", "checkout"],
+    metadata: { routes: ["/cart", "/checkout"] },
+    content: `
+Tại /cart, khách nên kiểm tra đúng model, màu hoặc biến thể, số lượng và giá tạm tính trước khi chuyển sang checkout. Thay đổi số lượng có thể làm tổng tiền thay đổi; sản phẩm không còn khả dụng cần được cập nhật hoặc xóa trước khi tiếp tục.
+
+Giỏ hàng chưa phải là đơn hàng đã xác nhận và không đồng nghĩa hàng đã được giữ vĩnh viễn. Giá, khuyến mãi và khả năng bán phải lấy từ dữ liệu hệ thống tại thời điểm thực hiện.
+
+Nếu giỏ hàng hiển thị sai, khách có thể tải lại trang, kiểm tra trạng thái đăng nhập và thêm lại đúng biến thể. Không nên mở nhiều phiên checkout cho cùng một giỏ vì có thể gây nhầm lẫn khi thanh toán.
+    `,
+  },
+  {
+    slug: "checkout-dia-chi-va-xac-nhan-don",
+    title: "Checkout, địa chỉ nhận hàng và xác nhận đơn",
+    category: "ORDER_GUIDE",
+    status: "PUBLISHED",
+    summary: "Những thông tin cần rà soát tại checkout trước khi gửi đơn mua hàng.",
+    tags: ["checkout", "địa chỉ", "giao hàng", "xác nhận đơn"],
+    metadata: { routes: ["/checkout", "/profile"] },
+    content: `
+Tại /checkout, khách cần rà soát người nhận, số điện thoại, địa chỉ giao hàng, sản phẩm, số lượng, chi phí và phương thức thanh toán. Địa chỉ phải đủ thông tin để đơn vị vận chuyển liên hệ và giao đúng nơi.
+
+Khách có thể quản lý địa chỉ trong /profile. Nếu có nhiều địa chỉ, hãy chọn đúng địa chỉ dùng cho đơn hiện tại trước khi xác nhận. Việc sửa địa chỉ trong hồ sơ sau khi đơn đã tạo không nhất thiết tự đổi địa chỉ của đơn cũ.
+
+Chỉ nhấn xác nhận một lần và chờ kết quả hệ thống. Nếu trang phản hồi chậm, cần kiểm tra lịch sử đơn hoặc trạng thái thanh toán trước khi thử lại để tránh tạo đơn trùng.
+    `,
+  },
+  {
+    slug: "ma-giam-gia-va-khuyen-mai",
+    title: "Mã giảm giá và chương trình khuyến mãi",
+    category: "PAYMENT",
+    status: "PUBLISHED",
+    summary: "Nguyên tắc áp dụng mã giảm giá và cách xử lý khi ưu đãi không được chấp nhận.",
+    tags: ["mã giảm giá", "khuyến mãi", "voucher", "tổng tiền"],
+    content: `
+Mã giảm giá có thể kèm điều kiện về thời gian, sản phẩm, giá trị đơn, số lượt sử dụng hoặc nhóm khách hàng. Khách cần nhập đúng mã và kiểm tra tổng tiền đã thay đổi trước khi thanh toán.
+
+Không phải mọi ưu đãi đều cộng dồn. Nếu mã không áp dụng, hãy kiểm tra ký tự thừa, thời hạn, sản phẩm trong giỏ và giá trị tối thiểu. Chatbot không được tự tạo mã, gia hạn mã hoặc cam kết mức giảm khi chưa có dữ liệu chương trình hiện hành.
+
+Giá cuối cùng là số tiền được hệ thống hiển thị tại checkout sau khi áp dụng ưu đãi hợp lệ. Nếu có chênh lệch bất thường, khách nên chụp màn hình điều kiện và tổng tiền để bộ phận hỗ trợ kiểm tra.
+    `,
+  },
+  {
+    slug: "quan-ly-ho-so-va-dia-chi",
+    title: "Quản lý hồ sơ cá nhân và sổ địa chỉ",
+    category: "WEBSITE_HELP",
+    status: "PUBLISHED",
+    summary: "Hướng dẫn cập nhật thông tin liên hệ, địa chỉ mặc định và bảo vệ tài khoản.",
+    tags: ["hồ sơ", "địa chỉ", "tài khoản", "bảo mật"],
+    metadata: { routes: ["/profile", "/forgot-password", "/reset-password"] },
+    content: `
+Khu vực /profile cho phép khách xem và cập nhật thông tin liên hệ cùng các địa chỉ giao hàng. Nên giữ số điện thoại và địa chỉ chính xác để việc xác nhận đơn, giao hàng và hỗ trợ sau bán thuận lợi.
+
+Địa chỉ mặc định được ưu tiên khi bắt đầu mua hàng nhưng khách vẫn cần kiểm tra lại tại checkout. Hệ thống có thể yêu cầu giữ ít nhất một địa chỉ; hãy thêm địa chỉ thay thế trước khi xóa địa chỉ duy nhất.
+
+Nếu quên mật khẩu, dùng /forgot-password và liên kết đặt lại hợp lệ. Không chia sẻ mật khẩu, OTP hoặc liên kết reset cho chatbot hay nhân viên. Chatbot chỉ hướng dẫn thao tác, không thể xem hoặc đọc mật khẩu của khách.
+    `,
+  },
+  {
+    slug: "cua-hang-chi-nhanh-va-kenh-mua",
+    title: "Tìm cửa hàng, chi nhánh và chọn kênh mua",
+    category: "WEBSITE_HELP",
+    status: "PUBLISHED",
+    summary: "Cách xem điểm bán và phân biệt thông tin mua online với mua tại cửa hàng.",
+    tags: ["cửa hàng", "chi nhánh", "điểm bán", "online"],
+    metadata: { routes: ["/store", "/select-branch", "/products"] },
+    content: `
+Trang /store hiển thị thông tin cửa hàng hoặc chi nhánh đang được công bố trên website. Khách nên kiểm tra địa chỉ, số điện thoại và giờ mở cửa hiển thị trước khi đến. Nếu hệ thống yêu cầu chọn chi nhánh, /select-branch dùng để xác định điểm phục vụ phù hợp.
+
+Giá online, giá tại điểm bán, tồn kho và chương trình khuyến mãi có thể khác theo kênh hoặc thời điểm. Chatbot phải tra cứu dữ liệu hiện tại nếu được hỏi một model còn hàng hay giá bao nhiêu tại chi nhánh cụ thể.
+
+Đơn mua online và hóa đơn tại cửa hàng có thể có mã, quy trình thanh toán và cách tra cứu khác nhau. Khi hỗ trợ, chatbot cần hỏi khách mua qua website hay tại cửa hàng nếu ngữ cảnh chưa rõ.
+    `,
+  },
+  {
+    slug: "trung-tam-thong-bao-khach-hang",
+    title: "Thông báo trên tài khoản khách hàng",
+    category: "WEBSITE_HELP",
+    status: "PUBLISHED",
+    summary: "Ý nghĩa của trung tâm thông báo và cách đối chiếu với trạng thái dữ liệu thực tế.",
+    tags: ["thông báo", "đơn hàng", "ticket", "tài khoản"],
+    metadata: { routes: ["/notifications", "/orders", "/support/after-sales"] },
+    content: `
+Khu vực /notifications tập hợp thông báo liên quan đến tài khoản, đơn hàng hoặc hồ sơ hỗ trợ. Khách có thể mở thông báo để đi đến nội dung liên quan và đánh dấu đã đọc nếu chức năng khả dụng.
+
+Thông báo là tín hiệu cập nhật, còn trang chi tiết đơn hoặc hồ sơ là nơi cần đối chiếu trạng thái hiện tại. Nếu thông báo cũ khác với chi tiết mới nhất, ưu tiên dữ liệu trạng thái mới nhất từ hệ thống.
+
+Không chia sẻ nội dung thông báo có thông tin cá nhân cho người khác. Nếu không nhận được cập nhật mong đợi, khách có thể mở trực tiếp /orders hoặc /support/after-sales; chatbot cần dùng công cụ nội bộ trước khi kết luận tiến độ cụ thể.
+    `,
+  },
+  {
+    slug: "huy-don-va-thay-doi-don-hang",
+    title: "Hủy đơn hoặc yêu cầu thay đổi sau khi đặt",
+    category: "ORDER_GUIDE",
+    status: "PUBLISHED",
+    summary: "Nguyên tắc xử lý khi khách muốn hủy đơn, đổi địa chỉ hoặc sửa sản phẩm đã đặt.",
+    tags: ["hủy đơn", "đổi địa chỉ", "sửa đơn", "trạng thái đơn"],
+    metadata: { routes: ["/orders", "/support"] },
+    content: `
+Khả năng hủy hoặc thay đổi phụ thuộc trạng thái thực tế của đơn. Đơn chưa được xử lý có thể còn khả năng tiếp nhận yêu cầu; đơn đã đóng gói hoặc bàn giao vận chuyển có thể cần quy trình khác.
+
+Khách nên mở /orders, chọn đúng đơn và kiểm tra trạng thái trước. Chatbot không tự hủy đơn, đổi sản phẩm, đổi địa chỉ hoặc cam kết hoàn tiền nếu không có tool và quyền thực hiện tương ứng.
+
+Nếu website chưa có thao tác phù hợp, chatbot có thể thu thập mã đơn, nội dung cần thay đổi và lý do để hướng dẫn liên hệ hoặc tạo ticket sau khi khách xác nhận. Không tạo ticket chỉ vì khách đang hỏi chính sách chung.
+    `,
+  },
+  {
+    slug: "phu-kien-vat-tu-va-tuong-thich",
+    title: "Chọn phụ kiện và vật tư tương thích",
+    category: "PRODUCT_GUIDE",
+    status: "PUBLISHED",
+    summary: "Cách xác định phụ kiện, khăn lau, chổi và vật tư phù hợp với từng model.",
+    tags: ["phụ kiện", "vật tư", "tương thích", "model"],
+    content: `
+Khi chọn phụ kiện hoặc vật tư, cần xác định chính xác tên model và phiên bản thiết bị. Các bộ phận có hình dạng giống nhau không mặc nhiên tương thích; nên đối chiếu SKU, mô tả sản phẩm hoặc danh sách model được hỗ trợ.
+
+Nhóm vật tư thường gặp gồm chổi chính, chổi cạnh, khăn lau, bộ lọc, túi bụi và dung dịch phù hợp. Tần suất thay phụ thuộc môi trường sử dụng, mức độ bẩn và cảnh báo của thiết bị; chatbot không đưa ra mốc bắt buộc nếu catalog hoặc hướng dẫn chưa xác nhận.
+
+Không dùng hóa chất hoặc linh kiện không rõ tương thích vì có thể ảnh hưởng hiệu quả, độ an toàn và điều kiện bảo hành. Giá và tồn kho phụ kiện phải được tra cứu theo dữ liệu sản phẩm hiện tại.
+    `,
+  },
+  {
+    slug: "ve-sinh-bao-duong-va-su-dung-an-toan",
+    title: "Vệ sinh, bảo dưỡng và sử dụng thiết bị an toàn",
+    category: "TROUBLESHOOTING",
+    status: "PUBLISHED",
+    summary: "Các nguyên tắc chăm sóc robot, dock và phụ kiện trước khi cần hỗ trợ kỹ thuật.",
+    tags: ["vệ sinh", "bảo dưỡng", "an toàn", "robot", "dock"],
+    content: `
+Nên tắt thiết bị theo hướng dẫn trước khi vệ sinh, gỡ tóc và rác khỏi chổi, kiểm tra bánh xe, cảm biến và đường hút bằng thao tác an toàn. Khay bụi, bình nước, khăn lau và dock cần được làm sạch phù hợp với hướng dẫn của đúng model.
+
+Không ngâm bộ phận điện, không chạm linh kiện khi tay ướt và không tự tháo pin, dock hoặc mạch điện. Chỉ dùng dung dịch và vật tư được xác nhận tương thích. Nếu có mùi khét, pin phồng, rò điện hoặc nhiệt bất thường, ngừng sử dụng và chuyển sang hỗ trợ kỹ thuật.
+
+Khi báo lỗi, khách nên cung cấp model, mã lỗi hiển thị, thời điểm xuất hiện và các bước đã thử. Chatbot ưu tiên hướng dẫn kiểm tra ít rủi ro; không hướng dẫn sửa chữa điện hoặc tháo máy chuyên sâu.
+    `,
+  },
 ];
 
 async function upsertKnowledgeArticle(article) {

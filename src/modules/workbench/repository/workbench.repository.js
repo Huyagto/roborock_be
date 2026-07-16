@@ -223,6 +223,13 @@ async function markNotificationRead({ userId, id }) {
   });
 }
 
+async function markAllNotificationsRead({ userId }) {
+  return prisma.notification.updateMany({
+    where: { userId: Number(userId), isRead: false },
+    data: { isRead: true },
+  });
+}
+
 function roleHasGlobalScope(roleName) {
   return [
     ROLES.SYSTEM_ADMIN,
@@ -299,6 +306,7 @@ export {
   listTransfers,
   listWarehousesByScope,
   markNotificationRead,
+  markAllNotificationsRead,
   sendBranchReport,
   updateOnlineOrderDetails,
   updateOnlineOrderStatus,

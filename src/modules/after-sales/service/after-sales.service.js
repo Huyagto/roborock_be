@@ -14,24 +14,47 @@ async function attachProducts(rows) {
   const posOrderIds = [...new Set(list.map((row) => row?.posOrderId).filter(Boolean))];
   const customerIds = [...new Set(list.map((row) => row?.customerId).filter(Boolean))];
   const branchIds = [...new Set(list.map((row) => row?.branchId).filter(Boolean))];
-  const [products, orders, posOrders, customers, branches] = await Promise.all([
+  const staffIds = [...new Set(list.flatMap((row) => [
+    row?.assignedTechId,
+    row?.assignedServiceId,
+    row?.approvedBy,
+    ...(row?.history || []).map((entry) => entry.changedBy),
+  ]).filter(Boolean))];
+  const [products, orders, posOrders, customers, branches, staff] = await Promise.all([
     prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, sku: true, thumbnail: true } }),
     prisma.order.findMany({ where: { id: { in: orderIds } }, select: { id: true, code: true, createdAt: true } }),
     prisma.posOrder.findMany({ where: { id: { in: posOrderIds } }, select: { id: true, createdAt: true } }),
     prisma.user.findMany({ where: { id: { in: customerIds } }, select: { id: true, fullName: true, email: true, profiles: { select: { phone: true, address: true }, orderBy: { isDefault: "desc" }, take: 1 } } }),
     prisma.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true, address: true, phone: true, openingHours: true } }),
+    prisma.user.findMany({ where: { id: { in: staffIds } }, select: { id: true, fullName: true, email: true, role: { select: { name: true } } } }),
   ]);
   const productById = new Map(products.map((product) => [product.id, product]));
   const orderById = new Map(orders.map((order) => [order.id, { ...order, source: "ONLINE" }]));
   const posOrderById = new Map(posOrders.map((order) => [order.id, { ...order, code: `POS-${order.id}`, source: "POS" }]));
   const customerById = new Map(customers.map(({ profiles, ...customer }) => [customer.id, { ...customer, phone: profiles[0]?.phone || null, address: profiles[0]?.address || null }]));
   const branchById = new Map(branches.map((branch) => [branch.id, branch]));
-  const enriched = list.map((row) => ({ ...row, product: productById.get(row.productId) || null, customer: customerById.get(row.customerId) || null, branch: branchById.get(row.branchId) || null, sourceOrder: row.orderId ? orderById.get(row.orderId) || null : posOrderById.get(row.posOrderId) || null }));
+  const staffById = new Map(staff.map((user) => [user.id, user]));
+  const enriched = list.map((row) => ({
+    ...row,
+    product: productById.get(row.productId) || null,
+    customer: customerById.get(row.customerId) || null,
+    branch: branchById.get(row.branchId) || null,
+    assignedTech: staffById.get(row.assignedTechId) || null,
+    assignedService: staffById.get(row.assignedServiceId) || null,
+    approver: staffById.get(row.approvedBy) || null,
+    history: (row.history || []).map((entry) => ({ ...entry, actor: staffById.get(entry.changedBy) || null })),
+    sourceOrder: row.orderId ? orderById.get(row.orderId) || null : posOrderById.get(row.posOrderId) || null,
+  }));
   return Array.isArray(rows) ? enriched : enriched[0];
 }
 async function actor(id) { const user = await prisma.user.findUnique({ where: { id: Number(id) }, select: { role: { select: { name: true } }, branchStaffs: { select: { branchId: true } }, managedBranches: { select: { id: true } } } }); if (!user) throw { status: 401, message: "Unauthorized" }; const global = ["SYSTEM_ADMIN", "OPERATIONS_MANAGER", "BOD"].includes(user.role.name); return { role: user.role.name, branches: global ? null : [...new Set([...user.branchStaffs.map((item) => item.branchId), ...user.managedBranches.map((item) => item.id)])] }; }
-async function list(userId, query = {}) { const scope = await actor(userId); const rows = await prisma.afterSalesCase.findMany({ where: { ...(scope.branches ? { branchId: { in: scope.branches } } : {}), ...(query.status ? { status: query.status } : {}), ...(query.type ? { type: query.type } : {}) }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
-async function get(userId, id) { const scope = await actor(userId); const row = await prisma.afterSalesCase.findFirst({ where: { id: Number(id), ...(scope.branches ? { branchId: { in: scope.branches } } : {}) }, include: detail }); if (!row) throw { status: 404, code: "AFTER_SALES_NOT_FOUND", message: "After-sales case not found" }; return attachProducts(row); }
+function afterSalesVisibility(scope) {
+  // Service handles complaint tickets; warranty/return/exchange cases belong to Tech.
+  if (scope.role === ROLES.CUSTOMER_SERVICE_STAFF) return { id: -1 };
+  return {};
+}
+async function list(userId, query = {}) { const scope = await actor(userId); const rows = await prisma.afterSalesCase.findMany({ where: { ...afterSalesVisibility(scope), ...(scope.branches ? { branchId: { in: scope.branches } } : {}), ...(query.status ? { status: query.status } : {}), ...(query.type ? { type: query.type } : {}) }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
+async function get(userId, id) { const scope = await actor(userId); const row = await prisma.afterSalesCase.findFirst({ where: { id: Number(id), ...afterSalesVisibility(scope), ...(scope.branches ? { branchId: { in: scope.branches } } : {}) }, include: detail }); if (!row) throw { status: 404, code: "AFTER_SALES_NOT_FOUND", message: "After-sales case not found" }; return attachProducts(row); }
 
 function addBusinessDays(startAt, days) {
   const result = new Date(startAt);
@@ -356,7 +379,19 @@ async function submitWarrantyInspection(userId, id, payload) {
       });
       await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ nhận hàng lỗi từ Technical", message: `${current.code} đã kết luận lỗi và đang chờ Warehouse xác nhận tiếp nhận`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
     }
-    if (next === "WAITING_REPLACEMENT_APPROVAL") await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Đề xuất đổi máy bảo hành", message: `${current.code} chờ duyệt đổi máy`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor" });
+    if (next === "WAITING_REPLACEMENT_APPROVAL") {
+      const technical = await tx.user.findUnique({ where: { id: Number(userId) }, select: { fullName: true } });
+      await notifyRole(tx, {
+        roleName: ROLES.STORE_SUPERVISOR,
+        branchId: current.branchId,
+        title: "Technical đề xuất đổi máy bảo hành",
+        message: `${technical?.fullName || "Technical"} đã kiểm tra ${current.code} và kết luận đủ điều kiện đổi máy. Chờ Giám sát chi nhánh duyệt.`,
+        entityType: "AFTER_SALES_CASE",
+        entityId: current.id,
+        actionUrl: "/admin/supervisor",
+        metadata: { submittedBy: Number(userId), submittedByRole: ROLES.TECHNICAL_STAFF, fromStatus: current.status, toStatus: next },
+      });
+    }
     const readyMessage = `Sản phẩm của yêu cầu ${current.code} đã sẵn sàng để nhận tại ${current.branch?.name || "chi nhánh tiếp nhận"}${current.branch?.address ? `, ${current.branch.address}` : ""}. Vui lòng kiểm tra sản phẩm trước khi xác nhận đã nhận.`;
     await notifyCustomer(tx, current, next === "READY_TO_RETURN" ? "Sản phẩm đã sẵn sàng bàn giao" : next === "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION" ? "Cần xác nhận gửi nhà cung cấp" : "Đang chờ duyệt đổi máy", next === "READY_TO_RETURN" ? readyMessage : payload.inspectionNote);
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });

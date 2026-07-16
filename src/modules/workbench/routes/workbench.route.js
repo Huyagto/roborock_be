@@ -21,6 +21,11 @@ router.get(
   controller.listNotifications,
 );
 router.patch(
+  "/notifications/read-all",
+  canAny("inventory.read", "pos.sale.create", "repair.read", "user.read", "analytics.read", "branch.read", "customer.read"),
+  controller.markAllNotificationsRead,
+);
+router.patch(
   "/notifications/:id/read",
   canAny("inventory.read", "pos.sale.create", "repair.read", "user.read", "analytics.read", "branch.read", "customer.read"),
   controller.markNotificationRead,

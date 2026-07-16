@@ -1,7 +1,11 @@
 import { defineWorkflow } from "@/shared/domain/workflow.js";
 export default defineWorkflow({
-  submit: { to: "SUBMITTED_TO_OPS", from: ["DRAFT"], roles: ["WAREHOUSE_STAFF", "OPERATIONS_MANAGER"] },
+  submit: { to: "WAITING_SUPERVISOR_APPROVAL", from: ["DRAFT"], roles: ["WAREHOUSE_STAFF"] },
+  "supervisor-approve": { to: "SUBMITTED_TO_OPS", from: ["WAITING_SUPERVISOR_APPROVAL"], roles: ["STORE_SUPERVISOR"] },
+  "supervisor-reject": { to: "SUPERVISOR_REJECTED", from: ["WAITING_SUPERVISOR_APPROVAL"], roles: ["STORE_SUPERVISOR"] },
+  revise: { to: "DRAFT", from: ["SUPERVISOR_REJECTED", "OPS_REJECTED", "BOD_REJECTED"], roles: ["WAREHOUSE_STAFF"] },
   "ops-review": { to: "OPS_REVIEWING", from: ["SUBMITTED_TO_OPS"], roles: ["OPERATIONS_MANAGER"] },
+  "ops-reject": { to: "OPS_REJECTED", from: ["OPS_REVIEWING"], roles: ["OPERATIONS_MANAGER"] },
   "submit-bod": { to: "WAITING_BOD_APPROVAL", from: ["OPS_REVIEWING"], roles: ["OPERATIONS_MANAGER"] },
   "bod-approve": { to: "BOD_APPROVED", from: ["WAITING_BOD_APPROVAL"], roles: ["BOD"] },
   "bod-reject": { to: "BOD_REJECTED", from: ["WAITING_BOD_APPROVAL"], roles: ["BOD"] },

@@ -11,7 +11,7 @@ test("website knowledge base has unique, publishable articles", () => {
   const slugs = KNOWLEDGE_ARTICLES.map((article) => article.slug);
 
   assert.equal(new Set(slugs).size, slugs.length);
-  assert.ok(KNOWLEDGE_ARTICLES.length >= 19);
+  assert.ok(KNOWLEDGE_ARTICLES.length >= 29);
 
   for (const article of KNOWLEDGE_ARTICLES) {
     assert.equal(article.status, "PUBLISHED");
@@ -19,6 +19,17 @@ test("website knowledge base has unique, publishable articles", () => {
     assert.ok(article.summary.length >= 20);
     assert.ok(article.content.trim().length >= 200);
     assert.ok(chunkArticleContent(article.content).length > 0);
+  }
+});
+
+test("knowledge base covers the full customer website journey", () => {
+  const content = KNOWLEDGE_ARTICLES
+    .map((article) => `${article.title}\n${article.summary}\n${article.content}\n${JSON.stringify(article.metadata || {})}`)
+    .join("\n")
+    .toLowerCase();
+
+  for (const topic of ["giỏ hàng", "checkout", "mã giảm giá", "địa chỉ", "cửa hàng", "thông báo", "hủy đơn", "phụ kiện", "vệ sinh", "điều hướng"]) {
+    assert.ok(content.includes(topic), `Missing customer journey topic: ${topic}`);
   }
 });
 
