@@ -1,12 +1,14 @@
 import prisma from "@/config/prisma.js";
+import { uploadImage } from "@/config/cloudinary.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { notifyRole, notifyUsers, reservePosInventory } from "@/modules/workbench/repository/workbench-shared.repository.js";
 import afterSalesWorkflow from "../domain/after-sales.workflow.js";
 import { buildWarrantyCoverage } from "../domain/warranty-coverage.js";
 import { canStartInspection, resolveInspectionStatus } from "../domain/warranty-workflow.policy.js";
 import { assertSupervisorReplacementDecision, assertWarehouseReplacementIssue } from "../domain/warranty-replacement.policy.js";
+import { EXTERNAL_REPAIR_VISIBLE_STATUSES, getExternalRepairDecisionConfig, resolveExternalRepairCustodyAction, resolveExternalRepairDecision, resolveWarehouseExternalRepairAction } from "../domain/external-repair.policy.js";
 
-const detail = { history: { orderBy: { createdAt: "asc" } }, refunds: { orderBy: { createdAt: "desc" } }, evidence: { orderBy: { createdAt: "desc" } }, replacement: true, faultyProduct: true };
+const detail = { history: { orderBy: { createdAt: "asc" } }, refunds: { orderBy: { createdAt: "desc" } }, evidence: { orderBy: { createdAt: "desc" } }, replacement: true, faultyProduct: true, externalRepair: true };
 const terminalStatuses = ["COMPLETED", "REJECTED", "CANCELLED"];
 async function attachProducts(rows) {
   const list = Array.isArray(rows) ? rows : [rows];
@@ -56,12 +58,29 @@ function afterSalesVisibility(scope) {
   if (scope.role === ROLES.WAREHOUSE_STAFF) {
     return { OR: [
       { type: { not: "WARRANTY" } },
-      { status: { in: ["REPLACEMENT_APPROVED", "WAITING_SUPPLIER_DISPATCH", "SENT_TO_SUPPLIER", "READY_TO_DELIVER_REPLACEMENT", "COMPLETED"] } },
+      { status: { in: ["REPLACEMENT_APPROVED", "WAITING_SUPPLIER_DISPATCH", "SENT_TO_SUPPLIER", "READY_TO_DELIVER_REPLACEMENT", "WAITING_WAREHOUSE_EXTERNAL_RECEIPT", "WAITING_WAREHOUSE_EXTERNAL_SEND", "WAITING_EXTERNAL_REPAIR", "WAITING_CUSTOMER_PICKUP", "COMPLETED"] } },
     ] };
   }
   return {};
 }
-async function list(userId, query = {}) { const scope = await actor(userId); const rows = await prisma.afterSalesCase.findMany({ where: { AND: [afterSalesVisibility(scope), ...(scope.branches ? [{ branchId: { in: scope.branches } }] : []), ...(query.status ? [{ status: query.status }] : []), ...(query.type ? [{ type: query.type }] : [])] }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
+function externalRepairListWhere(scope) {
+  if (scope.role === ROLES.TECHNICAL_STAFF) {
+    return { OR: [
+      { externalRepair: { isNot: null } },
+      { status: { in: ["READY_TO_RETURN", "TECHNICAL_REPAIR_REVIEW_REQUIRED"] }, OR: [{ warrantyStatus: "EXPIRED" }, { inspectionResult: { in: ["WARRANTY_REJECTED", "OUT_OF_WARRANTY_PAID_REPAIR"] } }] },
+    ] };
+  }
+  if (scope.role === ROLES.WAREHOUSE_STAFF) {
+    return { externalRepair: { isNot: null }, OR: [
+      { status: "WAITING_WAREHOUSE_EXTERNAL_RECEIPT" },
+      { status: "WAITING_WAREHOUSE_EXTERNAL_SEND", externalRepair: { warehouseReceivedAt: { not: null } } },
+      { status: { in: ["WAITING_EXTERNAL_REPAIR", "WAITING_CUSTOMER_PICKUP"] } },
+    ] };
+  }
+  const statuses = EXTERNAL_REPAIR_VISIBLE_STATUSES[scope.role];
+  return statuses ? { externalRepair: { isNot: null }, status: { in: statuses } } : { externalRepair: { isNot: null } };
+}
+async function list(userId, query = {}) { const scope = await actor(userId); const rows = await prisma.afterSalesCase.findMany({ where: { AND: [afterSalesVisibility(scope), ...(scope.branches ? [{ branchId: { in: scope.branches } }] : []), ...(query.flow === "externalRepair" ? [externalRepairListWhere(scope)] : []), ...(query.status ? [{ status: query.status }] : []), ...(query.type ? [{ type: query.type }] : [])] }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
 async function get(userId, id) { const scope = await actor(userId); const row = await prisma.afterSalesCase.findFirst({ where: { id: Number(id), ...afterSalesVisibility(scope), ...(scope.branches ? { branchId: { in: scope.branches } } : {}) }, include: detail }); if (!row) throw { status: 404, code: "AFTER_SALES_NOT_FOUND", message: "After-sales case not found" }; return attachProducts(row); }
 
 function addBusinessDays(startAt, days) {
@@ -211,6 +230,12 @@ async function refund(userId, id, payload, key) {
   }, { isolationLevel: "Serializable" });
 }
 async function addEvidence(userId, id, payload) { await get(userId, id); return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }
+async function uploadEvidenceImage(userId, id, file) {
+  await get(userId, id);
+  if (!file?.buffer) throw { status: 400, code: "EVIDENCE_IMAGE_REQUIRED", message: "Evidence image is required" };
+  const url = await uploadImage(file.buffer, "roborock/after-sales-evidence");
+  return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: "TECH_DIAGNOSIS", url, uploadedBy: Number(userId) } });
+}
 async function listSelf(userId, query = {}) { const rows = await prisma.afterSalesCase.findMany({ where: { customerId: Number(userId), ...(query.status ? { status: query.status } : {}), ...(query.type ? { type: query.type } : {}) }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
 async function listWarrantyItems(userId) {
   const [onlineOrders, posOrders, cases] = await Promise.all([
@@ -392,7 +417,7 @@ async function submitWarrantyInspection(userId, id, payload) {
       await tx.auditLog.create({ data: { userId: Number(userId), module: "warranty", action: "warranty.replacement_requested", description: `Replacement requested for ${current.code}`, oldValue: { status: current.status }, newValue: { status: next, inspectionResult: payload.result } } });
     }
     const readyMessage = `Sản phẩm của yêu cầu ${current.code} đã sẵn sàng để nhận tại ${current.branch?.name || "chi nhánh tiếp nhận"}${current.branch?.address ? `, ${current.branch.address}` : ""}. Vui lòng kiểm tra sản phẩm trước khi xác nhận đã nhận.`;
-    await notifyCustomer(tx, current, next === "READY_TO_RETURN" ? "Sản phẩm đã sẵn sàng bàn giao" : next === "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION" ? "Cần xác nhận gửi nhà cung cấp" : "Đang chờ duyệt đổi máy", next === "READY_TO_RETURN" ? readyMessage : payload.inspectionNote);
+    await notifyCustomer(tx, current, next === "READY_TO_RETURN" ? "Sản phẩm đã sẵn sàng bàn giao" : next === "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION" ? "Cần xác nhận gửi nhà cung cấp" : next === "TECHNICAL_REPAIR_REVIEW_REQUIRED" ? "Đã hoàn tất kiểm tra kỹ thuật" : "Đang chờ duyệt đổi máy", next === "READY_TO_RETURN" ? readyMessage : payload.inspectionNote);
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   }, { timeout: 15000 });
 }
@@ -466,6 +491,144 @@ async function issueWarrantyReplacement(userId, id, payload) {
   }, { isolationLevel: "Serializable", timeout: 15000 });
 }
 
+async function externalRepairActor(userId, id, roles) {
+  const scope = await actor(userId);
+  const current = await warrantyActor(userId, id, roles);
+  return { scope, current };
+}
+
+async function recordExternalRepairAudit(tx, { userId, action, current, nextStatus, reason, data = {} }) {
+  await tx.auditLog.create({ data: { userId: Number(userId), module: "external_repair", action, description: reason || action, oldValue: { ticketId: current.id, branchId: current.branchId, status: current.status }, newValue: { ticketId: current.id, branchId: current.branchId, status: nextStatus, reason: reason || null, ...data } } });
+}
+
+async function findProductSupplier(tx, productId) {
+  const received = await tx.importReceiptItem.findFirst({ where: { productId: Number(productId), receipt: { status: "POSTED", supplier: { status: "ACTIVE" } } }, orderBy: { id: "desc" }, select: { receipt: { select: { supplier: { select: { id: true, name: true } } } } } });
+  if (received?.receipt?.supplier) return received.receipt.supplier;
+  const ordered = await tx.purchaseOrderItem.findFirst({ where: { productId: Number(productId), purchaseOrder: { supplier: { status: "ACTIVE" } } }, orderBy: { id: "desc" }, select: { purchaseOrder: { select: { supplier: { select: { id: true, name: true } } } } } });
+  return ordered?.purchaseOrder?.supplier || null;
+}
+
+async function requestExternalRepair(userId, id, payload) {
+  const { current } = await externalRepairActor(userId, id, [ROLES.TECHNICAL_STAFF]);
+  if (current.externalRepair && current.status === "WAITING_SUPERVISOR_REPAIR_APPROVAL") return current;
+  const eligibleStatus = ["READY_TO_RETURN", "TECHNICAL_REPAIR_REVIEW_REQUIRED"].includes(current.status);
+  const outOfWarranty = current.warrantyStatus === "EXPIRED" || ["WARRANTY_REJECTED", "OUT_OF_WARRANTY_PAID_REPAIR"].includes(current.inspectionResult);
+  if (!eligibleStatus || !outOfWarranty || !current.inspectedAt) throw { status: 409, code: "EXTERNAL_REPAIR_NOT_ELIGIBLE", message: "Technical must finish an out-of-warranty or rejected-warranty inspection first" };
+  return prisma.$transaction(async (tx) => {
+    const externalRepair = await tx.externalRepairRecord.upsert({
+      where: { caseId: current.id },
+      update: { outOfWarrantyReason: payload.outOfWarrantyReason, customerRepairConsent: true, estimatedRepairCost: null, repairDescription: current.inspectionNote || payload.outOfWarrantyReason, requestNote: payload.note, requestedById: Number(userId), requestedAt: new Date() },
+      create: { caseId: current.id, customerId: current.customerId, orderId: current.orderId, posOrderId: current.posOrderId, productId: current.productId, branchId: current.branchId, technicalInspectionNote: current.inspectionNote, outOfWarrantyReason: payload.outOfWarrantyReason, customerRepairConsent: true, repairDescription: current.inspectionNote || payload.outOfWarrantyReason, requestNote: payload.note, requestedById: Number(userId) },
+    });
+    await transitionWarranty(tx, current, userId, "WAITING_SUPERVISOR_REPAIR_APPROVAL", payload.note || payload.outOfWarrantyReason);
+    await recordExternalRepairAudit(tx, { userId, action: "external_repair.requested", current, nextStatus: "WAITING_SUPERVISOR_REPAIR_APPROVAL", reason: payload.outOfWarrantyReason, data: { externalRepairId: externalRepair.id } });
+    await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Yêu cầu sửa ngoài bảo hành", message: `Yêu cầu sửa ngoài bảo hành ${current.code} đang chờ bạn kiểm tra.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor?section=tickets" });
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  }, { isolationLevel: "Serializable", timeout: 15000 });
+}
+
+async function decideExternalRepair(userId, id, payload, stage) {
+  const config = getExternalRepairDecisionConfig(stage);
+  const { current } = await externalRepairActor(userId, id, [config.role]);
+  const nextStatus = resolveExternalRepairDecision({ stage, role: config.role, status: current.status, approved: payload.approved });
+  if (!current.externalRepair) throw { status: 409, code: "EXTERNAL_REPAIR_RECORD_MISSING", message: "External repair record is missing" };
+  const now = new Date();
+  const decisionData = { [`${config.prefix}Decision`]: payload.approved ? "APPROVED" : "REJECTED", [`${config.prefix}DecisionById`]: Number(userId), [`${config.prefix}DecisionAt`]: now, [`${config.prefix}RejectReason`]: payload.approved ? null : payload.reason };
+  return prisma.$transaction(async (tx) => {
+    let supplier = null;
+    if (stage === "bod" && payload.approved) {
+      supplier = await findProductSupplier(tx, current.productId);
+      if (!supplier) throw { status: 409, code: "PRODUCT_SUPPLIER_NOT_FOUND", message: "No active supplier history was found for this product" };
+    }
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { ...decisionData, ...(supplier ? { supplierId: supplier.id, externalRepairUnitName: supplier.name } : {}) } });
+    await transitionWarranty(tx, current, userId, nextStatus, payload.reason);
+    await recordExternalRepairAudit(tx, { userId, action: `external_repair.${stage}_${payload.approved ? "approved" : "rejected"}`, current, nextStatus, reason: payload.reason });
+    const targetRole = payload.approved ? config.nextRole : config.rejectRole;
+    const targetUrl = payload.approved ? config.nextUrl : targetRole === ROLES.TECHNICAL_STAFF ? "/staff/tech-staff?section=quality" : targetRole === ROLES.STORE_SUPERVISOR ? "/admin/supervisor?section=tickets" : "/admin/operations?section=faultyOps";
+    await notifyRole(tx, { roleName: targetRole, branchId: current.branchId, title: payload.approved ? "Yêu cầu sửa ngoài bảo hành chờ xử lý" : "Yêu cầu sửa ngoài bảo hành bị trả lại", message: payload.approved ? `Yêu cầu sửa ngoài bảo hành ${current.code} đang chờ ${targetRole === ROLES.OPERATIONS_MANAGER ? "Operations xem xét" : targetRole === ROLES.BOD ? "BOD phê duyệt" : "Technical bàn giao robot cho Warehouse"}.` : `${current.code}: ${payload.reason}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: targetUrl });
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  }, { isolationLevel: "Serializable", timeout: 15000 });
+}
+
+async function handoverExternalRepairToWarehouse(userId, id, payload) {
+  const { current } = await externalRepairActor(userId, id, [ROLES.TECHNICAL_STAFF]);
+  const policy = resolveExternalRepairCustodyAction("technicalHandover", current);
+  if (policy.retry) return current;
+  const handedOverAt = new Date();
+  return prisma.$transaction(async (tx) => {
+    const supplier = current.externalRepair?.supplierId ? null : await findProductSupplier(tx, current.productId);
+    if (!current.externalRepair?.supplierId && !supplier) throw { status: 409, code: "PRODUCT_SUPPLIER_NOT_FOUND", message: "No active supplier history was found for this product" };
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { technicalHandedOverAt: handedOverAt, technicalHandedOverById: Number(userId), technicalHandoverNote: payload.note, currentLocationType: "WAREHOUSE_HANDOVER", ...(supplier ? { supplierId: supplier.id, externalRepairUnitName: supplier.name } : {}) } });
+    await transitionWarranty(tx, current, userId, policy.to, payload.note || "Technical handed the customer robot to Warehouse");
+    await recordExternalRepairAudit(tx, { userId, action: "external_repair.technical_handed_over", current, nextStatus: policy.to, reason: payload.note, data: { technicalHandedOverAt: handedOverAt } });
+    await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ nhận robot từ Technical", message: `${current.code} đã được Technical bàn giao, chờ Warehouse xác nhận nhận robot.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  }, { isolationLevel: "Serializable", timeout: 15000 });
+}
+
+async function receiveExternalRepairAtWarehouse(userId, id, payload) {
+  const { current } = await externalRepairActor(userId, id, [ROLES.WAREHOUSE_STAFF]);
+  const policy = resolveExternalRepairCustodyAction("warehouseReceive", current);
+  if (policy.retry) return current;
+  const receivedAt = new Date();
+  return prisma.$transaction(async (tx) => {
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { warehouseReceivedAt: receivedAt, warehouseReceivedById: Number(userId), warehouseReceiptNote: payload.note, currentLocationType: "WAREHOUSE_EXTERNAL_REPAIR_AREA" } });
+    await transitionWarranty(tx, current, userId, policy.to, payload.note || "Warehouse received the customer robot from Technical");
+    await recordExternalRepairAudit(tx, { userId, action: "external_repair.warehouse_received", current, nextStatus: policy.to, reason: payload.note, data: { warehouseReceivedAt: receivedAt } });
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  }, { isolationLevel: "Serializable", timeout: 15000 });
+}
+
+async function sendExternalRepair(userId, id, payload) {
+  const { current } = await externalRepairActor(userId, id, [ROLES.WAREHOUSE_STAFF]);
+  const actionPolicy = resolveWarehouseExternalRepairAction("send", current);
+  if (actionPolicy.retry) return current;
+  if (current.externalRepair?.bodDecision !== "APPROVED") throw { status: 409, code: "EXTERNAL_REPAIR_SEND_NOT_ALLOWED", message: "External repair is not approved by BOD" };
+  if (!current.externalRepair?.warehouseReceivedAt || !current.externalRepair?.supplierId || !current.externalRepair?.externalRepairUnitName) throw { status: 409, code: "EXTERNAL_REPAIR_SUPPLIER_OR_RECEIPT_MISSING", message: "Warehouse receipt or product supplier is missing" };
+  const sentAt = payload.sentExternalAt || new Date();
+  return prisma.$transaction(async (tx) => {
+    const referenceCode = `EXT-${current.id}-${Date.now()}`;
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { externalRepairReferenceCode: referenceCode, sentExternalAt: sentAt, sentExternalById: Number(userId), sentExternalNote: payload.note, currentLocationType: "PRODUCT_SUPPLIER" } });
+    await transitionWarranty(tx, current, userId, "WAITING_EXTERNAL_REPAIR", payload.note || `Sent to ${current.externalRepair.externalRepairUnitName}`);
+    await recordExternalRepairAudit(tx, { userId, action: "external_repair.sent", current, nextStatus: "WAITING_EXTERNAL_REPAIR", reason: payload.note, data: { supplierId: current.externalRepair.supplierId, externalRepairUnitName: current.externalRepair.externalRepairUnitName, referenceCode, sentExternalAt: sentAt } });
+    if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Robot đã được gửi sửa ngoài", message: `Robot của ticket ${current.code} đã được gửi ra đơn vị sửa ngoài.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=quality" });
+    await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Robot đã được gửi sửa ngoài", message: `Robot của ticket ${current.code} đã được gửi ra đơn vị sửa ngoài.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor?section=tickets" });
+    await notifyCustomer(tx, current, "Robot đã được gửi sửa ngoài", `Robot của ticket ${current.code} đã được gửi ra đơn vị sửa ngoài.`);
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  }, { isolationLevel: "Serializable", timeout: 15000 });
+}
+
+async function returnExternalRepair(userId, id, payload) {
+  const { current } = await externalRepairActor(userId, id, [ROLES.WAREHOUSE_STAFF]);
+  const actionPolicy = resolveWarehouseExternalRepairAction("return", current);
+  if (actionPolicy.retry) return current;
+  if (!current.externalRepair?.sentExternalAt) throw { status: 409, code: "EXTERNAL_REPAIR_RETURN_NOT_ALLOWED", message: "Robot was not sent" };
+  const returnedAt = payload.returnedFromExternalAt || new Date();
+  return prisma.$transaction(async (tx) => {
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { returnedFromExternalAt: returnedAt, returnedFromExternalById: Number(userId), externalRepairResult: payload.externalRepairResult, actualRepairCost: payload.actualRepairCost, returnNote: payload.note, pickupReadyAt: returnedAt, currentLocationType: "CUSTOMER_PICKUP_AREA" } });
+    await transitionWarranty(tx, current, userId, "WAITING_CUSTOMER_PICKUP", payload.note || payload.externalRepairResult);
+    await recordExternalRepairAudit(tx, { userId, action: "external_repair.returned", current, nextStatus: "WAITING_CUSTOMER_PICKUP", reason: payload.note, data: { supplierId: current.externalRepair.supplierId, externalRepairUnitName: current.externalRepair.externalRepairUnitName, returnedFromExternalAt: returnedAt } });
+    await notifyCustomer(tx, current, "Robot đã sửa xong", `Robot của bạn đã sửa xong và đang chờ nhận tại ${current.branch?.name || "chi nhánh tiếp nhận"}.`);
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  }, { isolationLevel: "Serializable", timeout: 15000 });
+}
+
+async function deliverExternalRepair(userId, id, payload) {
+  const { current } = await externalRepairActor(userId, id, [ROLES.WAREHOUSE_STAFF]);
+  const actionPolicy = resolveWarehouseExternalRepairAction("deliver", current);
+  if (actionPolicy.retry) return current;
+  if (!current.externalRepair?.pickupReadyAt) throw { status: 409, code: "EXTERNAL_REPAIR_DELIVERY_NOT_ALLOWED", message: "Robot is not ready for customer pickup" };
+  const deliveredAt = new Date();
+  return prisma.$transaction(async (tx) => {
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { deliveredToCustomerAt: deliveredAt, deliveredById: Number(userId), deliveryNote: payload.note, currentLocationType: "DELIVERED_TO_CUSTOMER" } });
+    await transitionWarranty(tx, current, userId, "COMPLETED", payload.note || "External repair robot delivered to customer", { completedBy: Number(userId), completedAt: deliveredAt, resolutionType: "PAID_EXTERNAL_REPAIR", resolutionNote: current.externalRepair.externalRepairResult });
+    await recordExternalRepairAudit(tx, { userId, action: "external_repair.customer_delivered", current, nextStatus: "COMPLETED", reason: payload.note, data: { deliveredToCustomerAt: deliveredAt } });
+    await notifyCustomer(tx, current, "Yêu cầu sửa chữa đã hoàn thành", `Yêu cầu sửa chữa ${current.code} đã hoàn thành.`);
+    if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Đã bàn giao robot cho khách", message: `${current.code} đã hoàn tất và bàn giao cho khách.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=quality" });
+    return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
+  }, { isolationLevel: "Serializable", timeout: 15000 });
+}
+
 async function dispatchWarrantySupplier(userId, id, payload) {
   const current = await warrantyActor(userId, id, ["WAREHOUSE_STAFF"]);
   if (current.status !== "WAITING_SUPPLIER_DISPATCH") throw { status: 409, message: "Product is not waiting for supplier dispatch" };
@@ -496,4 +659,4 @@ async function confirmWarrantyHandover(userId, id) {
   });
 }
 
-export { action, addEvidence, addSelfEvidence, approveWarrantyReplacement, confirmWarrantyHandover, create, createSelf, createReplacement, dispatchWarrantySupplier, get, getSelf, issueWarrantyReplacement, list, listSelf, listWarrantyItems, receiveWarrantyProduct, refund, startWarrantyInspection, submitWarrantyInspection, supplierConsent };
+export { action, addEvidence, addSelfEvidence, approveWarrantyReplacement, confirmWarrantyHandover, create, createSelf, createReplacement, decideExternalRepair, deliverExternalRepair, dispatchWarrantySupplier, get, getSelf, handoverExternalRepairToWarehouse, issueWarrantyReplacement, list, listSelf, listWarrantyItems, receiveExternalRepairAtWarehouse, receiveWarrantyProduct, refund, requestExternalRepair, returnExternalRepair, sendExternalRepair, startWarrantyInspection, submitWarrantyInspection, supplierConsent, uploadEvidenceImage };

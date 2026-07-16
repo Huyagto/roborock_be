@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authMiddleware, requireAnyPermission, validate } from "@/middleware/index.js";
+import { authMiddleware, createRateLimiter, requireAnyPermission, upload, validate, validateUploadSignatures } from "@/middleware/index.js";
 import * as controller from "../controller/after-sales.controller.js";
 import * as validation from "../validation/after-sales.validation.js";
 
@@ -12,10 +12,11 @@ router.get("/my-cases/:id", controller.getSelf);
 router.post("/my-cases/:id/evidence", validate(validation.evidenceSchema), controller.addSelfEvidence);
 router.post("/my-cases/:id/supplier-consent", validate(validation.supplierConsentSchema), controller.supplierConsent);
 router.post("/my-cases/:id/confirm-handover", controller.confirmWarrantyHandover);
-router.get("/cases", requireAnyPermission("after_sales.read"), validate(validation.listSchema, "query"), controller.list);
+router.get("/cases", requireAnyPermission("after_sales.read", "warranty.replacement_approve"), validate(validation.listSchema, "query"), controller.list);
 router.post("/cases", requireAnyPermission("after_sales.create"), validate(validation.createSchema), controller.create);
-router.get("/cases/:id", requireAnyPermission("after_sales.read"), controller.get);
+router.get("/cases/:id", requireAnyPermission("after_sales.read", "warranty.replacement_approve"), controller.get);
 router.post("/cases/:id/evidence", requireAnyPermission("after_sales.create", "after_sales.service_review", "after_sales.diagnose", "after_sales.approve"), validate(validation.evidenceSchema), controller.addEvidence);
+router.post("/cases/:id/evidence/image", requireAnyPermission("after_sales.create", "after_sales.service_review", "after_sales.diagnose", "after_sales.approve"), createRateLimiter({ windowMs: 60_000, max: 10 }), upload.single("image"), validateUploadSignatures, controller.uploadEvidenceImage);
 router.post("/cases/:id/actions/refund", requireAnyPermission("after_sales.refund"), validate(validation.refundSchema), controller.refund);
 router.post("/cases/:id/actions/create-replacement", requireAnyPermission("after_sales.approve"), validate(validation.replacementSchema), controller.createReplacement);
 router.post("/cases/:id/warranty/receive", requireAnyPermission("warranty.receive", "warranty.inspect"), validate(validation.receiveProductSchema), controller.receiveWarrantyProduct);
@@ -24,5 +25,14 @@ router.post("/cases/:id/warranty/inspection", requireAnyPermission("warranty.ins
 router.post("/cases/:id/warranty/replacement-approval", requireAnyPermission("warranty.replacement_approve"), validate(validation.replacementApprovalSchema), controller.approveWarrantyReplacement);
 router.post("/cases/:id/warranty/issue-replacement", requireAnyPermission("warranty.replacement_issue"), validate(validation.replacementIssueSchema), controller.issueWarrantyReplacement);
 router.post("/cases/:id/warranty/dispatch-supplier", requireAnyPermission("warranty.supplier_dispatch"), validate(validation.supplierDispatchSchema), controller.dispatchWarrantySupplier);
+router.post("/cases/:id/external-repair/request", requireAnyPermission("warranty.inspect"), validate(validation.externalRepairRequestSchema), controller.requestExternalRepair);
+router.post("/cases/:id/external-repair/supervisor-decision", requireAnyPermission("warranty.replacement_approve"), validate(validation.externalRepairDecisionSchema), controller.decideExternalRepair("supervisor"));
+router.post("/cases/:id/external-repair/operations-decision", requireAnyPermission("warranty.replacement_approve"), validate(validation.externalRepairDecisionSchema), controller.decideExternalRepair("operations"));
+router.post("/cases/:id/external-repair/bod-decision", requireAnyPermission("after_sales.approve"), validate(validation.externalRepairDecisionSchema), controller.decideExternalRepair("bod"));
+router.post("/cases/:id/external-repair/technical-handover", requireAnyPermission("warranty.inspect"), validate(validation.externalRepairCustodySchema), controller.handoverExternalRepairToWarehouse);
+router.post("/cases/:id/external-repair/warehouse-receive", requireAnyPermission("warranty.supplier_dispatch"), validate(validation.externalRepairCustodySchema), controller.receiveExternalRepairAtWarehouse);
+router.post("/cases/:id/external-repair/send", requireAnyPermission("warranty.supplier_dispatch"), validate(validation.externalRepairSendSchema), controller.sendExternalRepair);
+router.post("/cases/:id/external-repair/return", requireAnyPermission("warranty.supplier_dispatch"), validate(validation.externalRepairReturnSchema), controller.returnExternalRepair);
+router.post("/cases/:id/external-repair/deliver", requireAnyPermission("warranty.supplier_dispatch"), validate(validation.externalRepairDeliverySchema), controller.deliverExternalRepair);
 router.post("/cases/:id/actions/:action", requireAnyPermission("after_sales.service_review", "after_sales.receive", "after_sales.diagnose", "after_sales.approve"), validate(validation.actionSchema), controller.action);
 export default router;

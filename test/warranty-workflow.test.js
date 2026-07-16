@@ -31,3 +31,8 @@ test("expired product can only enter customer-consent supplier flow", () => {
   assert.equal(resolveInspectionStatus({ result: "OUT_OF_WARRANTY_SUPPLIER_RETURN", warrantyStatus: "EXPIRED", selectedFaultCodes: ["MOTOR_FAILURE"] }), "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION");
   assert.throws(() => resolveInspectionStatus({ result: "OUT_OF_WARRANTY_SUPPLIER_RETURN", warrantyStatus: "ACTIVE", selectedFaultCodes: ["MOTOR_FAILURE"] }));
 });
+
+test("expired product can enter paid external repair preparation", () => {
+  assert.equal(resolveInspectionStatus({ result: "OUT_OF_WARRANTY_PAID_REPAIR", warrantyStatus: "EXPIRED", selectedFaultCodes: ["MOTOR_FAILURE"] }), "TECHNICAL_REPAIR_REVIEW_REQUIRED");
+  assert.throws(() => resolveInspectionStatus({ result: "OUT_OF_WARRANTY_PAID_REPAIR", warrantyStatus: "ACTIVE", selectedFaultCodes: ["MOTOR_FAILURE"] }));
+});

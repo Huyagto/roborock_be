@@ -7,3 +7,4 @@ export const get = wrap("Supplier return retrieved", (req) => service.get(req.us
 export const create = wrap("Supplier return created", (req) => service.create(req.user.id, req.validated), 201);
 export const action = wrap("Supplier return updated", (req) => service.action(req.user.id, req.params.id, req.params.action, req.validated));
 export const addEvidence = wrap("Supplier return evidence added", (req) => service.addEvidence(req.user.id, req.params.id, req.validated), 201);
+export const uploadEvidenceImage = wrap("Supplier return evidence image uploaded", (req) => service.uploadEvidenceImage(req.user.id, req.params.id, req.file), 201);

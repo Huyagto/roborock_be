@@ -1,4 +1,5 @@
 import prisma from "@/config/prisma.js";
+import { uploadImage } from "@/config/cloudinary.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { notifyRole } from "@/modules/workbench/repository/workbench-shared.repository.js";
 import supplierReturnWorkflow from "../domain/supplier-return.workflow.js";
@@ -169,4 +170,10 @@ async function action(userId, id, name, payload = {}) {
 }
 
 async function addEvidence(userId, id, payload) { await get(userId, id); return prisma.supplierReturnEvidence.create({ data: { caseId: Number(id), type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }
-export { action, addEvidence, candidates, create, get, list };
+async function uploadEvidenceImage(userId, id, file) {
+  await get(userId, id);
+  if (!file?.buffer) throw { status: 400, code: "EVIDENCE_IMAGE_REQUIRED", message: "Evidence image is required" };
+  const url = await uploadImage(file.buffer, "roborock/supplier-return-evidence");
+  return prisma.supplierReturnEvidence.create({ data: { caseId: Number(id), type: "SUPPLIER_DOCUMENT", url, uploadedBy: Number(userId) } });
+}
+export { action, addEvidence, candidates, create, get, list, uploadEvidenceImage };

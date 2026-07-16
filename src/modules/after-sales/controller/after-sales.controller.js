@@ -15,6 +15,7 @@ export const create = wrap("Case created", (req) => service.create(req.user.id, 
 export const action = wrap("Case updated", (req) => service.action(req.user.id, req.params.id, req.params.action, req.validated));
 export const refund = wrap("Refund completed", (req) => service.refund(req.user.id, req.params.id, req.validated, req.get("Idempotency-Key")));
 export const addEvidence = wrap("Evidence added", (req) => service.addEvidence(req.user.id, req.params.id, req.validated), 201);
+export const uploadEvidenceImage = wrap("Evidence image uploaded", (req) => service.uploadEvidenceImage(req.user.id, req.params.id, req.file), 201);
 export const createReplacement = wrap("Replacement order created", (req) => service.createReplacement(req.user.id, req.params.id, req.validated), 201);
 export const listSelf = wrap("My cases retrieved", (req) => service.listSelf(req.user.id, req.validated));
 export const listWarrantyItems = wrap("My warranty items retrieved", (req) => service.listWarrantyItems(req.user.id));
@@ -29,3 +30,10 @@ export const supplierConsent = wrap("Supplier consent recorded", (req) => servic
 export const issueWarrantyReplacement = wrap("Warranty replacement issued", (req) => service.issueWarrantyReplacement(req.user.id, req.params.id, req.validated));
 export const dispatchWarrantySupplier = wrap("Product dispatched to supplier", (req) => service.dispatchWarrantySupplier(req.user.id, req.params.id, req.validated));
 export const confirmWarrantyHandover = wrap("Warranty handover confirmed", (req) => service.confirmWarrantyHandover(req.user.id, req.params.id));
+export const requestExternalRepair = wrap("External repair requested", (req) => service.requestExternalRepair(req.user.id, req.params.id, req.validated));
+export const decideExternalRepair = (stage) => wrap("External repair decision recorded", (req) => service.decideExternalRepair(req.user.id, req.params.id, req.validated, stage));
+export const sendExternalRepair = wrap("Robot sent to external repair", (req) => service.sendExternalRepair(req.user.id, req.params.id, req.validated));
+export const returnExternalRepair = wrap("Robot returned from external repair", (req) => service.returnExternalRepair(req.user.id, req.params.id, req.validated));
+export const deliverExternalRepair = wrap("Robot delivered to customer", (req) => service.deliverExternalRepair(req.user.id, req.params.id, req.validated));
+export const handoverExternalRepairToWarehouse = wrap("Robot handed over to warehouse", (req) => service.handoverExternalRepairToWarehouse(req.user.id, req.params.id, req.validated));
+export const receiveExternalRepairAtWarehouse = wrap("Warehouse received robot from Technical", (req) => service.receiveExternalRepairAtWarehouse(req.user.id, req.params.id, req.validated));

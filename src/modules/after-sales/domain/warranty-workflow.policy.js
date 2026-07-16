@@ -3,6 +3,7 @@ const RESULT_STATUS = Object.freeze({
   WARRANTY_ELIGIBLE: "WAITING_REPLACEMENT_APPROVAL",
   WARRANTY_REJECTED: "READY_TO_RETURN",
   OUT_OF_WARRANTY_SUPPLIER_RETURN: "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION",
+  OUT_OF_WARRANTY_PAID_REPAIR: "TECHNICAL_REPAIR_REVIEW_REQUIRED",
 });
 
 const WARRANTY_FAULT_CODES = Object.freeze([
@@ -23,6 +24,7 @@ function resolveInspectionStatus({ result, warrantyStatus, selectedFaultCodes = 
   if (result !== "NO_FAULT_FOUND" && !selectedFaultCodes.length) throw new Error("At least one fault code is required");
   if (result === "WARRANTY_ELIGIBLE" && warrantyStatus !== "ACTIVE") throw new Error("Expired product is not warranty eligible");
   if (result === "OUT_OF_WARRANTY_SUPPLIER_RETURN" && warrantyStatus !== "EXPIRED") throw new Error("Out-of-warranty supplier return requires expired coverage");
+  if (result === "OUT_OF_WARRANTY_PAID_REPAIR" && warrantyStatus !== "EXPIRED") throw new Error("Paid external repair requires expired coverage");
   return RESULT_STATUS[result];
 }
 

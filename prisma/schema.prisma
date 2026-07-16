@@ -1072,10 +1072,69 @@ model AfterSalesCase {
   evidence                AfterSalesEvidence[]
   replacement             ReplacementOrderLink?
   faultyProduct           FaultyProduct?
+  externalRepair          ExternalRepairRecord?
 
   @@index([branchId, status], map: "idx_after_sales_branch_status")
   @@index([customerId, requestedAt], map: "idx_after_sales_customer_date")
   @@map("after_sales_cases")
+}
+
+model ExternalRepairRecord {
+  id                         Int            @id @default(autoincrement())
+  caseId                     Int            @unique @map("case_id")
+  customerId                 Int            @map("customer_id")
+  orderId                    Int?           @map("order_id")
+  posOrderId                 Int?           @map("pos_order_id")
+  productId                  Int            @map("product_id")
+  branchId                   Int            @map("branch_id")
+  technicalInspectionNote    String?        @map("technical_inspection_note")
+  outOfWarrantyReason        String         @map("out_of_warranty_reason")
+  customerRepairConsent      Boolean        @map("customer_repair_consent")
+  estimatedRepairCost        Decimal?       @map("estimated_repair_cost") @db.Decimal(15, 2)
+  actualRepairCost           Decimal?       @map("actual_repair_cost") @db.Decimal(15, 2)
+  repairDescription          String         @map("repair_description")
+  requestNote                String?        @map("request_note")
+  requestedById              Int            @map("requested_by_id")
+  requestedAt                DateTime       @default(now()) @map("requested_at")
+  supervisorDecision         String?        @map("supervisor_decision") @db.VarChar(20)
+  supervisorDecisionById     Int?           @map("supervisor_decision_by_id")
+  supervisorDecisionAt       DateTime?       @map("supervisor_decision_at")
+  supervisorRejectReason     String?        @map("supervisor_reject_reason")
+  operationsDecision         String?        @map("operations_decision") @db.VarChar(20)
+  operationsDecisionById     Int?           @map("operations_decision_by_id")
+  operationsDecisionAt       DateTime?       @map("operations_decision_at")
+  operationsRejectReason     String?        @map("operations_reject_reason")
+  bodDecision                String?        @map("bod_decision") @db.VarChar(20)
+  bodDecisionById            Int?           @map("bod_decision_by_id")
+  bodDecisionAt              DateTime?       @map("bod_decision_at")
+  bodRejectReason            String?        @map("bod_reject_reason")
+  supplierId                 Int?           @map("supplier_id")
+  externalRepairReferenceCode String?       @map("external_repair_reference_code") @db.VarChar(120)
+  externalRepairUnitName     String?         @map("external_repair_unit_name") @db.VarChar(200)
+  technicalHandedOverAt      DateTime?      @map("technical_handed_over_at")
+  technicalHandedOverById    Int?           @map("technical_handed_over_by_id")
+  technicalHandoverNote      String?        @map("technical_handover_note")
+  warehouseReceivedAt        DateTime?      @map("warehouse_received_at")
+  warehouseReceivedById      Int?           @map("warehouse_received_by_id")
+  warehouseReceiptNote       String?        @map("warehouse_receipt_note")
+  sentExternalAt             DateTime?       @map("sent_external_at")
+  sentExternalById           Int?            @map("sent_external_by_id")
+  sentExternalNote           String?         @map("sent_external_note")
+  returnedFromExternalAt     DateTime?       @map("returned_from_external_at")
+  returnedFromExternalById   Int?            @map("returned_from_external_by_id")
+  externalRepairResult       String?         @map("external_repair_result")
+  returnNote                 String?         @map("return_note")
+  pickupReadyAt              DateTime?       @map("pickup_ready_at")
+  currentLocationType        String?         @map("current_location_type") @db.VarChar(50)
+  deliveredToCustomerAt      DateTime?       @map("delivered_to_customer_at")
+  deliveredById              Int?            @map("delivered_by_id")
+  deliveryNote               String?         @map("delivery_note")
+  createdAt                  DateTime         @default(now()) @map("created_at")
+  updatedAt                  DateTime         @updatedAt @map("updated_at")
+  case                       AfterSalesCase   @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, createdAt], map: "idx_external_repairs_branch_date")
+  @@map("external_repair_records")
 }
 
 model AfterSalesHistory {
@@ -2008,6 +2067,17 @@ enum AfterSalesStatus {
   SENT_TO_SUPPLIER
   READY_TO_RETURN
   READY_TO_DELIVER_REPLACEMENT
+  WAITING_SUPERVISOR_REPAIR_APPROVAL
+  TECHNICAL_REPAIR_REVIEW_REQUIRED
+  WAITING_OPERATIONS_REPAIR_APPROVAL
+  SUPERVISOR_REPAIR_REVIEW_REQUIRED
+  WAITING_BOD_REPAIR_APPROVAL
+  OPERATIONS_REPAIR_REVIEW_REQUIRED
+  WAITING_TECH_HANDOVER_TO_WAREHOUSE
+  WAITING_WAREHOUSE_EXTERNAL_RECEIPT
+  WAITING_WAREHOUSE_EXTERNAL_SEND
+  WAITING_EXTERNAL_REPAIR
+  WAITING_CUSTOMER_PICKUP
 }
 
 enum WarrantyCoverageStatus {
@@ -2021,6 +2091,7 @@ enum WarrantyInspectionResult {
   WARRANTY_ELIGIBLE
   WARRANTY_REJECTED
   OUT_OF_WARRANTY_SUPPLIER_RETURN
+  OUT_OF_WARRANTY_PAID_REPAIR
 }
 
 enum WarrantyDeliveryMethod {
