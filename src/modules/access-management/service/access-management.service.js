@@ -6,6 +6,7 @@ import path from "node:path";
 import { publishToRole, publishToUser } from "@/shared/realtime/event-bus.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
 import { readErrorLogs } from "@/shared/system/error-log.service.js";
+import { pagination } from "@/shared/utils/pagination.js";
 import {
   LEVEL_1_ROLE_VALUES,
   ROLE_VALUES,
@@ -157,15 +158,6 @@ function isRemovedRole(roleName) {
 
 function isRemovedPermission(key) {
   return REMOVED_PERMISSION_PREFIXES.some((prefix) => String(key || "").startsWith(prefix));
-}
-
-function pagination(page, limit, total) {
-  return {
-    total,
-    page: Number(page),
-    limit: Number(limit),
-    totalPages: Math.ceil(total / limit),
-  };
 }
 
 function auditLogDto(log) {

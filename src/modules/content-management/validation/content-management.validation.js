@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { booleanLike, dateLike, numberLike } from "@/shared/validation/coercion.js";
 
 const displayStatusSchema = z.enum(["ACTIVE", "INACTIVE", "OUT_OF_STOCK"]);
 const contentStatusSchema = z.enum(["ACTIVE", "INACTIVE"]);
@@ -22,28 +23,6 @@ const ALLOWED_SECTION_KEYS = [
   "introduce.contact",
   "products.banner",
 ];
-
-function numberLike(schema) {
-  return z.preprocess((value) => {
-    if (value === "" || value === undefined || value === null) return undefined;
-    return Number(value);
-  }, schema);
-}
-
-function booleanLike(schema) {
-  return z.preprocess((value) => {
-    if (value === "" || value === undefined || value === null) return undefined;
-    if (typeof value === "boolean") return value;
-    return value === "true" || value === "1";
-  }, schema);
-}
-
-function dateLike(schema) {
-  return z.preprocess((value) => {
-    if (value === "" || value === undefined || value === null) return undefined;
-    return new Date(value);
-  }, schema);
-}
 
 const paginationQuerySchema = z.object({
   page: numberLike(z.number().int().positive().default(1)),

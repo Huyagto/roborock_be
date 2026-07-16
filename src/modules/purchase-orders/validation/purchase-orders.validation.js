@@ -1,5 +1,9 @@
 import { z } from "zod";
-export const listSchema = z.object({ status: z.string().optional(), limit: z.coerce.number().int().min(1).max(200).default(100) });
+export const listSchema = z.object({
+  status: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  receiptItems: z.stringbool().default(false),
+});
 export const actionSchema = z.object({ supplierOrderCode: z.string().trim().max(100).optional(), expectedAt: z.coerce.date().optional(), note: z.string().trim().max(1000).optional() });
 export const receiptSchema = z.object({
   note: z.string().trim().max(1000).optional(),

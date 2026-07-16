@@ -74,4 +74,12 @@ function publishToRole(role, type, data = {}, actor = null, scope = {}) {
   return event;
 }
 
-export { assertRealtimeCapacity, eventPayload, getConnectionCount, publishToRole, publishToUser, registerRealtimeClient };
+function publishToAll(type, data = {}, actor = null, scope = {}) {
+  const event = eventPayload(type, data, actor, scope);
+  for (const userClients of clients.values()) {
+    for (const client of userClients) writeEvent(client.res, event);
+  }
+  return event;
+}
+
+export { assertRealtimeCapacity, eventPayload, getConnectionCount, publishToAll, publishToRole, publishToUser, registerRealtimeClient };

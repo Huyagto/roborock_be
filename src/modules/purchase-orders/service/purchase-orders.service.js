@@ -1,21 +1,75 @@
 import prisma from "@/config/prisma.js";
 import purchaseOrderWorkflow from "../domain/purchase-order.workflow.js";
 import { proposeCustomerOrderAllocations } from "@/modules/inventory-workflows/service/allocation.service.js";
+import { getBranchActorScope as actorScope } from "@/shared/auth/branch-actor-scope.service.js";
 
 const include = { supplier: true, warehouse: { include: { branch: true } }, items: { include: { product: true } }, receipts: { include: { items: true, evidence: true, assignedWarehouseStaff: { select: { id: true, fullName: true, email: true } }, assignedBySupervisor: { select: { id: true, fullName: true } } } } };
+const listSelect = {
+  id: true,
+  code: true,
+  status: true,
+  supplierOrderCode: true,
+  expectedAt: true,
+  note: true,
+  createdAt: true,
+  updatedAt: true,
+  supplier: { select: { id: true, name: true } },
+  warehouse: {
+    select: {
+      id: true,
+      name: true,
+      branchId: true,
+      branch: { select: { id: true, name: true } },
+    },
+  },
+};
+
+function listReceiptSelect(userId, warehouseStaffOnly, includeItems) {
+  return {
+    where: warehouseStaffOnly ? { assignedWarehouseStaffId: Number(userId) } : undefined,
+    select: {
+      id: true,
+      receiptCode: true,
+      status: true,
+      note: true,
+      assignedWarehouseStaffId: true,
+      assignedWarehouseStaff: { select: { id: true, fullName: true } },
+      ...(includeItems ? { items: {
+        select: {
+          id: true,
+          productId: true,
+          quantity: true,
+          acceptedQuantity: true,
+          rejectedQuantity: true,
+          product: { select: { id: true, name: true, sku: true } },
+        },
+      } } : {}),
+    },
+  };
+}
 const PURCHASE_ORDER_TRANSACTION_OPTIONS = {
   isolationLevel: "Serializable",
   maxWait: 10000,
   timeout: 30000,
 };
-async function actorScope(userId) {
-  const user = await prisma.user.findUnique({ where: { id: Number(userId) }, select: { role: { select: { name: true } }, branchStaffs: { select: { branchId: true } }, managedBranches: { select: { id: true } } } });
-  if (!user) throw { status: 401, message: "Unauthorized" };
-  const global = ["SYSTEM_ADMIN", "OPERATIONS_MANAGER", "BOD"].includes(user.role.name);
-  return { role: user.role.name, branchIds: global ? null : [...new Set([...user.branchStaffs.map((row) => row.branchId), ...user.managedBranches.map((row) => row.id)])] };
-}
 async function role(userId) { return (await actorScope(userId)).role; }
-async function list(userId, query = {}) { const scope = await actorScope(userId); const rows = await prisma.purchaseOrder.findMany({ where: { ...(query.status ? { status: query.status } : {}), ...(scope.branchIds ? { warehouse: { branchId: { in: scope.branchIds } } } : {}) }, include, orderBy: { createdAt: "desc" }, take: Number(query.limit) || 100 }); if (scope.role !== "WAREHOUSE_STAFF") return rows; return rows.map((row) => ({ ...row, receipts: row.receipts.filter((receipt) => Number(receipt.assignedWarehouseStaffId) === Number(userId)) })).filter((row) => row.receipts.length > 0); }
+async function list(userId, query = {}) {
+  const scope = await actorScope(userId);
+  const warehouseStaffOnly = scope.role === "WAREHOUSE_STAFF";
+  return prisma.purchaseOrder.findMany({
+    where: {
+      ...(query.status ? { status: query.status } : {}),
+      ...(scope.branchIds ? { warehouse: { branchId: { in: scope.branchIds } } } : {}),
+      ...(warehouseStaffOnly ? { receipts: { some: { assignedWarehouseStaffId: Number(userId) } } } : {}),
+    },
+    select: {
+      ...listSelect,
+      receipts: listReceiptSelect(userId, warehouseStaffOnly, query.receiptItems),
+    },
+    orderBy: { createdAt: "desc" },
+    take: Number(query.limit) || 100,
+  });
+}
 async function get(userId, id) { const scope = await actorScope(userId); const po = await prisma.purchaseOrder.findFirst({ where: { id: Number(id), ...(scope.branchIds ? { warehouse: { branchId: { in: scope.branchIds } } } : {}) }, include }); if (!po) throw { status: 404, message: "Purchase order not found" }; if (scope.role !== "WAREHOUSE_STAFF") return po; const receipts = po.receipts.filter((receipt) => Number(receipt.assignedWarehouseStaffId) === Number(userId)); if (!receipts.length) throw { status: 403, code: "GOODS_RECEIPT_ASSIGNEE_MISMATCH", message: "This supplier receipt is not assigned to you" }; return { ...po, receipts }; }
 
 async function receiptReceiverOptions(userId, poId, receiptId) {
@@ -155,8 +209,7 @@ async function allocateToShortages(tx, receipt, item, acceptedQuantity, actorId)
 
 async function receiptAction(userId, poId, receiptId, name, payload = {}) {
   const userRole = await role(userId);
-  if (["count", "cancel", "post", "accept", "reject"].includes(name) && userRole !== "WAREHOUSE_STAFF") throw { status: 403, message: "Only destination warehouse can process this receipt" };
-  if (name === "submitQc" && userRole !== "STORE_SUPERVISOR") throw { status: 403, message: "Only destination branch supervisor can perform legacy QC" };
+  if (["count", "submitQc", "cancel", "post", "accept", "reject"].includes(name) && userRole !== "WAREHOUSE_STAFF") throw { status: 403, message: "Only destination warehouse can process this receipt" };
   await get(userId, poId);
   const receipt = await prisma.importReceipt.findFirst({ where: { id: Number(receiptId), purchaseOrderId: Number(poId) }, include: { items: true } });
   if (!receipt) throw { status: 404, message: "Goods receipt not found" };

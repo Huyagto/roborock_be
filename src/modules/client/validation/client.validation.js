@@ -1,19 +1,5 @@
 import { z } from "zod";
-
-function numberLike(schema) {
-  return z.preprocess((value) => {
-    if (value === "" || value === undefined || value === null) return undefined;
-    return Number(value);
-  }, schema);
-}
-
-function booleanLike(schema) {
-  return z.preprocess((value) => {
-    if (value === "" || value === undefined || value === null) return undefined;
-    if (typeof value === "boolean") return value;
-    return value === "true" || value === "1";
-  }, schema);
-}
+import { booleanLike, numberLike } from "@/shared/validation/coercion.js";
 
 const productQuerySchema = z.object({
   page: numberLike(z.number().int().positive().default(1)),

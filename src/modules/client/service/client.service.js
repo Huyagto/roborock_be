@@ -16,6 +16,7 @@ import {
 } from "@/modules/client/service/client-location.service.js";
 import env from "@/config/env.js";
 import { uploadImage, uploadVideo } from "@/config/cloudinary.js";
+import { parseOptionalDate } from "@/shared/utils/date.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { estimateShippingFee } from "@/shared/services/shipping.service.js";
 import { calculateFee as calculateGhnFee } from "@/modules/shipping/service/ghn.service.js";
@@ -61,32 +62,6 @@ const ASSISTANT_KNOWLEDGE_TOPICS = {
 };
 
 const SUPPORT_ASSISTANT_AI_MODES = new Set(["DISABLED", "ON_DEMAND", "ALWAYS"]);
-
-function parseOptionalDate(value, { endOfDay = false } = {}) {
-  if (value == null || value === "") return null;
-
-  const raw = String(value).trim();
-  if (!raw) return null;
-
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) {
-    throw {
-      status: 400,
-      code: "VALIDATION_ERROR",
-      message: `Invalid date value: ${raw}`,
-    };
-  }
-
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    if (endOfDay) {
-      parsed.setUTCHours(23, 59, 59, 999);
-    } else {
-      parsed.setUTCHours(0, 0, 0, 0);
-    }
-  }
-
-  return parsed;
-}
 
 function inferSupportIntent(message) {
   const normalizedMessage = normalizeText(message);

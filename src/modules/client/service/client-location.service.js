@@ -5,6 +5,7 @@ import { calculateFee as calculateGhnFee } from "@/modules/shipping/service/ghn.
 import { getGhnShopId } from "@/modules/shipping/service/shipping.service.js";
 import { resolveAdministrativeAddressToGhn } from "@/modules/shipping/service/admin-address-mapper.service.js";
 import { normalizeText, toNumber } from "@/modules/client/service/client-service.helpers.js";
+import { parseOptionalDate } from "@/shared/utils/date.js";
 
 const BRANCH_DISPLAY_OVERRIDES = {
   "q1@roborock.com": {
@@ -129,32 +130,6 @@ function toCoordinate(value) {
   if (value === "" || value === undefined || value === null) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
-}
-
-function parseOptionalDate(value, { endOfDay = false } = {}) {
-  if (value == null || value === "") return null;
-
-  const raw = String(value).trim();
-  if (!raw) return null;
-
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) {
-    throw {
-      status: 400,
-      code: "VALIDATION_ERROR",
-      message: `Invalid date value: ${raw}`,
-    };
-  }
-
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    if (endOfDay) {
-      parsed.setUTCHours(23, 59, 59, 999);
-    } else {
-      parsed.setUTCHours(0, 0, 0, 0);
-    }
-  }
-
-  return parsed;
 }
 
 function toRadians(value) {

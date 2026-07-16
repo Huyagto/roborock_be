@@ -3,6 +3,7 @@ import { ALLOWED_SECTION_KEYS } from "@/modules/content-management/validation/co
 import { uploadImage, uploadVideo } from "@/config/cloudinary.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
 import { publishToRole } from "@/shared/realtime/event-bus.js";
+import { pagination } from "@/shared/utils/pagination.js";
 
 const PRODUCT_FIELDS = [
   "name",
@@ -70,15 +71,6 @@ function pick(input, fields) {
     if (input[field] !== undefined) data[field] = input[field];
     return data;
   }, {});
-}
-
-function pagination(page, limit, total) {
-  return {
-    total,
-    page: Number(page),
-    limit: Number(limit),
-    totalPages: Math.ceil(total / limit),
-  };
 }
 
 function skuFromSlug(slug) {

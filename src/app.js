@@ -2,7 +2,7 @@ import express from 'express'
 import swaggerUI from 'swagger-ui-express'
 import routes from '@/routes/index.js'
 import swaggerSpec from '@/docs/swagger.js'
-import { errorMiddleware } from '@/middleware/index.js'
+import { errorMiddleware, realtimeInvalidationMiddleware } from '@/middleware/index.js'
 import env from '@/config/env.js'
 
 const app = express()
@@ -59,6 +59,7 @@ app.use((req, res, next) => {
   return next()
 })
 app.use(express.json())
+app.use(realtimeInvalidationMiddleware)
 app.get('/api-docs.json', (req, res) => {
   res.json(swaggerSpec)
 })

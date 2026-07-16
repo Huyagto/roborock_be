@@ -3,16 +3,10 @@ import { uploadImage } from "@/config/cloudinary.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { notifyRole } from "@/modules/workbench/repository/workbench-shared.repository.js";
 import supplierReturnWorkflow from "../domain/supplier-return.workflow.js";
+import { getBranchActorScope as actorScope } from "@/shared/auth/branch-actor-scope.service.js";
 
 const include = { items: { include: { settlements: { orderBy: { createdAt: "asc" } } } }, history: { orderBy: { createdAt: "asc" } }, evidence: { orderBy: { createdAt: "desc" } } };
 const terminalStatuses = ["COMPLETED", "CANCELLED"];
-
-async function actorScope(userId) {
-  const user = await prisma.user.findUnique({ where: { id: Number(userId) }, select: { role: { select: { name: true } }, branchStaffs: { select: { branchId: true } }, managedBranches: { select: { id: true } } } });
-  if (!user) throw { status: 401, message: "Unauthorized" };
-  const global = ["SYSTEM_ADMIN", "OPERATIONS_MANAGER", "BOD"].includes(user.role.name);
-  return { role: user.role.name, branchIds: global ? null : [...new Set([...user.branchStaffs.map((row) => row.branchId), ...user.managedBranches.map((row) => row.id)])] };
-}
 
 async function list(userId, query = {}) {
   const scope = await actorScope(userId);

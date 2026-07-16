@@ -520,6 +520,7 @@ model ImportReceipt {
 
   @@unique([supplierId, supplierInvoiceNumber], map: "uq_import_receipt_supplier_invoice")
   @@index([warehouseId], map: "idx_import_receipts_warehouse")
+  @@index([purchaseOrderId], map: "idx_import_receipts_purchase_order")
   @@index([assignedWarehouseStaffId, status], map: "idx_import_receipts_assignee_status")
   @@map("import_receipts")
 }

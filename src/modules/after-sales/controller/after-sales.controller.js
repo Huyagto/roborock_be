@@ -1,13 +1,5 @@
-import success from "@/shared/responses/success.js";
+import wrap from "@/shared/controllers/success-handler.js";
 import * as service from "../service/after-sales.service.js";
-
-const wrap = (message, handler, statusCode = 200) => async (req, res, next) => {
-  try {
-    return success(res, statusCode, message, await handler(req));
-  } catch (error) {
-    return next(error);
-  }
-};
 
 export const list = wrap("Cases retrieved", (req) => service.list(req.user.id, req.validated));
 export const get = wrap("Case retrieved", (req) => service.get(req.user.id, req.params.id));

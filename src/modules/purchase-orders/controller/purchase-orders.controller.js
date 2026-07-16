@@ -1,6 +1,5 @@
-import success from "@/shared/responses/success.js";
+import wrap from "@/shared/controllers/success-handler.js";
 import * as service from "../service/purchase-orders.service.js";
-const wrap = (message, handler, code = 200) => async (req, res, next) => { try { return success(res, code, message, await handler(req)); } catch (error) { return next(error); } };
 export const list = wrap("Purchase orders retrieved", (req) => service.list(req.user.id, req.validated));
 export const get = wrap("Purchase order retrieved", (req) => service.get(req.user.id, req.params.id));
 export const action = wrap("Purchase order updated", (req) => service.action(req.user.id, req.params.id, req.params.action, req.validated));
