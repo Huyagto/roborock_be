@@ -130,6 +130,12 @@ router.patch(
   canAll("inventory.outbound.create"),
   controller.completeWarehousePickRequest,
 );
+router.patch(
+  "/warehouse-pick-requests/:type/:id/reject",
+  canAll("inventory.outbound.create"),
+  validate(validation.warehousePickRejectionSchema),
+  controller.rejectWarehousePickRequest,
+);
 router.get(
   "/online-orders",
   canAll("online_order.read"),

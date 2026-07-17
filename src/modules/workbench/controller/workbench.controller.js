@@ -254,6 +254,18 @@ async function completeWarehousePickRequest(req, res, next) {
   }
 }
 
+async function rejectWarehousePickRequest(req, res, next) {
+  try {
+    return ok(
+      res,
+      "Warehouse pick request rejected successfully",
+      await service.rejectWarehousePickRequest(req.user.id, req.params.type, req.params.id, req.validated),
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function listOnlineOrders(req, res, next) {
   try {
     return ok(res, "Online orders retrieved successfully", await service.listOnlineOrders(req.user.id, req.validated));
@@ -560,6 +572,7 @@ export {
   createStocktaking,
   createTransfer,
   completeWarehousePickRequest,
+  rejectWarehousePickRequest,
   escalateFaultyProductToBod,
   getBranchPerformanceReport,
   getBodSummary,

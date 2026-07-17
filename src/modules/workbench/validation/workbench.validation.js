@@ -72,6 +72,15 @@ const stocktakingCreateSchema = z.object({
       actualQuantity: z.coerce.number().int().nonnegative(),
     }),
   ).min(1),
+}).superRefine((payload, ctx) => {
+  const productIds = payload.items.map((item) => item.productId);
+  if (new Set(productIds).size !== productIds.length) {
+    ctx.addIssue({ code: "custom", path: ["items"], message: "Each product can only appear once in a stocktaking" });
+  }
+});
+
+const warehousePickRejectionSchema = z.object({
+  reason: z.string().trim().min(3).max(1000),
 });
 
 const faultyCreateSchema = z.object({
@@ -336,4 +345,5 @@ export {
   transferDiscrepancyResolutionSchema,
   transferReceiverAssignmentSchema,
   transferStatusUpdateSchema,
+  warehousePickRejectionSchema,
 };

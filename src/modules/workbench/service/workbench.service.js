@@ -659,6 +659,25 @@ async function completeWarehousePickRequest(userId, type, id) {
   throw { status: 400, message: "Invalid pick request type", code: "VALIDATION_ERROR" };
 }
 
+async function rejectWarehousePickRequest(userId, type, id, payload) {
+  const scope = await getScope(userId);
+  assertRole(getRoleName(scope), [ROLES.WAREHOUSE_STAFF], "Only warehouse staff can reject pick requests");
+  const updated = await repo.rejectWarehousePickRequest(type, id, {
+    actorId: userId,
+    branchIds: scope.branchIds,
+    reason: payload.reason,
+  });
+  if (!updated) throw { status: 404, message: "Warehouse pick request not found", code: "RESOURCE_NOT_FOUND" };
+  await recordAudit({
+    userId,
+    module: "workbench",
+    action: "warehouse-pick.reject",
+    description: `Rejected ${type} warehouse pick request #${id}`,
+    newValue: { type, orderId: Number(id), reason: payload.reason },
+  });
+  return updated;
+}
+
 async function listOnlineOrders(userId, query = {}) {
   const scope = await getScope(userId);
   const branchIds = getOnlineOrderBranchIds(scope);
@@ -1427,6 +1446,7 @@ export {
   listWarehouses,
   listWarehousePickRequests,
   reportStocktakingDiscrepancy,
+  rejectWarehousePickRequest,
   reviewStocktakingDiscrepancy,
   resolveTransferDiscrepancy,
   actOnInventoryAllocation,

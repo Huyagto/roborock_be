@@ -147,6 +147,7 @@ async function createPosSale({ branchId, staffId, customerId, paymentMethod, not
       branchId: Number(branchId),
       title: `POS cần lấy hàng #${order.id}`,
       message: `POS staff đã bán trực tiếp đơn #${order.id}. Warehouse cần xác nhận xuất hàng tại chi nhánh.`,
+      actionUrl: "/staff/warehouse-staff?section=outboundQueue&queue=orders",
     });
 
     const created = await tx.posOrder.findUnique({
@@ -195,6 +196,7 @@ async function updatePosOrderStatus(id, { status }) {
         branchId: current.branchId,
         title: `POS can lay hang #${current.id}`,
         message: `Don POS #${current.id} da duoc thanh toan. Warehouse co the xu ly xuat hang.`,
+        actionUrl: "/staff/warehouse-staff?section=outboundQueue&queue=orders",
       });
     }
 
@@ -560,6 +562,59 @@ async function completeOnlinePickRequest(id, { actorId }) {
   return normalizeOrderCustomer(result.updated);
 }
 
+async function rejectWarehousePickRequest(type, id, { actorId, branchIds, reason }) {
+  return prisma.$transaction(async (tx) => {
+    if (type === "pos") {
+      const current = await tx.posOrder.findFirst({
+        where: { id: Number(id), status: "PAID", ...(branchIds ? { branchId: { in: branchIds } } : {}) },
+        select: POS_ORDER_PICK_REQUEST_SELECT,
+      });
+      if (!current) return null;
+      const { note: serviceNote, meta } = decodePosOrderNote(current.note);
+      const note = `${serviceNote || ""}${serviceNote ? "\n" : ""}Warehouse từ chối xuất: ${reason}`;
+      const claimed = await tx.posOrder.updateMany({ where: { id: current.id, status: "PAID" }, data: { status: "CANCELLED", note: encodePosOrderNote(note, meta) } });
+      if (claimed.count !== 1) throw { status: 409, message: "POS order was already processed", code: "POS_ORDER_ALREADY_PROCESSED" };
+      await releasePosInventory(tx, { branchId: current.branch.id, items: current.items });
+      await tx.payment.updateMany({ where: { posOrderId: current.id }, data: { status: "CANCELLED" } });
+      const updated = await tx.posOrder.findUnique({ where: { id: current.id }, select: POS_ORDER_PICK_REQUEST_SELECT });
+      await notifyUsers(tx, [{ id: current.staff?.id }].filter((item) => item.id), {
+        title: `Warehouse từ chối xuất đơn POS #${current.id}`,
+        message: reason,
+      });
+      return { type: "pos", ...normalizePosOrder(updated) };
+    }
+
+    if (type === "online") {
+      const current = await tx.order.findFirst({
+        where: { id: Number(id), status: "PREPARING", ...(branchIds ? { branchId: { in: branchIds } } : {}) },
+        select: completeOnlinePickOrderSelect,
+      });
+      if (!current) return null;
+      const note = `${current.note || ""}${current.note ? "\n" : ""}Warehouse từ chối xuất: ${reason}`;
+      const claimed = await tx.order.updateMany({ where: { id: current.id, status: "PREPARING" }, data: { status: "CONFIRMED", note } });
+      if (claimed.count !== 1) throw { status: 409, message: "Online order was already processed", code: "ONLINE_ORDER_ALREADY_PROCESSED" };
+      await settleOrderAllocations(tx, current.id, "RELEASE", `Warehouse rejected pick request: ${reason}`);
+      await tx.orderStatusHistory.create({ data: { orderId: current.id, oldStatus: "PREPARING", newStatus: "CONFIRMED", changedBy: Number(actorId) } });
+      const updated = await tx.order.findUnique({
+        where: { id: current.id },
+        select: completeOnlinePickOrderSelect,
+      });
+      await notifyRole(tx, {
+        roleName: ROLES.CUSTOMER_SERVICE_STAFF,
+        branchId: current.branchId,
+        title: `Warehouse từ chối xuất đơn online #${current.id}`,
+        message: reason,
+        entityType: "ORDER",
+        entityId: current.id,
+        actionUrl: "/staff/service-staff?section=onlineOrders",
+      });
+      return { type: "online", ...normalizeOrderCustomer(updated) };
+    }
+
+    throw { status: 400, message: "Invalid pick request type", code: "VALIDATION_ERROR" };
+  }, { timeout: 60000, maxWait: 10000 });
+}
+
 async function listOnlineOrders({ branchIds, status }) {
   return prisma.order.findMany({
     where: {
@@ -707,6 +762,7 @@ async function updateOnlineOrderStatus(id, { status, actorId, shipping }) {
         branchId: current.branchId,
         title: `Online order #${current.id} cần lấy hàng`,
         message: `Service đã chuyển đơn tại ${current.branch?.name || "chi nhánh"} sang ${status}. Warehouse cần xác nhận tồn và xuất hàng.`,
+        actionUrl: "/staff/warehouse-staff?section=outboundQueue&queue=orders",
       });
     }
 
@@ -744,6 +800,7 @@ export {
   listOnlineOrders,
   listPosOrders,
   listWarehousePickRequests,
+  rejectWarehousePickRequest,
   updateOnlineOrderDetails,
   updateOnlineOrderStatus,
   updatePosOrderStatus,

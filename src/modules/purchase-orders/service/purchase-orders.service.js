@@ -52,6 +52,18 @@ const PURCHASE_ORDER_TRANSACTION_OPTIONS = {
   maxWait: 10000,
   timeout: 30000,
 };
+const PURCHASE_ORDER_TRANSACTION_RETRY_LIMIT = 3;
+
+async function runRetryablePurchaseOrderTransaction(work) {
+  for (let attempt = 1; attempt <= PURCHASE_ORDER_TRANSACTION_RETRY_LIMIT; attempt += 1) {
+    try {
+      return await prisma.$transaction(work, PURCHASE_ORDER_TRANSACTION_OPTIONS);
+    } catch (error) {
+      if (error?.code !== "P2034" || attempt === PURCHASE_ORDER_TRANSACTION_RETRY_LIMIT) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 25));
+    }
+  }
+}
 async function role(userId) { return (await actorScope(userId)).role; }
 async function list(userId, query = {}) {
   const scope = await actorScope(userId);
@@ -64,6 +76,16 @@ async function list(userId, query = {}) {
     },
     select: {
       ...listSelect,
+      ...(query.receiptItems ? { items: {
+        select: {
+          id: true,
+          productId: true,
+          orderedQuantity: true,
+          receivedQuantity: true,
+          rejectedQuantity: true,
+          product: { select: { id: true, name: true, sku: true } },
+        },
+      } } : {}),
       receipts: listReceiptSelect(userId, warehouseStaffOnly, query.receiptItems),
     },
     orderBy: { createdAt: "desc" },
@@ -84,19 +106,22 @@ async function receiptReceiverOptions(userId, poId, receiptId) {
 async function assignReceiptReceiver(userId, poId, receiptId, warehouseStaffId) {
   const scope = await actorScope(userId);
   if (scope.role !== "STORE_SUPERVISOR") throw { status: 403, code: "PERMISSION_DENIED", message: "Only the receiving branch supervisor can assign supplier receipts" };
-  return prisma.$transaction(async (tx) => {
+  return runRetryablePurchaseOrderTransaction(async (tx) => {
     const receipt = await tx.importReceipt.findFirst({ where: { id: Number(receiptId), purchaseOrderId: Number(poId) }, include: { warehouse: { include: { branch: true } }, purchaseOrder: true, assignedWarehouseStaff: { select: { id: true } } } });
     if (!receipt) throw { status: 404, message: "Goods receipt not found" };
     if (scope.branchIds && !scope.branchIds.includes(Number(receipt.warehouse.branchId))) throw { status: 403, code: "PERMISSION_DENIED", message: "Receipt belongs to another branch" };
     if (!["DRAFT", "COUNTED"].includes(receipt.status)) throw { status: 409, code: "INVALID_GOODS_RECEIPT_STATE", message: "Receipt can no longer be assigned" };
     const staff = await tx.user.findFirst({ where: { id: Number(warehouseStaffId), status: "ACTIVE", role: { name: "WAREHOUSE_STAFF" }, branchStaffs: { some: { branchId: receipt.warehouse.branchId } } }, select: { id: true, fullName: true, email: true } });
     if (!staff) throw { status: 400, code: "INVALID_RECEIVING_WAREHOUSE_STAFF", message: "Warehouse staff must be active and belong to the receiving branch" };
+    if (Number(receipt.assignedWarehouseStaff?.id) === staff.id) {
+      return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true, assignedWarehouseStaff: true, assignedBySupervisor: true } });
+    }
     const assignedAt = new Date();
     const updated = await tx.importReceipt.update({ where: { id: receipt.id }, data: { assignedWarehouseStaffId: staff.id, assignedBySupervisorId: Number(userId), assignedAt }, include: { items: true, assignedWarehouseStaff: true, assignedBySupervisor: true } });
     await tx.notification.create({ data: { userId: staff.id, title: `Bạn được phân công nhận ${receipt.purchaseOrder?.code || `phiếu #${receipt.id}`}`, message: `Bạn được phân công nhận và kiểm tra lô hàng nhà cung cấp tại ${receipt.warehouse.name}.`, entityType: "PURCHASE_ORDER", entityId: Number(poId), actionUrl: "/staff/warehouse-staff?section=outboundQueue", metadata: { receiptId: receipt.id } } });
     await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: receipt.assignedWarehouseStaff ? "goods_receipt.receiver_reassigned" : "goods_receipt.assign_receiver", description: `Assigned goods receipt #${receipt.id} to user #${staff.id}`, oldValue: { assignedWarehouseStaffId: receipt.assignedWarehouseStaff?.id || null }, newValue: { assignedWarehouseStaffId: staff.id, assignedBySupervisorId: Number(userId), assignedAt } } });
     return updated;
-  }, PURCHASE_ORDER_TRANSACTION_OPTIONS);
+  });
 }
 
 async function createWarehouseReceiptFromConfirmedPo(tx, po, actorId) {

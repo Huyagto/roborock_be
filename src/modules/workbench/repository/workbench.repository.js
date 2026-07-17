@@ -51,7 +51,7 @@ import {
 } from "@/modules/workbench/repository/workbench-inventory.repository.js";
 import {
   cancelPosOrder, completeOnlinePickRequest, completePosPickRequest, createPosSale, getPosOrder, listOnlineOrders,
-  listPosOrders, listWarehousePickRequests, updateOnlineOrderDetails, updateOnlineOrderStatus, updatePosOrderStatus,
+  listPosOrders, listWarehousePickRequests, rejectWarehousePickRequest, updateOnlineOrderDetails, updateOnlineOrderStatus, updatePosOrderStatus,
 } from "@/modules/workbench/repository/workbench-orders.repository.js";
 import {
   createCustomer, createCustomerTicket, getCustomerById, getCustomerCareHistory, getPosOrderForCustomerTicket,
@@ -301,6 +301,7 @@ export {
   listStocktakingDiscrepancies,
   reportStocktakingDiscrepancy,
   reviewStocktakingDiscrepancy,
+  rejectWarehousePickRequest,
   resolveTransferDiscrepancy,
   actOnInventoryAllocation,
   listWarehousePickRequests,
