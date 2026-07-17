@@ -136,14 +136,32 @@ function externalRepairListWhere(scope) {
   if (scope.role === ROLES.WAREHOUSE_STAFF) {
     return { externalRepair: { isNot: null }, OR: [
       { status: "WAITING_WAREHOUSE_EXTERNAL_RECEIPT" },
-      { status: "WAITING_WAREHOUSE_EXTERNAL_SEND", externalRepair: { warehouseReceivedAt: { not: null } } },
-      { status: { in: ["WAITING_EXTERNAL_REPAIR", "WAITING_CUSTOMER_PICKUP"] } },
+      { status: "WAITING_WAREHOUSE_EXTERNAL_SEND" },
     ] };
   }
   const statuses = EXTERNAL_REPAIR_VISIBLE_STATUSES[scope.role];
   return statuses ? { externalRepair: { isNot: null }, status: { in: statuses } } : { externalRepair: { isNot: null } };
 }
-async function list(userId, query = {}) { const scope = await actor(userId); const rows = await prisma.afterSalesCase.findMany({ where: { AND: [afterSalesVisibility(scope), ...(scope.branches ? [{ branchId: { in: scope.branches } }] : []), ...(query.flow === "externalRepair" ? [externalRepairListWhere(scope)] : []), ...(query.status ? [{ status: query.status }] : []), ...(query.type ? [{ type: query.type }] : [])] }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
+function externalRepairHistoryWhere(scope, userId) {
+  const actorId = Number(userId);
+  if (scope.role === ROLES.STORE_SUPERVISOR) return { externalRepair: { is: { supervisorDecisionById: actorId } } };
+  if (scope.role === ROLES.OPERATIONS_MANAGER) return { externalRepair: { is: { operationsDecisionById: actorId } } };
+  if (scope.role === ROLES.BOD) return { externalRepair: { is: { bodDecisionById: actorId } } };
+  if (scope.role === ROLES.WAREHOUSE_STAFF) return { externalRepair: { is: { OR: [
+    { warehouseReceivedById: actorId },
+    { sentExternalById: actorId },
+    { returnedFromExternalById: actorId },
+    { deliveredById: actorId },
+  ] } } };
+  return { id: -1 };
+}
+function warrantyReplacementHistoryWhere(scope, userId) {
+  const actorId = Number(userId);
+  if (scope.role === ROLES.STORE_SUPERVISOR) return { type: "WARRANTY", history: { some: { changedBy: actorId, fromStatus: "WAITING_REPLACEMENT_APPROVAL", toStatus: { in: ["REPLACEMENT_APPROVED", "TECH_RECHECK_REQUIRED"] } } } };
+  if (scope.role === ROLES.WAREHOUSE_STAFF) return { type: "WARRANTY", status: "COMPLETED", resolutionType: "REPLACEMENT", completedBy: actorId };
+  return { id: -1 };
+}
+async function list(userId, query = {}) { const scope = await actor(userId); const flowWhere = query.flow === "externalRepair" ? (query.view === "history" ? externalRepairHistoryWhere(scope, userId) : externalRepairListWhere(scope)) : query.flow === "warrantyReplacement" && query.view === "history" ? warrantyReplacementHistoryWhere(scope, userId) : null; const rows = await prisma.afterSalesCase.findMany({ where: { AND: [afterSalesVisibility(scope), ...(scope.branches ? [{ branchId: { in: scope.branches } }] : []), ...(flowWhere ? [flowWhere] : []), ...(query.status ? [{ status: query.status }] : []), ...(query.type ? [{ type: query.type }] : [])] }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
 async function get(userId, id) { const scope = await actor(userId); const row = await prisma.afterSalesCase.findFirst({ where: { id: Number(id), ...afterSalesVisibility(scope), ...(scope.branches ? { branchId: { in: scope.branches } } : {}) }, include: detail }); if (!row) throw { status: 404, code: "AFTER_SALES_NOT_FOUND", message: "After-sales case not found" }; return attachProducts(row); }
 
 function addBusinessDays(startAt, days) {
@@ -709,7 +727,7 @@ async function handoverExternalRepairToWarehouse(userId, id, payload) {
     await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { technicalHandedOverAt: handedOverAt, technicalHandedOverById: Number(userId), technicalHandoverNote: payload.note, currentLocationType: "WAREHOUSE_HANDOVER", ...(supplier ? { supplierId: supplier.id, externalRepairUnitName: supplier.name } : {}) } });
     await transitionWarranty(tx, current, userId, policy.to, payload.note || "Technical handed the customer robot to Warehouse");
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.technical_handed_over", current, nextStatus: policy.to, reason: payload.note, data: { technicalHandedOverAt: handedOverAt } });
-    await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ nhận robot từ Technical", message: `${current.code} đã được Technical bàn giao, chờ Warehouse xác nhận nhận robot.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
+    await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ gửi robot đến nhà cung cấp", message: `${current.code} đã được Technical bàn giao, chờ Warehouse gửi robot đến nhà cung cấp sửa chữa.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   }, { isolationLevel: "Serializable", timeout: 15000 });
 }
@@ -732,7 +750,7 @@ async function sendExternalRepair(userId, id, payload) {
   const actionPolicy = resolveWarehouseExternalRepairAction("send", current);
   if (actionPolicy.retry) return current;
   if (current.externalRepair?.bodDecision !== "APPROVED") throw { status: 409, code: "EXTERNAL_REPAIR_SEND_NOT_ALLOWED", message: "External repair is not approved by BOD" };
-  if (!current.externalRepair?.warehouseReceivedAt || !current.externalRepair?.supplierId || !current.externalRepair?.externalRepairUnitName) throw { status: 409, code: "EXTERNAL_REPAIR_SUPPLIER_OR_RECEIPT_MISSING", message: "Warehouse receipt or product supplier is missing" };
+  if (!current.externalRepair?.supplierId || !current.externalRepair?.externalRepairUnitName) throw { status: 409, code: "EXTERNAL_REPAIR_SUPPLIER_MISSING", message: "Product supplier is missing" };
   const sentAt = payload.sentExternalAt || new Date();
   return prisma.$transaction(async (tx) => {
     const referenceCode = `EXT-${current.id}-${Date.now()}`;

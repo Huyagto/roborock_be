@@ -10,7 +10,7 @@ const EXTERNAL_REPAIR_VISIBLE_STATUSES = Object.freeze({
   [ROLES.STORE_SUPERVISOR]: ["WAITING_SUPERVISOR_REPAIR_APPROVAL", "SUPERVISOR_REPAIR_REVIEW_REQUIRED"],
   [ROLES.OPERATIONS_MANAGER]: ["WAITING_OPERATIONS_REPAIR_APPROVAL", "OPERATIONS_REPAIR_REVIEW_REQUIRED"],
   [ROLES.BOD]: ["WAITING_BOD_REPAIR_APPROVAL"],
-  [ROLES.WAREHOUSE_STAFF]: ["WAITING_WAREHOUSE_EXTERNAL_RECEIPT", "WAITING_WAREHOUSE_EXTERNAL_SEND", "WAITING_EXTERNAL_REPAIR", "WAITING_CUSTOMER_PICKUP"],
+  [ROLES.WAREHOUSE_STAFF]: ["WAITING_WAREHOUSE_EXTERNAL_RECEIPT", "WAITING_WAREHOUSE_EXTERNAL_SEND"],
 });
 
 const EXTERNAL_REPAIR_DATA_MODELS = Object.freeze(["AfterSalesCase", "ExternalRepairRecord", "AfterSalesHistory", "AuditLog", "Notification"]);
@@ -30,20 +30,21 @@ function resolveExternalRepairDecision({ stage, role, status, approved }) {
 
 function resolveWarehouseExternalRepairAction(action, current) {
   const rules = {
-    send: { from: "WAITING_WAREHOUSE_EXTERNAL_SEND", to: "WAITING_EXTERNAL_REPAIR", completedField: "sentExternalAt" },
+    send: { from: ["WAITING_WAREHOUSE_EXTERNAL_RECEIPT", "WAITING_WAREHOUSE_EXTERNAL_SEND"], to: "WAITING_EXTERNAL_REPAIR", completedField: "sentExternalAt" },
     return: { from: "WAITING_EXTERNAL_REPAIR", to: "WAITING_CUSTOMER_PICKUP", completedField: "returnedFromExternalAt" },
     deliver: { from: "WAITING_CUSTOMER_PICKUP", to: "COMPLETED", completedField: "deliveredToCustomerAt" },
   };
   const rule = rules[action];
   if (!rule) throw { status: 400, code: "EXTERNAL_REPAIR_ACTION_INVALID", message: "Invalid warehouse external repair action" };
   if (current.status === rule.to && current.externalRepair?.[rule.completedField]) return { retry: true, nextStatus: rule.to };
-  if (current.status !== rule.from || current.externalRepair?.[rule.completedField]) throw { status: 409, code: "EXTERNAL_REPAIR_STATUS_INVALID", message: `Cannot ${action} external repair from current status` };
+  const allowedStatuses = Array.isArray(rule.from) ? rule.from : [rule.from];
+  if (!allowedStatuses.includes(current.status) || current.externalRepair?.[rule.completedField]) throw { status: 409, code: "EXTERNAL_REPAIR_STATUS_INVALID", message: `Cannot ${action} external repair from current status` };
   return { retry: false, nextStatus: rule.to };
 }
 
 function resolveExternalRepairCustodyAction(action, current) {
   const rules = {
-    technicalHandover: { role: ROLES.TECHNICAL_STAFF, from: ["WAITING_TECH_HANDOVER_TO_WAREHOUSE", "WAITING_WAREHOUSE_EXTERNAL_SEND"], to: "WAITING_WAREHOUSE_EXTERNAL_RECEIPT", completedField: "technicalHandedOverAt" },
+    technicalHandover: { role: ROLES.TECHNICAL_STAFF, from: ["WAITING_TECH_HANDOVER_TO_WAREHOUSE"], to: "WAITING_WAREHOUSE_EXTERNAL_SEND", completedField: "technicalHandedOverAt" },
     warehouseReceive: { role: ROLES.WAREHOUSE_STAFF, from: ["WAITING_WAREHOUSE_EXTERNAL_RECEIPT"], to: "WAITING_WAREHOUSE_EXTERNAL_SEND", completedField: "warehouseReceivedAt" },
   };
   const rule = rules[action];

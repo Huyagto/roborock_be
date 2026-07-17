@@ -36,13 +36,14 @@ test("BOD approval waits for Technical physical handover without exposing Wareho
   assert.equal(EXTERNAL_REPAIR_DATA_MODELS.includes("Inventory"), false);
 });
 
-test("Technical handover then Warehouse receipt enables supplier dispatch", () => {
-  assert.equal(resolveExternalRepairCustodyAction("technicalHandover", { status: "WAITING_TECH_HANDOVER_TO_WAREHOUSE", externalRepair: {} }).to, "WAITING_WAREHOUSE_EXTERNAL_RECEIPT");
+test("Technical handover directly enables Warehouse supplier dispatch", () => {
+  assert.equal(resolveExternalRepairCustodyAction("technicalHandover", { status: "WAITING_TECH_HANDOVER_TO_WAREHOUSE", externalRepair: {} }).to, "WAITING_WAREHOUSE_EXTERNAL_SEND");
   assert.equal(resolveExternalRepairCustodyAction("warehouseReceive", { status: "WAITING_WAREHOUSE_EXTERNAL_RECEIPT", externalRepair: {} }).to, "WAITING_WAREHOUSE_EXTERNAL_SEND");
 });
 
 test("warehouse supplier dispatch moves only to waiting external repair", () => {
   assert.deepEqual(resolveWarehouseExternalRepairAction("send", { status: "WAITING_WAREHOUSE_EXTERNAL_SEND", externalRepair: {} }), { retry: false, nextStatus: "WAITING_EXTERNAL_REPAIR" });
+  assert.deepEqual(resolveWarehouseExternalRepairAction("send", { status: "WAITING_WAREHOUSE_EXTERNAL_RECEIPT", externalRepair: {} }), { retry: false, nextStatus: "WAITING_EXTERNAL_REPAIR" });
 });
 
 test("warehouse return moves to customer pickup without stock receipt", () => {
