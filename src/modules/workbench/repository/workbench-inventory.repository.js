@@ -49,13 +49,17 @@ async function listInventory({ branchIds, warehouseId, search }) {
     take: 120,
   });
 
-  return rows.map((row) => ({
-    ...row,
-    sellableQuantity: Math.max(
-      Number(row.availableQuantity || 0) - Number(row.reservedQuantity || 0),
-      0,
-    ),
-  }));
+  return rows.map((row) => {
+    const availableQuantity = Math.max(Number(row.availableQuantity || 0), 0);
+    const reservedQuantity = Math.max(Number(row.reservedQuantity || 0), 0);
+    return {
+      ...row,
+      sellableQuantity: Math.min(
+        availableQuantity,
+        Math.max(availableQuantity - reservedQuantity, 0),
+      ),
+    };
+  });
 }
 
 async function listTransfers({ branchIds, status }) {
@@ -408,12 +412,27 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         const inventory = await tx.inventory.findUnique({
           where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } },
         });
-        const transferable = Number(inventory?.availableQuantity || 0) - Number(inventory?.reservedQuantity || 0);
+        const availableQuantity = Number(inventory?.availableQuantity || 0);
+        const reservedQuantity = Number(inventory?.reservedQuantity || 0);
+        const transferable = availableQuantity - reservedQuantity;
+        if (!inventory || availableQuantity < 0 || reservedQuantity < 0 || reservedQuantity > availableQuantity) {
+          throw { status: 409, code: "INVALID_INVENTORY_RESERVATION", message: "Source inventory reservation data is inconsistent" };
+        }
         if (transferable < Number(item.quantity)) {
           throw { status: 409, code: "INSUFFICIENT_SOURCE_INVENTORY", message: "Source warehouse no longer has sufficient available inventory" };
         }
+        const reserved = await tx.inventory.updateMany({
+          where: {
+            id: inventory.id,
+            reservedQuantity,
+            availableQuantity: { gte: reservedQuantity + Number(item.quantity) },
+          },
+          data: { reservedQuantity: { increment: item.quantity } },
+        });
+        if (reserved.count !== 1) {
+          throw { status: 409, code: "INVENTORY_WRITE_CONFLICT", message: "Source inventory changed while reserving transfer stock" };
+        }
         await tx.transferRequestItem.update({ where: { id: item.id }, data: { approvedQuantity: item.quantity, committedQuantity: item.quantity } });
-        await tx.inventory.upsert({ where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } }, update: { reservedQuantity: { increment: item.quantity } }, create: { warehouseId: request.fromWarehouseId, productId: item.productId, availableQuantity: 0, reservedQuantity: item.quantity } });
       }
     }
     if (status === "IN_TRANSIT" && request.status === "WAITING_SOURCE_WAREHOUSE") {
@@ -424,8 +443,9 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         if (!inventory || Number(inventory.availableQuantity) < quantity || Number(inventory.reservedQuantity) < quantity) {
           throw { status: 409, code: "INSUFFICIENT_SOURCE_INVENTORY", message: "Source inventory changed before outbound confirmation" };
         }
-        await tx.inventory.update({ where: { id: inventory.id }, data: { availableQuantity: { decrement: quantity }, reservedQuantity: { decrement: quantity }, inTransitQuantity: { increment: quantity } } });
-        await tx.transferRequestItem.update({ where: { id: item.id }, data: { dispatchedQuantity: { increment: quantity }, committedQuantity: { decrement: quantity } } });
+        const inventoryChanged = await tx.inventory.updateMany({ where: { id: inventory.id, availableQuantity: { gte: quantity }, reservedQuantity: { gte: quantity } }, data: { availableQuantity: { decrement: quantity }, reservedQuantity: { decrement: quantity }, inTransitQuantity: { increment: quantity } } });
+        const itemChanged = await tx.transferRequestItem.updateMany({ where: { id: item.id, committedQuantity: { gte: quantity } }, data: { dispatchedQuantity: { increment: quantity }, committedQuantity: { decrement: quantity } } });
+        if (inventoryChanged.count !== 1 || itemChanged.count !== 1) throw { status: 409, code: "INSUFFICIENT_SOURCE_INVENTORY", message: "Source inventory changed before outbound confirmation" };
         await tx.transferMovementItem.create({ data: { movementId: movement.id, productId: item.productId, quantity } });
         await tx.inventoryTransaction.create({ data: { warehouseId: request.fromWarehouseId, productId: item.productId, type: "TRANSFER_OUT", quantity, transferRequestId: request.id, createdBy: Number(actorId) } });
       }
@@ -439,8 +459,9 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         const quantity = Number(items.find((row) => Number(row.productId) === item.productId)?.quantity ?? remaining);
         if (quantity < 0 || quantity > remaining) throw { status: 409, code: "TRANSFER_DISPATCH_EXCEEDS_REMAINING", message: "Dispatch quantity exceeds approved remaining quantity" };
         if (!quantity) continue;
-        await tx.inventory.update({ where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } }, data: { availableQuantity: { decrement: quantity }, reservedQuantity: { decrement: quantity }, inTransitQuantity: { increment: quantity } } });
-        await tx.transferRequestItem.update({ where: { id: item.id }, data: { dispatchedQuantity: { increment: quantity }, committedQuantity: { decrement: quantity } } });
+        const inventoryChanged = await tx.inventory.updateMany({ where: { warehouseId: request.fromWarehouseId, productId: item.productId, availableQuantity: { gte: quantity }, reservedQuantity: { gte: quantity } }, data: { availableQuantity: { decrement: quantity }, reservedQuantity: { decrement: quantity }, inTransitQuantity: { increment: quantity } } });
+        const itemChanged = await tx.transferRequestItem.updateMany({ where: { id: item.id, committedQuantity: { gte: quantity } }, data: { dispatchedQuantity: { increment: quantity }, committedQuantity: { decrement: quantity } } });
+        if (inventoryChanged.count !== 1 || itemChanged.count !== 1) throw { status: 409, code: "INSUFFICIENT_SOURCE_INVENTORY", message: "Source inventory changed before outbound confirmation" };
         await tx.transferMovementItem.create({ data: { movementId: movement.id, productId: item.productId, quantity } });
         await tx.inventoryTransaction.create({ data: { warehouseId: request.fromWarehouseId, productId: item.productId, type: "TRANSFER_OUT", quantity, transferRequestId: request.id, createdBy: Number(actorId) } });
       }
@@ -480,7 +501,8 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
       for (const item of request.items) {
         const release = Math.max(0, Number(item.committedQuantity || 0));
         if (!release) continue;
-        await tx.inventory.update({ where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } }, data: { reservedQuantity: { decrement: release } } });
+        const released = await tx.inventory.updateMany({ where: { warehouseId: request.fromWarehouseId, productId: item.productId, reservedQuantity: { gte: release } }, data: { reservedQuantity: { decrement: release } } });
+        if (released.count !== 1) throw { status: 409, code: "INVALID_INVENTORY_RESERVATION", message: "Transfer reservation is missing or has already been released" };
         await tx.transferRequestItem.update({ where: { id: item.id }, data: { committedQuantity: 0 } });
       }
     }
@@ -1147,7 +1169,17 @@ async function actOnInventoryAllocation({ id, actorId, action, note, branchIds }
     const allocation = await tx.inventoryAllocation.findFirst({ where: { id: Number(id), status: "PROPOSED", ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}) } });
     if (!allocation) throw { status: 404, code: "RESOURCE_NOT_FOUND", message: "Proposed allocation not found" };
     if (action === "CONFIRM") {
-      await tx.inventory.update({ where: { uq_inventories_wh_prod: { warehouseId: allocation.warehouseId, productId: allocation.productId } }, data: { reservedQuantity: { increment: allocation.quantity } } });
+      const inventory = await tx.inventory.findUnique({ where: { uq_inventories_wh_prod: { warehouseId: allocation.warehouseId, productId: allocation.productId } } });
+      const availableQuantity = Number(inventory?.availableQuantity || 0);
+      const reservedQuantity = Number(inventory?.reservedQuantity || 0);
+      if (!inventory || availableQuantity < 0 || reservedQuantity < 0 || reservedQuantity > availableQuantity) {
+        throw { status: 409, code: "INVALID_INVENTORY_RESERVATION", message: "Inventory reservation data is inconsistent" };
+      }
+      const reserved = await tx.inventory.updateMany({
+        where: { id: inventory.id, reservedQuantity, availableQuantity: { gte: reservedQuantity + Number(allocation.quantity) } },
+        data: { reservedQuantity: { increment: allocation.quantity } },
+      });
+      if (reserved.count !== 1) throw { status: 409, code: "INSUFFICIENT_INVENTORY", message: "Inventory changed while confirming allocation" };
       await tx.orderItem.update({ where: { id: allocation.orderItemId }, data: { proposedQuantity: { decrement: allocation.quantity }, allocatedQuantity: { increment: allocation.quantity } } });
       return tx.inventoryAllocation.update({ where: { id: allocation.id }, data: { status: "CONFIRMED", confirmedBy: Number(actorId), confirmedAt: new Date(), note } });
     }

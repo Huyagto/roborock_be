@@ -469,8 +469,11 @@ const completeOnlinePickOrderSelect = {
 async function settleOrderAllocations(tx, orderId, mode, reason) {
   const allocations = await tx.inventoryAllocation.findMany({ where: { status: "CONFIRMED", orderItem: { orderId: Number(orderId) } } });
   for (const allocation of allocations) {
-    await tx.inventory.update({ where: { uq_inventories_wh_prod: { warehouseId: allocation.warehouseId, productId: allocation.productId } }, data: { reservedQuantity: { decrement: allocation.quantity } } });
-    await tx.orderItem.update({ where: { id: allocation.orderItemId }, data: { allocatedQuantity: { decrement: allocation.quantity } } });
+    const inventoryChanged = await tx.inventory.updateMany({ where: { warehouseId: allocation.warehouseId, productId: allocation.productId, reservedQuantity: { gte: allocation.quantity } }, data: { reservedQuantity: { decrement: allocation.quantity } } });
+    const itemChanged = await tx.orderItem.updateMany({ where: { id: allocation.orderItemId, allocatedQuantity: { gte: allocation.quantity } }, data: { allocatedQuantity: { decrement: allocation.quantity } } });
+    if (inventoryChanged.count !== 1 || itemChanged.count !== 1) {
+      throw { status: 409, code: "INVALID_INVENTORY_RESERVATION", message: "Online order reservation is missing or has already been processed" };
+    }
     await tx.inventoryAllocation.update({ where: { id: allocation.id }, data: mode === "CONSUME" ? { status: "CONSUMED", consumedAt: new Date(), releaseReason: reason } : { status: "RELEASED", releasedAt: new Date(), releaseReason: reason } });
   }
 }

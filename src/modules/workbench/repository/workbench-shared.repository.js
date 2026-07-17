@@ -80,14 +80,23 @@ async function mutatePosReservation(tx, { branchId, items, mode }) {
       throw { status: 400, message: "Insufficient sellable inventory", code: "INSUFFICIENT_INVENTORY" };
     }
 
+    const availableQuantity = Number(inventory.availableQuantity || 0);
+    const reservedQuantity = Number(inventory.reservedQuantity || 0);
+    if (availableQuantity < 0 || reservedQuantity < 0 || reservedQuantity > availableQuantity) {
+      throw {
+        status: 409,
+        message: "Inventory reservation data is inconsistent",
+        code: "INVALID_INVENTORY_RESERVATION",
+      };
+    }
+
     let result;
     if (mode === "RESERVE") {
-      const currentReserved = Number(inventory.reservedQuantity || 0);
       result = await tx.inventory.updateMany({
         where: {
           id: inventory.id,
-          reservedQuantity: currentReserved,
-          availableQuantity: { gte: currentReserved + quantity },
+          reservedQuantity,
+          availableQuantity: { gte: reservedQuantity + quantity },
         },
         data: { reservedQuantity: { increment: quantity } },
       });

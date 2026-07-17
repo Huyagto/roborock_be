@@ -22,6 +22,7 @@
     "db:repair-branch-scope": "node --import ./register-alias.mjs scripts/repair-branch-scope.mjs",
     "db:backfill:confirmed-po-receipts": "node --import ./register-alias.mjs scripts/backfill-confirmed-po-receipts.mjs",
     "db:cleanup-branches": "node --import ./register-alias.mjs scripts/cleanup-duplicate-branches.mjs",
+    "db:reconcile:inventory-reservations": "node --import ./register-alias.mjs scripts/reconcile-inventory-reservations.mjs",
     "db:reconcile:warranty-replacements": "node --import ./register-alias.mjs scripts/reconcile-warranty-replacements.mjs"
   },
   "devDependencies": {

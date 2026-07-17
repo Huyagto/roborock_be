@@ -67,6 +67,16 @@ test("reservation rejects a quantity above available minus reserved without chan
   assert.equal(tx.state.reservedQuantity, 3);
 });
 
+test("reservation rejects corrupted negative reserved stock instead of increasing sellable stock", async () => {
+  const tx = createInventoryTx({ availableQuantity: 28, reservedQuantity: -2 });
+  await assert.rejects(
+    reservePosInventory(tx, { branchId: 1, items: [{ productId: 101, quantity: 30 }] }),
+    (error) => error?.code === "INVALID_INVENTORY_RESERVATION",
+  );
+  assert.equal(tx.state.availableQuantity, 28);
+  assert.equal(tx.state.reservedQuantity, -2);
+});
+
 test("cancelling a paid POS releases only reserved stock", async () => {
   const tx = createInventoryTx({ availableQuantity: 10, reservedQuantity: 3 });
   await releasePosInventory(tx, { branchId: 1, items });
