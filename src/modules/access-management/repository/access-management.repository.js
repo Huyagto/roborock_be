@@ -282,9 +282,10 @@ async function replaceUserBranches(userId, branchIds) {
   return getUserWithRole(numericUserId);
 }
 
-async function listAuditLogs({ skip = 0, take = 20, search, module, action, actions, userId } = {}) {
+async function listAuditLogs({ skip = 0, take = 20, search, module, action, actions, userId, from, to } = {}) {
   const where = {};
 
+  if (from || to) where.createdAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
   if (module) where.module = module;
   if (action) where.action = action;
   if (actions?.length) where.action = { in: actions };
@@ -341,9 +342,28 @@ function getBranch(id) {
   });
 }
 
+function findBranchByManagerId(managerId, excludeBranchId) {
+  return prisma.branch.findFirst({
+    where: {
+      managerId: Number(managerId),
+      ...(excludeBranchId ? { id: { not: Number(excludeBranchId) } } : {}),
+    },
+    select: { id: true, name: true },
+  });
+}
+
 function createBranch(data) {
+  const warehouseName = `Kho ${data.name}`.slice(0, 100);
   return prisma.branch.create({
-    data,
+    data: {
+      ...data,
+      warehouses: {
+        create: {
+          name: warehouseName,
+          type: "BRANCH",
+        },
+      },
+    },
     include: {
       manager: { select: { id: true, fullName: true, email: true } },
       warehouses: { select: { id: true, name: true, type: true } },
@@ -362,8 +382,9 @@ function updateBranch(id, data) {
   });
 }
 
-async function listLoginLogs({ skip = 0, take = 20, search, status, userId } = {}) {
+async function listLoginLogs({ skip = 0, take = 20, search, status, userId, from, to } = {}) {
   const where = {};
+  if (from || to) where.createdAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
   if (userId) where.userId = Number(userId);
   if (status === "ACTIVE") {
     where.revokedAt = null;
@@ -481,6 +502,7 @@ export {
   createUser,
   findPermissionsByKeys,
   findBranchesByIds,
+  findBranchByManagerId,
   findRoleByName,
   getUserWithRole,
   getBranch,

@@ -247,23 +247,19 @@ function normalizeOptionalString(value) {
 }
 
 function branchPayloadDto(payload = {}) {
-  return {
-    name: payload.name?.trim(),
-    address: payload.address?.trim(),
-    city: normalizeOptionalString(payload.city),
-    district: normalizeOptionalString(payload.district),
-    phone: normalizeOptionalString(payload.phone),
-    email: normalizeOptionalString(payload.email),
-    openingHours: normalizeOptionalString(payload.openingHours),
-    zaloUrl: normalizeOptionalString(payload.zaloUrl),
-    mapEmbedUrl: normalizeOptionalString(payload.mapEmbedUrl),
-    storeType: payload.storeType,
-    sortOrder: payload.sortOrder,
-    managerId: payload.managerId ? Number(payload.managerId) : null,
-    status: payload.status,
-    latitude: payload.latitude == null ? null : Number(payload.latitude),
-    longitude: payload.longitude == null ? null : Number(payload.longitude),
-  };
+  const data = {};
+  if (Object.hasOwn(payload, "name")) data.name = payload.name?.trim();
+  if (Object.hasOwn(payload, "address")) data.address = payload.address?.trim();
+  ["city", "district", "phone", "email", "openingHours", "zaloUrl", "mapEmbedUrl"].forEach((field) => {
+    if (Object.hasOwn(payload, field)) data[field] = normalizeOptionalString(payload[field]);
+  });
+  if (Object.hasOwn(payload, "storeType")) data.storeType = payload.storeType;
+  if (Object.hasOwn(payload, "sortOrder")) data.sortOrder = payload.sortOrder;
+  if (Object.hasOwn(payload, "managerId")) data.managerId = payload.managerId ? Number(payload.managerId) : null;
+  if (Object.hasOwn(payload, "status")) data.status = payload.status;
+  if (Object.hasOwn(payload, "latitude")) data.latitude = payload.latitude == null ? null : Number(payload.latitude);
+  if (Object.hasOwn(payload, "longitude")) data.longitude = payload.longitude == null ? null : Number(payload.longitude);
+  return data;
 }
 
 function ensureActorCanManageRole(actor, roleName) {
@@ -577,8 +573,32 @@ async function getBranch(id) {
   return branchDto(branch);
 }
 
+async function validateBranchManager(managerId, excludeBranchId) {
+  if (!managerId) return;
+  const [manager, managedBranch] = await Promise.all([
+    repo.getUserWithRole(managerId),
+    repo.findBranchByManagerId(managerId, excludeBranchId),
+  ]);
+  if (!manager || manager.role?.name !== ROLES.STORE_SUPERVISOR) {
+    throw {
+      status: 400,
+      code: "INVALID_BRANCH_MANAGER",
+      message: "Quản lý chi nhánh phải có vai trò Supervisor.",
+    };
+  }
+  if (managedBranch) {
+    throw {
+      status: 409,
+      code: "BRANCH_MANAGER_ALREADY_ASSIGNED",
+      message: `Supervisor này đang quản lý chi nhánh ${managedBranch.name}.`,
+      details: { branchId: managedBranch.id, branchName: managedBranch.name },
+    };
+  }
+}
+
 async function createBranch(payload, actor) {
   const branchData = branchPayloadDto(payload);
+  await validateBranchManager(branchData.managerId);
 
   const createdBranch = await repo.createBranch(branchData);
   await recordAudit({
@@ -597,7 +617,9 @@ async function updateBranch(id, payload, actor) {
   const currentBranch = await repo.listBranchesDetailed().then((items) => items.find((item) => Number(item.id) === Number(id)));
   if (!currentBranch) throw { status: 404, message: "Branch not found", code: "RESOURCE_NOT_FOUND" };
 
-  const updatedBranch = await repo.updateBranch(id, branchPayloadDto(payload));
+  const branchData = branchPayloadDto(payload);
+  await validateBranchManager(branchData.managerId, id);
+  const updatedBranch = await repo.updateBranch(id, branchData);
   await recordAudit({
     userId: actor?.userId,
     module: "access-management",
@@ -630,11 +652,18 @@ async function listErrorLogs(query = {}) {
   const page = Number(query.page || 1);
   const limit = Number(query.limit || 50);
   const allItems = await readErrorLogs();
+  const filteredItems = allItems.filter((item) => {
+    const createdAt = item.createdAt ? new Date(item.createdAt) : null;
+    if (!createdAt || Number.isNaN(createdAt.getTime())) return !query.from && !query.to;
+    if (query.from && createdAt < query.from) return false;
+    if (query.to && createdAt > query.to) return false;
+    return true;
+  });
   const start = (page - 1) * limit;
-  const items = allItems.slice(start, start + limit);
+  const items = filteredItems.slice(start, start + limit);
   return {
     items,
-    pagination: pagination(page, limit, allItems.length),
+    pagination: pagination(page, limit, filteredItems.length),
   };
 }
 
