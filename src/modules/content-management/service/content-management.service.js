@@ -4,6 +4,9 @@ import { uploadImage, uploadVideo } from "@/config/cloudinary.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
 import { publishToRole } from "@/shared/realtime/event-bus.js";
 import { pagination } from "@/shared/utils/pagination.js";
+import prisma from "@/config/prisma.js";
+import { notifyRole } from "@/modules/workbench/repository/workbench-shared.repository.js";
+import { ROLES } from "@/shared/constants/roles.js";
 
 const PRODUCT_FIELDS = [
   "name",
@@ -74,12 +77,13 @@ function pick(input, fields) {
 }
 
 function skuFromSlug(slug) {
-  return `RR-${String(slug || "")
+  return String(slug || "")
     .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "-")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 47)}`;
+    .slice(0, 50)
+    .replace(/-+$/g, "");
 }
 
 async function recordContentAudit(actor, action, description, oldValue, newValue) {
@@ -97,6 +101,55 @@ async function recordContentAudit(actor, action, description, oldValue, newValue
 function publishContentEvent(type, data, actor, scope = {}) {
   publishToRole("PRODUCT_MANAGER", type, data, actor, scope);
   publishToRole("SYSTEM_ADMIN", type, data, actor, scope);
+}
+
+async function createProductForActiveBranches(data) {
+  return prisma.$transaction(async (tx) => {
+    const product = await repo.createProduct(data, tx);
+    const warehouses = await tx.warehouse.findMany({
+      where: { branch: { status: "ACTIVE" } },
+      select: { id: true, branchId: true, branch: { select: { name: true } } },
+    });
+
+    if (warehouses.length) {
+      await tx.inventory.createMany({
+        data: warehouses.map((warehouse) => ({
+          warehouseId: warehouse.id,
+          productId: product.id,
+          availableQuantity: 0,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    const branches = [...new Map(
+      warehouses.map((warehouse) => [warehouse.branchId, warehouse.branch]),
+    ).entries()];
+
+    for (const [branchId, branch] of branches) {
+      const notification = {
+        branchId,
+        entityType: "PRODUCT",
+        entityId: product.id,
+        title: "Sản phẩm mới cần lập kế hoạch nhập",
+        message: `${product.name} (${product.sku}) đã được thêm vào danh mục của ${branch.name}`,
+        metadata: { productId: product.id, productSku: product.sku, branchId },
+      };
+
+      await notifyRole(tx, {
+        ...notification,
+        roleName: ROLES.WAREHOUSE_STAFF,
+        actionUrl: "/staff/warehouse-staff?section=transferCreate",
+      });
+      await notifyRole(tx, {
+        ...notification,
+        roleName: ROLES.STORE_SUPERVISOR,
+        actionUrl: "/admin/supervisor?section=inventory",
+      });
+    }
+
+    return product;
+  });
 }
 
 async function assertCategory(categoryId) {
@@ -234,9 +287,11 @@ async function createProduct(input, actor) {
   data.status = "ACTIVE";
 
   await assertUniqueProduct(data);
-  const product = await repo.createProduct(data);
+  const product = await createProductForActiveBranches(data);
   await recordContentAudit(actor, "product.create", `Created product ${product.name}`, null, product);
   publishContentEvent("product.updated", { productId: product.id, productSlug: product.slug, action: "create" }, actor);
+  publishToRole(ROLES.WAREHOUSE_STAFF, "product.created", { productId: product.id, productSlug: product.slug }, actor);
+  publishToRole(ROLES.STORE_SUPERVISOR, "product.created", { productId: product.id, productSlug: product.slug }, actor);
   return product;
 }
 
@@ -244,7 +299,6 @@ async function updateProduct(id, input, actor) {
   const currentProduct = await getProduct(id);
   await assertCategory(input.categoryId);
   const data = pick(input, PRODUCT_FIELDS);
-  if (!data.sku && data.slug) data.sku = skuFromSlug(data.slug);
   await assertUniqueProduct(data, id);
   const product = await repo.updateProduct(id, data);
   await recordContentAudit(actor, "product.update", `Updated product ${product.name}`, currentProduct, product);
@@ -261,7 +315,7 @@ async function deleteProduct(id, actor) {
 }
 
 async function restoreProduct(id, actor) {
-  const currentProduct = await repo.findProductById(id, true);
+  const currentProduct = await repo.findProductByIdIncludingDeleted(id);
   if (!currentProduct) throw { status: 404, code: "PRODUCT_NOT_FOUND", message: "Product not found" };
   const product = await repo.restoreProduct(id);
   await recordContentAudit(actor, "product.restore", `Restored product ${currentProduct.name}`, currentProduct, product);
@@ -332,22 +386,26 @@ async function listProductVariants(productId) {
   return repo.listProductVariants(productId);
 }
 
-async function createProductVariant(productId, input, actor) {
+async function createProductVariant(productId, input, actor, file) {
   await getProduct(productId);
   await assertUniqueVariantSku(input.sku);
-  const variant = await repo.createProductVariant(productId, input);
+  const data = { ...input };
+  if (file) data.thumbnail = await uploadImage(file.buffer, "roborock/product-variants");
+  const variant = await repo.createProductVariant(productId, data);
   await recordContentAudit(actor, "product-variant.create", `Created variant for product ${productId}`, null, variant);
   publishContentEvent("product.updated", { productId: Number(productId), variantId: variant.id, action: "variant.create" }, actor);
   return variant;
 }
 
-async function updateProductVariant(variantId, input, actor) {
+async function updateProductVariant(variantId, input, actor, file) {
   const currentVariant = await repo.findProductVariantById(variantId);
   if (!currentVariant) {
     throw { status: 404, code: "PRODUCT_VARIANT_NOT_FOUND", message: "Product variant not found" };
   }
   await assertUniqueVariantSku(input.sku, variantId);
-  const variant = await repo.updateProductVariant(variantId, input);
+  const data = { ...input };
+  if (file) data.thumbnail = await uploadImage(file.buffer, "roborock/product-variants");
+  const variant = await repo.updateProductVariant(variantId, data);
   await recordContentAudit(actor, "product-variant.update", `Updated variant ${variant.id}`, currentVariant, variant);
   publishContentEvent("product.updated", { productId: variant.productId, variantId: variant.id, action: "variant.update" }, actor);
   return variant;

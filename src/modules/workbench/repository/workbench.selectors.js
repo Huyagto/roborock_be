@@ -25,6 +25,15 @@ export const PRODUCT_WITH_STOCK_PRICING_SELECT = {
   thumbnail: true,
   pricePos: true,
   priceOnline: true,
+  sortOrder: true,
+  status: true,
+  displayStatus: true,
+  category: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
 };
 
 export const TRANSFER_ITEM_SELECT = {

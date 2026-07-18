@@ -60,12 +60,18 @@ router.get("/products/:productId/variants", can("product.read"), controller.list
 router.post(
   "/products/:productId/variants",
   can("product.update"),
+  uploadLimiter,
+  upload.single("thumbnail"),
+  validateUploadSignatures,
   validate(validation.productVariantCreateSchema),
   controller.createProductVariant,
 );
 router.patch(
   "/product-variants/:variantId",
   can("product.update"),
+  uploadLimiter,
+  upload.single("thumbnail"),
+  validateUploadSignatures,
   validate(validation.productVariantUpdateSchema),
   controller.updateProductVariant,
 );

@@ -161,7 +161,7 @@ async function createProductVariant(req, res, next) {
     return created(
       res,
       "Product variant created successfully",
-      await service.createProductVariant(req.params.productId, req.validated, actorFrom(req)),
+      await service.createProductVariant(req.params.productId, req.validated, actorFrom(req), req.file),
     );
   } catch (err) {
     next(err);
@@ -170,7 +170,7 @@ async function createProductVariant(req, res, next) {
 
 async function updateProductVariant(req, res, next) {
   try {
-    return ok(res, "Product variant updated successfully", await service.updateProductVariant(req.params.variantId, req.validated, actorFrom(req)));
+    return ok(res, "Product variant updated successfully", await service.updateProductVariant(req.params.variantId, req.validated, actorFrom(req), req.file));
   } catch (err) {
     next(err);
   }

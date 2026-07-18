@@ -10,7 +10,7 @@ const productQuerySchema = z.object({
   isFeatured: booleanLike(z.boolean().optional()),
   view: z.enum(["catalog", "full"]).default("catalog"),
   sortBy: z.enum(["createdAt", "updatedAt", "name", "priceOnline", "sortOrder"]).default("sortOrder"),
-  sortOrder: z.enum(["asc", "desc"]).default("asc"),
+  sortOrder: z.enum(["asc", "desc"]).default("desc"),
 });
 
 const categoryQuerySchema = z.object({

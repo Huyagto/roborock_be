@@ -22,6 +22,7 @@ const productCatalogSelect = {
   priceOnline: true,
   thumbnail: true,
   isFeatured: true,
+  sortOrder: true,
   status: true,
   displayStatus: true,
   category: {
@@ -193,7 +194,7 @@ async function findProducts({
       where,
       skip,
       take,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { name: "asc" }, { id: "asc" }],
       ...(view === "catalog"
         ? { select: productCatalogSelect }
         : { include: productInclude }),
@@ -239,8 +240,8 @@ async function findCategoryById(id) {
   return prisma.category.findUnique({ where: { id: Number(id) } });
 }
 
-async function createProduct(data) {
-  return prisma.product.create({
+async function createProduct(data, db = prisma) {
+  return db.product.create({
     data,
     include: productInclude,
   });
@@ -294,13 +295,27 @@ async function createProductImage(productId, data) {
       });
     }
 
-    return tx.productImage.create({
+    const image = await tx.productImage.create({
       data: {
         ...data,
         role: data.isPrimary ? "THUMBNAIL" : "GALLERY",
         productId: Number(productId),
       },
     });
+    if (data.isPrimary) {
+      await tx.product.update({
+        where: { id: Number(productId) },
+        data: { thumbnail: image.imageUrl },
+      });
+    }
+    return image;
+  });
+}
+
+async function findProductByIdIncludingDeleted(id) {
+  return prisma.product.findUnique({
+    where: { id: Number(id) },
+    include: productInclude,
   });
 }
 
@@ -324,24 +339,54 @@ async function updateProductImage(imageId, data) {
       });
     }
 
-    return tx.productImage.update({
+    const updatedImage = await tx.productImage.update({
       where: { id: Number(imageId) },
       data: {
         ...data,
         ...(data.isPrimary !== undefined ? { role: data.isPrimary ? "THUMBNAIL" : "GALLERY" } : {}),
       },
     });
+    if (data.isPrimary) {
+      await tx.product.update({
+        where: { id: image.productId },
+        data: { thumbnail: updatedImage.imageUrl },
+      });
+    }
+    return updatedImage;
   });
 }
 
 async function softDeleteProductImage(imageId) {
-  return prisma.productImage.update({
-    where: { id: Number(imageId) },
-    data: {
-      deletedAt: new Date(),
-      isPrimary: false,
-      role: "GALLERY",
-    },
+  return prisma.$transaction(async (tx) => {
+    const image = await tx.productImage.findFirst({
+      where: { id: Number(imageId), deletedAt: null },
+    });
+    if (!image) return null;
+    const deletedImage = await tx.productImage.update({
+      where: { id: Number(imageId) },
+      data: {
+        deletedAt: new Date(),
+        isPrimary: false,
+        role: "GALLERY",
+      },
+    });
+    if (image.isPrimary) {
+      const replacement = await tx.productImage.findFirst({
+        where: { productId: image.productId, deletedAt: null },
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+      });
+      if (replacement) {
+        await tx.productImage.update({
+          where: { id: replacement.id },
+          data: { isPrimary: true, role: "THUMBNAIL" },
+        });
+      }
+      await tx.product.update({
+        where: { id: image.productId },
+        data: { thumbnail: replacement?.imageUrl || null },
+      });
+    }
+    return deletedImage;
   });
 }
 
@@ -357,10 +402,15 @@ async function setPrimaryProductImage(imageId) {
       data: { isPrimary: false, role: "GALLERY" },
     });
 
-    return tx.productImage.update({
+    const primaryImage = await tx.productImage.update({
       where: { id: Number(imageId) },
       data: { isPrimary: true, role: "THUMBNAIL" },
     });
+    await tx.product.update({
+      where: { id: image.productId },
+      data: { thumbnail: primaryImage.imageUrl },
+    });
+    return primaryImage;
   });
 }
 
@@ -698,6 +748,7 @@ export {
   archiveCategory,
   findProducts,
   findProductById,
+  findProductByIdIncludingDeleted,
   findProductBySlug,
   findProductSlugOwner,
   findProductSkuOwner,
