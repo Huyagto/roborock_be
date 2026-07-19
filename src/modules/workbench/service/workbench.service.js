@@ -2,6 +2,7 @@ import * as repo from "@/modules/workbench/repository/workbench.repository.js";
 import { assertInventoryTransition } from "@/modules/inventory-workflows/domain/inventory-workflows.policy.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
 import { ROLES } from "@/shared/constants/roles.js";
+import { listDeviceUnits } from "@/shared/domain/device-code.js";
 import { assertFaultyProductTransition } from "@/modules/tech/domain/tech-workflow.policy.js";
 import bcrypt from "bcryptjs";
 import env from "@/config/env.js";
@@ -856,7 +857,7 @@ async function getCustomerCareHistory(userId, customerId) {
     posOrders: (history.posOrders || []).map((order) => ({
       ...order,
       totalAmount: toNumber(order.totalAmount),
-      items: (order.items || []).map((item) => ({ ...item, price: toNumber(item.price) })),
+      items: (order.items || []).map((item) => ({ ...item, price: toNumber(item.price), deviceUnits: listDeviceUnits("POS", item) })),
     })),
     orders: (history.orders || []).map((order) => ({ ...order, totalAmount: toNumber(order.totalAmount) })),
   };

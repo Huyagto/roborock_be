@@ -9,7 +9,6 @@ router.get("/my-cases", validate(validation.listSchema, "query"), controller.lis
 router.get("/my-warranty-items", controller.listWarrantyItems);
 router.post("/my-cases", validate(validation.selfCreateSchema), controller.createSelf);
 router.get("/my-cases/:id", controller.getSelf);
-router.post("/my-cases/:id/evidence", validate(validation.evidenceSchema), controller.addSelfEvidence);
 router.post("/my-cases/:id/supplier-consent", validate(validation.supplierConsentSchema), controller.supplierConsent);
 router.post("/my-cases/:id/confirm-handover", controller.confirmWarrantyHandover);
 router.get("/walk-in/customers/lookup", requireAnyPermission("warranty.inspect"), validate(validation.walkInLookupSchema, "query"), controller.lookupWalkInCustomer);
@@ -19,7 +18,7 @@ router.get("/cases", requireAnyPermission("after_sales.read", "warranty.replacem
 router.post("/cases", requireAnyPermission("after_sales.create"), validate(validation.createSchema), controller.create);
 router.get("/cases/:id", requireAnyPermission("after_sales.read", "warranty.replacement_approve"), controller.get);
 router.post("/cases/:id/evidence", requireAnyPermission("after_sales.create", "after_sales.service_review", "after_sales.diagnose", "after_sales.approve"), validate(validation.evidenceSchema), controller.addEvidence);
-router.post("/cases/:id/evidence/image", requireAnyPermission("after_sales.create", "after_sales.service_review", "after_sales.diagnose", "after_sales.approve"), createRateLimiter({ windowMs: 60_000, max: 10 }), upload.single("image"), validateUploadSignatures, controller.uploadEvidenceImage);
+router.post("/cases/:id/evidence/image", requireAnyPermission("warranty.inspect"), createRateLimiter({ windowMs: 60_000, max: 10 }), upload.single("image"), validateUploadSignatures, controller.uploadEvidenceImage);
 router.post("/cases/:id/actions/refund", requireAnyPermission("after_sales.refund"), validate(validation.refundSchema), controller.refund);
 router.post("/cases/:id/actions/create-replacement", requireAnyPermission("after_sales.approve"), validate(validation.replacementSchema), controller.createReplacement);
 router.post("/cases/:id/warranty/receive", requireAnyPermission("warranty.receive", "warranty.inspect"), validate(validation.receiveProductSchema), controller.receiveWarrantyProduct);

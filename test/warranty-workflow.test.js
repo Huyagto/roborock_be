@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { WARRANTY_FAULT_CODES, WARRANTY_INSPECTION_CHECKS, canStartInspection, resolveInspectionStatus } from "../src/modules/after-sales/domain/warranty-workflow.policy.js";
 
-test("technical cannot inspect before physical receipt and matching serial", () => {
+test("technical cannot inspect before physical receipt and matching device code", () => {
   assert.equal(canStartInspection({ status: "WAITING_FOR_PRODUCT", serialVerification: "PENDING" }), false);
   assert.equal(canStartInspection({ status: "PRODUCT_RECEIVED", serialVerification: "MISMATCH" }), false);
   assert.equal(canStartInspection({ status: "PRODUCT_RECEIVED", serialVerification: "MATCHED" }), true);

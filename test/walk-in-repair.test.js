@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { classifyCustomerLookup, normalizeVietnamesePhone, normalizeWalkInEmail } from "../src/modules/after-sales/domain/walk-in-repair.js";
+import { classifyCustomerLookup, normalizeWalkInEmail } from "../src/modules/after-sales/domain/walk-in-repair.js";
 import { walkInCreateSchema } from "../src/modules/after-sales/validation/after-sales.validation.js";
 
 const serviceSource = readFileSync(new URL("../src/modules/after-sales/service/after-sales.service.js", import.meta.url), "utf8");
@@ -11,14 +11,8 @@ test("walk-in email lookup is lowercase exact input", () => {
   assert.deepEqual(classifyCustomerLookup(" Customer@GMAIL.com "), { type: "email", value: "customer@gmail.com" });
 });
 
-test("walk-in phone lookup normalizes local and +84 formats to one exact value", () => {
-  assert.equal(normalizeVietnamesePhone("0901 234 567"), "0901234567");
-  assert.equal(normalizeVietnamesePhone("+84-901-234-567"), "0901234567");
-  assert.equal(normalizeVietnamesePhone("84.901.234.567"), "0901234567");
-});
-
-test("partial phone and fuzzy customer input are rejected", () => {
-  assert.equal(normalizeVietnamesePhone("090123"), null);
+test("phone and fuzzy customer input are rejected", () => {
+  assert.throws(() => classifyCustomerLookup("0901234567"), (error) => error.code === "CUSTOMER_LOOKUP_INVALID");
   assert.throws(() => classifyCustomerLookup("customer"), (error) => error.code === "CUSTOMER_LOOKUP_INVALID");
 });
 
@@ -43,6 +37,7 @@ test("walk-in order lookup uses the selected customer and contains no Technical 
   assert.match(implementation, /customerId: customer\.id, status: "DELIVERED"/);
   assert.match(implementation, /customerId: customer\.id, status: "COMPLETED"/);
   assert.doesNotMatch(implementation, /branchId:/);
+  assert.match(implementation, /paymentMethod: "COD"/);
 });
 
 test("creating walk-in repair does not perform an inventory mutation", () => {

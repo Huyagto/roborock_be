@@ -1578,6 +1578,7 @@ async function listCustomerTicketAttachments(customerId, ticketId) {
 
 async function uploadCustomerTicketAttachments(customerId, ticketId, files = []) {
   const ticket = await findScopedCustomerTicket(customerId, ticketId);
+  if (ticket.type === "WARRANTY") throw { status: 403, code: "WARRANTY_EVIDENCE_READ_ONLY", message: "Ảnh chứng từ bảo hành do Technical ghi nhận khi tiếp nhận sản phẩm" };
   const normalizedFiles = Array.isArray(files) ? files.slice(0, 5) : [];
 
   if (!normalizedFiles.length) {

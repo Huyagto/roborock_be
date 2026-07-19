@@ -1,6 +1,7 @@
 import prisma from "@/config/prisma.js";
 import { uploadImage } from "@/config/cloudinary.js";
 import { ROLES } from "@/shared/constants/roles.js";
+import { isDeviceCodeForItem, listDeviceUnits } from "@/shared/domain/device-code.js";
 import { notifyRole, notifyUsers, reservePosInventory } from "@/modules/workbench/repository/workbench-shared.repository.js";
 import afterSalesWorkflow from "../domain/after-sales.workflow.js";
 import { buildWarrantyCoverage } from "../domain/warranty-coverage.js";
@@ -40,6 +41,7 @@ async function attachProducts(rows) {
   const staffById = new Map(staff.map((user) => [user.id, user]));
   const enriched = list.map((row) => ({
     ...row,
+    deviceCode: row.serialNumber || null,
     product: productById.get(row.productId) || null,
     customer: customerById.get(row.customerId) || null,
     branch: branchById.get(row.branchId) || null,
@@ -69,29 +71,10 @@ function customerLookupResult(customer) {
 async function lookupWalkInCustomer(userId, query) {
   await technicalWalkInActor(userId);
   const lookup = classifyCustomerLookup(query);
-  let customerIds = [];
-  if (lookup.type === "email") {
-    const matches = await prisma.user.findMany({ where: { email: { equals: lookup.value, mode: "insensitive" }, deletedAt: null, role: { name: "CUSTOMER" } }, select: { id: true }, take: 2 });
-    customerIds = matches.map((item) => item.id);
-  } else {
-    const matches = await prisma.$queryRaw`
-      SELECT DISTINCT u.id
-      FROM users u
-      JOIN roles r ON r.id = u.role_id
-      JOIN profiles p ON p.user_id = u.id
-      WHERE u.deleted_at IS NULL
-        AND r.name = 'CUSTOMER'
-        AND CASE
-          WHEN regexp_replace(p.phone, '[^0-9+]', '', 'g') LIKE '+84%' THEN '0' || substring(regexp_replace(p.phone, '[^0-9+]', '', 'g') FROM 4)
-          WHEN regexp_replace(p.phone, '[^0-9+]', '', 'g') LIKE '84%' THEN '0' || substring(regexp_replace(p.phone, '[^0-9+]', '', 'g') FROM 3)
-          ELSE regexp_replace(p.phone, '[^0-9+]', '', 'g')
-        END = ${lookup.value}
-      LIMIT 2
-    `;
-    customerIds = matches.map((item) => Number(item.id));
-  }
-  if (!customerIds.length) throw { status: 404, code: "CUSTOMER_NOT_FOUND", message: "Không tìm thấy khách hàng theo email hoặc số điện thoại này" };
-  if (customerIds.length > 1) throw { status: 409, code: "CUSTOMER_CONTACT_DUPLICATED", message: "Có nhiều khách hàng trùng thông tin liên hệ; cần xử lý dữ liệu trước khi tiếp tục" };
+  const matches = await prisma.user.findMany({ where: { email: { equals: lookup.value, mode: "insensitive" }, deletedAt: null, role: { name: "CUSTOMER" } }, select: { id: true }, take: 2 });
+  const customerIds = matches.map((item) => item.id);
+  if (!customerIds.length) throw { status: 404, code: "CUSTOMER_NOT_FOUND", message: "Không tìm thấy khách hàng theo email này" };
+  if (customerIds.length > 1) throw { status: 409, code: "CUSTOMER_CONTACT_DUPLICATED", message: "Có nhiều khách hàng trùng email; cần xử lý dữ liệu trước khi tiếp tục" };
   const customer = await prisma.user.findUnique({ where: { id: customerIds[0] }, select: { id: true, fullName: true, email: true, status: true, profiles: { select: { phone: true, address: true, isDefault: true }, orderBy: [{ isDefault: "desc" }, { id: "asc" }] } } });
   return customerLookupResult(customer);
 }
@@ -102,14 +85,14 @@ async function listWalkInCustomerOrders(userId, customerId) {
   if (!customer) throw { status: 404, code: "CUSTOMER_NOT_FOUND", message: "Customer not found" };
   const paidStatuses = ["SUCCEEDED", "PARTIALLY_REFUNDED"];
   const [onlineOrders, posOrders] = await Promise.all([
-    prisma.order.findMany({ where: { customerId: customer.id, status: "DELIVERED", payments: { some: { status: { in: paidStatuses } } } }, select: { id: true, code: true, status: true, totalAmount: true, deliveredAt: true, createdAt: true, branch: { select: { id: true, name: true } }, items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } } } } }, orderBy: { deliveredAt: "desc" } }),
+    prisma.order.findMany({ where: { customerId: customer.id, status: "DELIVERED", OR: [{ paymentMethod: "COD" }, { payments: { some: { status: { in: paidStatuses } } } }] }, select: { id: true, code: true, status: true, totalAmount: true, deliveredAt: true, createdAt: true, branch: { select: { id: true, name: true } }, items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } } } } }, orderBy: { deliveredAt: "desc" } }),
     prisma.posOrder.findMany({ where: { customerId: customer.id, status: "COMPLETED", payments: { some: { status: { in: paidStatuses } } } }, select: { id: true, status: true, totalAmount: true, createdAt: true, branch: { select: { id: true, name: true } }, items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } } } } }, orderBy: { createdAt: "desc" } }),
   ]);
   const mapOrder = (sourceType, order) => {
     const completedAt = sourceType === "ONLINE" ? order.deliveredAt || order.createdAt : order.createdAt;
     return { sourceType, id: order.id, code: sourceType === "ONLINE" ? order.code : `POS-${order.id}`, status: order.status, totalAmount: Number(order.totalAmount), completedAt, branch: order.branch, items: order.items.map((item) => {
       const coverage = buildWarrantyCoverage(completedAt, item.product.warrantyMonths ?? 24);
-      return { ...item, price: Number(item.price), coverage: { ...coverage, mainDevice: { ...coverage.mainDevice, daysRemaining: Math.ceil((new Date(coverage.mainDevice.expiresAt).getTime() - Date.now()) / 86_400_000) } } };
+      return { ...item, price: Number(item.price), deviceUnits: listDeviceUnits(sourceType, item), coverage: { ...coverage, mainDevice: { ...coverage.mainDevice, daysRemaining: Math.ceil((new Date(coverage.mainDevice.expiresAt).getTime() - Date.now()) / 86_400_000) } } };
     }) };
   };
   return [...onlineOrders.map((order) => mapOrder("ONLINE", order)), ...posOrders.map((order) => mapOrder("POS", order))].sort((left, right) => new Date(right.completedAt) - new Date(left.completedAt));
@@ -184,47 +167,47 @@ async function create(userId, payload) {
   if (scope.role === "CUSTOMER" && Number(payload.customerId) !== Number(userId)) {
     throw { status: 403, code: "PERMISSION_DENIED", message: "Customer can only create an after-sales case for their own account" };
   }
-  let branchId; let purchaseBranchId; let item; let order; let itemFilter; let warrantyStart;
+  let branchId; let purchaseBranchId; let item; let order; let itemFilter; let warrantyStart; let sourceType;
   if (payload.orderId) {
     order = await prisma.order.findFirst({ where: { id: Number(payload.orderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true } }, payments: { select: { status: true } } } });
     if (!order || order.status !== "DELIVERED") throw { status: 400, message: "Online order must be delivered" };
-    if (isWalkIn && !order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(payment.status))) throw { status: 400, code: "ORDER_NOT_PAID", message: "Online order must have a successful payment" };
-    item = order.items.find((row) => row.id === Number(payload.orderItemId)); purchaseBranchId = order.branchId; branchId = isWalkIn ? Number(payload.__assignedBranchId) : order.branchId; itemFilter = { orderItemId: Number(payload.orderItemId) }; warrantyStart = order.deliveredAt || order.updatedAt || order.createdAt;
+    if (isWalkIn && order.paymentMethod !== "COD" && !order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(payment.status))) throw { status: 400, code: "ORDER_NOT_PAID", message: "Online order must have a successful payment" };
+    item = order.items.find((row) => row.id === Number(payload.orderItemId)); sourceType = "ONLINE"; purchaseBranchId = order.branchId; branchId = isWalkIn ? Number(payload.__assignedBranchId) : order.branchId; itemFilter = { orderItemId: Number(payload.orderItemId) }; warrantyStart = order.deliveredAt || order.updatedAt || order.createdAt;
   } else {
     order = await prisma.posOrder.findFirst({ where: { id: Number(payload.posOrderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true } }, payments: { select: { status: true } } } });
     if (!order || order.status !== "COMPLETED") throw { status: 400, message: "POS order must be completed before after-sales" };
     if (isWalkIn && !order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(payment.status))) throw { status: 400, code: "ORDER_NOT_PAID", message: "POS order must have a successful payment" };
-    item = order.items.find((row) => row.id === Number(payload.posOrderItemId)); purchaseBranchId = order.branchId; branchId = isWalkIn ? Number(payload.__assignedBranchId) : order.branchId; itemFilter = { posOrderItemId: Number(payload.posOrderItemId) }; warrantyStart = order.createdAt;
+    item = order.items.find((row) => row.id === Number(payload.posOrderItemId)); sourceType = "POS"; purchaseBranchId = order.branchId; branchId = isWalkIn ? Number(payload.__assignedBranchId) : order.branchId; itemFilter = { posOrderItemId: Number(payload.posOrderItemId) }; warrantyStart = order.createdAt;
   }
   if (scope.role !== "CUSTOMER" && scope.branches && !scope.branches.includes(Number(branchId))) {
     throw { status: 403, code: "BRANCH_SCOPE_DENIED", message: "Order is outside the staff member's assigned branch" };
   }
   if (!item || Number(item.productId) !== Number(payload.productId)) throw { status: 400, message: "Invalid order item" };
   if (payload.componentType === "MAIN_DEVICE" && Number(payload.requestedQuantity) !== 1) throw { status: 400, code: "MAIN_DEVICE_SINGLE_UNIT_REQUIRED", message: "A main-device case must contain exactly one physical unit" };
+  const deviceCode = String(payload.deviceCode || payload.serialNumber || "").trim();
+  const needsDeviceCode = payload.componentType === "MAIN_DEVICE" && ["WARRANTY", "EXCHANGE"].includes(payload.type);
+  if (needsDeviceCode && !deviceCode) throw { status: 400, code: "DEVICE_CODE_REQUIRED", message: "Vui lòng chọn mã thiết bị cần bảo hành hoặc đổi mới" };
+  if (deviceCode && !isDeviceCodeForItem(deviceCode, sourceType, item)) throw { status: 400, code: "DEVICE_CODE_NOT_FOUND", message: "Mã thiết bị không thuộc sản phẩm đã chọn trong đơn hàng" };
   const purchaseAt = new Date(order.createdAt);
   const exchangeExpiresAt = new Date(purchaseAt); exchangeExpiresAt.setDate(exchangeExpiresAt.getDate() + 15);
-  if (payload.type === "EXCHANGE" && payload.componentType === "MAIN_DEVICE" && !payload.serialNumber) throw { status: 400, code: "SERIAL_REQUIRED", message: "Serial is required for a main-device exchange" };
   if (payload.type === "EXCHANGE" && exchangeExpiresAt < new Date()) throw { status: 400, code: "EXCHANGE_WINDOW_EXPIRED", message: "The 15-day replacement window has expired" };
   if (payload.type === "EXCHANGE" && payload.originalBoxIntact !== true) throw { status: 400, code: "ORIGINAL_BOX_REQUIRED", message: "An intact original box is required for replacement" };
-  const activeCase = await prisma.afterSalesCase.findFirst({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, select: { id: true, code: true }, orderBy: { requestedAt: "desc" } });
+  const activeCase = isWalkIn ? null : await prisma.afterSalesCase.findFirst({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, select: { id: true, code: true }, orderBy: { requestedAt: "desc" } });
   const claimed = await prisma.afterSalesCase.aggregate({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, _sum: { requestedQuantity: true } });
   if (activeCase && (isWalkIn || Number(claimed._sum.requestedQuantity || 0) + Number(payload.requestedQuantity) > Number(item.quantity))) throw { status: 409, code: "AFTER_SALES_ACTIVE_CASE_EXISTS", message: `Sản phẩm đang có phiếu xử lý ${activeCase.code}`, details: { caseId: activeCase.id, caseCode: activeCase.code } };
   if (Number(claimed._sum.requestedQuantity || 0) + Number(payload.requestedQuantity) > Number(item.quantity)) throw { status: 409, code: "AFTER_SALES_QUANTITY_EXCEEDED", message: "Sản phẩm này đang có yêu cầu hậu mãi chưa hoàn tất" };
-  let serialVerified = false;
-  if (payload.serialNumber) {
-    const duplicate = await prisma.afterSalesCase.findFirst({ where: { serialNumber: payload.serialNumber, status: { notIn: terminalStatuses } } });
-    if (duplicate) throw { status: 409, code: "SERIAL_ALREADY_IN_ACTIVE_CASE", message: "Serial này đang thuộc một yêu cầu hậu mãi chưa hoàn tất" };
-    serialVerified = Boolean(await prisma.productSerial.findFirst({ where: { serialNumber: payload.serialNumber, productId: Number(payload.productId), ...(payload.orderItemId ? { orderItemId: Number(payload.orderItemId) } : { posOrderItemId: Number(payload.posOrderItemId) }) } }));
-    if (!serialVerified) throw { status: 400, code: "SERIAL_NOT_FOUND", message: "Serial is not registered for this product" };
+  if (deviceCode) {
+    const duplicate = await prisma.afterSalesCase.findFirst({ where: { serialNumber: deviceCode, status: { notIn: terminalStatuses } } });
+    if (duplicate) throw { status: 409, code: "DEVICE_ALREADY_IN_ACTIVE_CASE", message: "Thiết bị này đang thuộc một yêu cầu hậu mãi chưa hoàn tất" };
   }
   const warranty = payload.type === "WARRANTY" ? assertWarranty(item.product, payload.componentType, warrantyStart) : {};
   const now = new Date();
   return prisma.$transaction(async (tx) => {
     const lockedClaim = await tx.afterSalesCase.aggregate({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, _sum: { requestedQuantity: true } });
     if (Number(lockedClaim._sum.requestedQuantity || 0) + Number(payload.requestedQuantity) > Number(item.quantity)) throw { status: 409, code: "AFTER_SALES_QUANTITY_EXCEEDED", message: "Sản phẩm này đang có yêu cầu hậu mãi chưa hoàn tất" };
-    if (payload.serialNumber) {
-      const activeSerial = await tx.afterSalesCase.findFirst({ where: { serialNumber: payload.serialNumber, status: { notIn: terminalStatuses } }, select: { id: true } });
-      if (activeSerial) throw { status: 409, code: "SERIAL_ALREADY_IN_ACTIVE_CASE", message: "Serial này đang thuộc một yêu cầu hậu mãi chưa hoàn tất" };
+    if (deviceCode) {
+      const activeSerial = await tx.afterSalesCase.findFirst({ where: { serialNumber: deviceCode, status: { notIn: terminalStatuses } }, select: { id: true } });
+      if (activeSerial) throw { status: 409, code: "DEVICE_ALREADY_IN_ACTIVE_CASE", message: "Thiết bị này đang thuộc một yêu cầu hậu mãi chưa hoàn tất" };
     }
     const assignedTech = isWalkIn ? { id: Number(payload.__assignedTechId) } : payload.type === "WARRANTY" ? await tx.user.findFirst({ where: { status: "ACTIVE", role: { name: "TECHNICAL_STAFF" }, branchStaffs: { some: { branchId } } }, select: { id: true }, orderBy: { id: "asc" } }) : null;
     const initialStatus = isWalkIn ? "PRODUCT_RECEIVED" : payload.type === "WARRANTY" ? "WAITING_FOR_PRODUCT" : "SUBMITTED";
@@ -243,7 +226,8 @@ async function create(userId, payload) {
       status: initialStatus,
       requestedQuantity: payload.requestedQuantity,
       acceptedQuantity: isWalkIn ? payload.requestedQuantity : 0,
-      serialNumber: payload.serialNumber,
+      serialNumber: deviceCode || null,
+      actualSerialNumber: isWalkIn ? deviceCode : null,
       serialVerification: isWalkIn ? "MATCHED" : "PENDING",
       issueCategory: payload.issueCategory,
       deliveryMethod: isWalkIn ? "SELF_DROPOFF" : payload.deliveryMethod,
@@ -371,12 +355,17 @@ async function refund(userId, id, payload, key) {
     return result;
   }, { isolationLevel: "Serializable" });
 }
-async function addEvidence(userId, id, payload) { await get(userId, id); return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }
+async function addEvidence(userId, id, payload) {
+  const current = await get(userId, id);
+  if (current.type === "WARRANTY") throw { status: 403, code: "WARRANTY_EVIDENCE_READ_ONLY", message: "Chỉ Technical được tải ảnh chứng từ khi tiếp nhận sản phẩm bảo hành" };
+  return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: payload.type, url: payload.url, uploadedBy: Number(userId) } });
+}
 async function uploadEvidenceImage(userId, id, file) {
-  await get(userId, id);
+  const current = await warrantyActor(userId, id, [ROLES.TECHNICAL_STAFF]);
+  if (!["WAITING_FOR_PRODUCT", "APPROVED_FOR_RECEIPT", "SERIAL_MISMATCH", "PRODUCT_RECEIVED"].includes(current.status)) throw { status: 409, code: "RECEIPT_EVIDENCE_WINDOW_CLOSED", message: "Ảnh chứng từ chỉ được tải trong bước tiếp nhận sản phẩm" };
   if (!file?.buffer) throw { status: 400, code: "EVIDENCE_IMAGE_REQUIRED", message: "Evidence image is required" };
   const url = await uploadImage(file.buffer, "roborock/after-sales-evidence");
-  return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: "TECH_DIAGNOSIS", url, uploadedBy: Number(userId) } });
+  return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: "RECEIPT_PHOTO", url, uploadedBy: Number(userId) } });
 }
 async function listSelf(userId, query = {}) { const rows = await prisma.afterSalesCase.findMany({ where: { customerId: Number(userId), ...(query.status ? { status: query.status } : {}), ...(query.type ? { type: query.type } : {}) }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
 async function listWarrantyItems(userId) {
@@ -388,11 +377,13 @@ async function listWarrantyItems(userId) {
   const rows = [];
   function append(sourceType, order, item, purchaseAt) {
     const itemCases = cases.filter((entry) => sourceType === "ONLINE" ? entry.orderItemId === item.id : entry.posOrderItemId === item.id);
-    const serials = item.serials.map((entry) => entry.serialNumber);
-    for (let index = 0; index < item.quantity; index += 1) {
-      const serialNumber = serials[index] || null;
+    const deviceUnits = listDeviceUnits(sourceType, item);
+    const knownDeviceCodes = new Set(deviceUnits.map((unit) => unit.deviceCode));
+    const legacyCases = itemCases.filter((entry) => !knownDeviceCodes.has(entry.serialNumber));
+    for (const unit of deviceUnits) {
+      const deviceCode = unit.deviceCode;
       rows.push({
-        id: `${sourceType}-${item.id}-${serialNumber || index + 1}`,
+        id: `${sourceType}-${item.id}-${deviceCode}`,
         sourceType,
         orderId: order.id,
         orderCode: sourceType === "ONLINE" ? order.code : `POS-${order.id}`,
@@ -400,10 +391,14 @@ async function listWarrantyItems(userId) {
         posOrderItemId: sourceType === "POS" ? item.id : null,
         productId: item.productId,
         product: item.product,
-        serialNumber,
+        deviceCode,
+        serialNumber: deviceCode,
         purchaseAt,
         coverage: buildWarrantyCoverage(purchaseAt, item.product.warrantyMonths ?? 24),
-        cases: serialNumber ? itemCases.filter((entry) => !entry.serialNumber || entry.serialNumber === serialNumber) : (index === 0 ? itemCases : itemCases.filter((entry) => !entry.serialNumber)),
+        cases: [
+          ...itemCases.filter((entry) => entry.serialNumber === deviceCode),
+          ...(unit.unitIndex === 1 ? legacyCases : []),
+        ],
       });
     }
   }
@@ -424,6 +419,7 @@ async function createWalkInRepair(userId, payload) {
     type: "WARRANTY",
     componentType: "MAIN_DEVICE",
     requestedQuantity: 1,
+    deviceCode: payload.deviceCode,
     issueCategory: payload.issueCategory,
     reason: payload.reason,
     deliveryMethod: "SELF_DROPOFF",
@@ -437,7 +433,6 @@ async function createWalkInRepair(userId, payload) {
   });
 }
 async function createSelf(userId, payload) { return create(userId, { ...payload, customerId: Number(userId) }); }
-async function addSelfEvidence(userId, id, payload) { await getSelf(userId, id); return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }
 async function createReplacement(userId, id, payload) {
   const scope = await actor(userId);
   if (!["STORE_SUPERVISOR", "BOD", "SYSTEM_ADMIN"].includes(scope.role)) throw { status: 403, message: "Role cannot create replacement" };
@@ -543,8 +538,9 @@ async function notifyCustomer(tx, current, title, message) {
 async function receiveWarrantyProduct(userId, id, payload) {
   const current = await warrantyActor(userId, id, ["TECHNICAL_STAFF", "WAREHOUSE_STAFF"]);
   if (!["WAITING_FOR_PRODUCT", "APPROVED_FOR_RECEIPT", "SERIAL_MISMATCH"].includes(current.status)) throw { status: 409, code: "PRODUCT_NOT_EXPECTED", message: "Warranty case is not waiting for product receipt or serial correction" };
+  if (!current.serialNumber || payload.deviceCode !== current.serialNumber) throw { status: 409, code: "DEVICE_CODE_MISMATCH", message: "Mã thiết bị tiếp nhận không khớp với phiếu bảo hành" };
   return prisma.$transaction(async (tx) => {
-    await transitionWarranty(tx, current, userId, "PRODUCT_RECEIVED", "Product received and matched to the selected order item", { serialVerification: "MATCHED", receivedCondition: payload.receivedCondition, receivedAccessories: payload.receivedAccessories, handoverImages: payload.handoverImages, receivedAt: new Date(), receivedBy: Number(userId) });
+    await transitionWarranty(tx, current, userId, "PRODUCT_RECEIVED", "Product received and matched to the selected device code", { actualSerialNumber: payload.deviceCode, serialVerification: "MATCHED", receivedCondition: payload.receivedCondition, receivedAccessories: payload.receivedAccessories, handoverImages: payload.handoverImages, receivedAt: new Date(), receivedBy: Number(userId) });
     await notifyCustomer(tx, current, "Chi nhánh đã nhận sản phẩm", "Sản phẩm đã được tiếp nhận và chờ Technical kiểm tra.");
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   });
@@ -552,7 +548,7 @@ async function receiveWarrantyProduct(userId, id, payload) {
 
 async function startWarrantyInspection(userId, id) {
   const current = await warrantyActor(userId, id, ["TECHNICAL_STAFF"]);
-  if (!canStartInspection(current)) throw { status: 409, code: "SERIAL_NOT_VERIFIED", message: "Receive the product and verify its serial before inspection" };
+  if (!canStartInspection(current)) throw { status: 409, code: "DEVICE_NOT_VERIFIED", message: "Receive the product and verify its device code before inspection" };
   return prisma.$transaction(async (tx) => {
     await transitionWarranty(tx, current, userId, "TECH_INSPECTING", "Technical inspection started", { assignedTechId: Number(userId) });
     await notifyCustomer(tx, current, "Technical bắt đầu kiểm tra", "Sản phẩm của bạn đang được kiểm tra kỹ thuật.");
@@ -825,4 +821,4 @@ async function confirmWarrantyHandover(userId, id) {
   });
 }
 
-export { action, addEvidence, addSelfEvidence, approveWarrantyReplacement, confirmWarrantyHandover, create, createSelf, createReplacement, createWalkInRepair, decideExternalRepair, deliverExternalRepair, dispatchWarrantySupplier, get, getSelf, handoverExternalRepairToWarehouse, issueWarrantyReplacement, list, listSelf, listWalkInCustomerOrders, listWarrantyItems, lookupWalkInCustomer, receiveExternalRepairAtWarehouse, receiveWarrantyProduct, refund, requestExternalRepair, returnExternalRepair, sendExternalRepair, startWarrantyInspection, submitWarrantyInspection, supplierConsent, uploadEvidenceImage };
+export { action, addEvidence, approveWarrantyReplacement, confirmWarrantyHandover, create, createSelf, createReplacement, createWalkInRepair, decideExternalRepair, deliverExternalRepair, dispatchWarrantySupplier, get, getSelf, handoverExternalRepairToWarehouse, issueWarrantyReplacement, list, listSelf, listWalkInCustomerOrders, listWarrantyItems, lookupWalkInCustomer, receiveExternalRepairAtWarehouse, receiveWarrantyProduct, refund, requestExternalRepair, returnExternalRepair, sendExternalRepair, startWarrantyInspection, submitWarrantyInspection, supplierConsent, uploadEvidenceImage };

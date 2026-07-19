@@ -3,6 +3,7 @@ import prisma from "@/config/prisma.js";
 import env from "@/config/env.js";
 import { getOpenAIClient } from "@/shared/services/openai.service.js";
 import * as afterSalesService from "@/modules/after-sales/service/after-sales.service.js";
+import { listDeviceUnits } from "@/shared/domain/device-code.js";
 
 import { CHAT_INTENTS, detectChatIntent } from "../domain/chat.intent.js";
 import { buildChatSystemPrompt } from "../domain/chat.prompt.js";
@@ -901,6 +902,7 @@ async function findActiveAfterSalesCase(userId, state = {}) {
       ...(state.orderItemId
         ? { orderItemId: Number(state.orderItemId) }
         : { posOrderItemId: Number(state.posOrderItemId) }),
+      ...(state.serialNumber ? { serialNumber: state.serialNumber } : {}),
       status: ACTIVE_AFTER_SALES_STATUSES,
     },
     select: {
@@ -1036,22 +1038,45 @@ async function handleStructuredSupportFlow({ user, session, message }) {
       const order = await prisma.order.findFirst({ where: { id: state.orderId, customerId: user.id, status: "DELIVERED" }, include: { items: { include: { product: true, serials: true } } } });
       const item = order?.items.find((row) => row.id === itemId);
       if (!item) return { answer: "Sản phẩm không thuộc đơn hàng đã chọn.", actions: [], sources: [], escalate: false };
-      const activeCase = await findActiveAfterSalesCase(user.id, { orderItemId: item.id });
+      const deviceUnits = listDeviceUnits("ONLINE", item);
+      const activeCases = await prisma.afterSalesCase.findMany({ where: { customerId: user.id, orderItemId: item.id, status: ACTIVE_AFTER_SALES_STATUSES }, select: { id: true, code: true, status: true, serialNumber: true, requestedAt: true } });
+      await updateFlow(session, "DEVICE", { ...state, orderItemId: item.id, productId: item.productId, productName: item.product.name });
+      return {
+        answer: `Chọn mã thiết bị ${item.product.name} cần bảo hành:`,
+        actions: deviceUnits.map((unit) => {
+          const activeCase = activeCases.find((entry) => entry.serialNumber === unit.deviceCode);
+          const label = `Thiết bị ${unit.unitIndex} · ${unit.deviceCode}${activeCase ? ` · Đang xử lý ${activeCase.code}` : ""}`;
+          return quick(`device-${unit.unitIndex}`, label, `DEVICE:${unit.unitIndex}`);
+        }),
+        sources: [],
+        escalate: false,
+      };
+    }
+    if (session.flowStep === "DEVICE") {
+      const selectedUnitIndex = pickId(message, "DEVICE");
+      const order = await prisma.order.findFirst({ where: { id: state.orderId, customerId: user.id, status: "DELIVERED" }, include: { items: { include: { product: true } } } });
+      const item = order?.items.find((row) => row.id === Number(state.orderItemId));
+      const deviceUnits = item ? listDeviceUnits("ONLINE", item) : [];
+      const selectedDevice = deviceUnits.find((unit) => unit.unitIndex === selectedUnitIndex);
+      if (!item || !selectedDevice) {
+        return { answer: "Vui lòng chọn một mã thiết bị trong danh sách.", actions: deviceUnits.map((unit) => quick(`device-${unit.unitIndex}`, `Thiết bị ${unit.unitIndex} · ${unit.deviceCode}`, `DEVICE:${unit.unitIndex}`)), sources: [], escalate: false };
+      }
+      const activeCase = await findActiveAfterSalesCase(user.id, { orderItemId: item.id, serialNumber: selectedDevice.deviceCode });
       if (activeCase) {
-        await updateFlow(session, "EXISTING_CASE", { ...state, orderItemId: item.id, productId: item.productId, activeCaseId: activeCase.id });
+        await updateFlow(session, "EXISTING_CASE", { ...state, serialNumber: selectedDevice.deviceCode, activeCaseId: activeCase.id });
         return buildExistingAfterSalesDraft(activeCase);
       }
       const start = order.deliveredAt || order.updatedAt; const end = new Date(start); end.setMonth(end.getMonth() + Number(item.product.warrantyMonths || 24)); const coverage = end >= new Date() ? "ACTIVE" : "EXPIRED";
-      const next = { ...state, orderItemId: item.id, productId: item.productId, productName: item.product.name, serialNumber: item.serials[0]?.serialNumber || null, warrantyStatus: coverage, warrantyStartDate: new Date(start).toISOString(), warrantyEndDate: end.toISOString() };
+      const next = { ...state, orderItemId: item.id, productId: item.productId, productName: item.product.name, serialNumber: selectedDevice.deviceCode, warrantyStatus: coverage, warrantyStartDate: new Date(start).toISOString(), warrantyEndDate: end.toISOString() };
       await updateFlow(session, "ISSUE", next);
-      return { answer: `${item.product.name}\nBắt đầu bảo hành: ${new Date(start).toLocaleDateString("vi-VN")}\nHết hạn: ${end.toLocaleDateString("vi-VN")}\nTrạng thái: ${coverage === "ACTIVE" ? "Còn bảo hành" : "Đã hết bảo hành"}\n\nSản phẩm đang gặp vấn đề nào?`, actions: ["Không lên nguồn", "Không hút bụi", "Không quay về dock", "Báo mã lỗi", "Không kết nối ứng dụng", "Tiếng động bất thường", "Dock không hoạt động", "Vấn đề khác"].map((label, index) => quick(`issue-${index}`, label)), sources: [], escalate: false };
+      return { answer: `${item.product.name}\nMã thiết bị: ${selectedDevice.deviceCode}\nBắt đầu bảo hành: ${new Date(start).toLocaleDateString("vi-VN")}\nHết hạn: ${end.toLocaleDateString("vi-VN")}\nTrạng thái: ${coverage === "ACTIVE" ? "Còn bảo hành" : "Đã hết bảo hành"}\n\nSản phẩm đang gặp vấn đề nào?`, actions: ["Không lên nguồn", "Không hút bụi", "Không quay về dock", "Báo mã lỗi", "Không kết nối ứng dụng", "Tiếng động bất thường", "Dock không hoạt động", "Vấn đề khác"].map((label, index) => quick(`issue-${index}`, label)), sources: [], escalate: false };
     }
     if (session.flowStep === "ISSUE") { await updateFlow(session, "DESCRIPTION", { ...state, issueCategory: message }); return { answer: "Vui lòng mô tả thêm biểu hiện và thời điểm lỗi bắt đầu xảy ra.", actions: [], sources: [], escalate: false }; }
     if (session.flowStep === "DESCRIPTION") { await updateFlow(session, "DELIVERY", { ...state, description: state.carriedDescription || message }); return { answer: "Bạn muốn gửi sản phẩm đến chi nhánh bằng cách nào?", actions: [quick("dropoff", "Tôi tự mang máy đến", "SELF_DROPOFF"), quick("pickup", "Yêu cầu đơn vị vận chuyển", "CARRIER_PICKUP")], sources: [], escalate: false }; }
     if (session.flowStep === "DELIVERY") {
       const deliveryMethod = String(message).includes("CARRIER_PICKUP") ? "CARRIER_PICKUP" : "SELF_DROPOFF"; const next = { ...state, deliveryMethod };
       await updateFlow(session, "CONFIRM", next);
-      return { answer: `Thông tin yêu cầu:\n- Sản phẩm: ${next.productName}\n- Bảo hành: ${next.warrantyStatus === "ACTIVE" ? "Còn hạn" : "Hết hạn"}\n- Lỗi: ${next.issueCategory}\n- Cách gửi: ${deliveryMethod === "SELF_DROPOFF" ? "Tự mang đến chi nhánh" : "Yêu cầu nhận máy"}\n\nXác nhận gửi yêu cầu?`, actions: [quick("confirm", "Xác nhận gửi yêu cầu"), quick("cancel", "Hủy")], sources: [], escalate: false };
+      return { answer: `Thông tin yêu cầu:\n- Sản phẩm: ${next.productName}\n- Mã thiết bị: ${next.serialNumber}\n- Bảo hành: ${next.warrantyStatus === "ACTIVE" ? "Còn hạn" : "Hết hạn"}\n- Lỗi: ${next.issueCategory}\n- Cách gửi: ${deliveryMethod === "SELF_DROPOFF" ? "Tự mang đến chi nhánh" : "Yêu cầu nhận máy"}\n\nXác nhận gửi yêu cầu?`, actions: [quick("confirm", "Xác nhận gửi yêu cầu"), quick("cancel", "Hủy")], sources: [], escalate: false };
     }
     if (session.flowStep === "CONFIRM") {
       if (normalized(message).includes("huy")) { await updateFlow(session, "CANCELLED", state); return { answer: "Đã hủy yêu cầu bảo hành.", actions: [], sources: [], escalate: false }; }
@@ -1059,9 +1084,9 @@ async function handleStructuredSupportFlow({ user, session, message }) {
       const submitting = await updateFlow(session, "SUBMITTING", state);
       let created;
       try {
-        created = await afterSalesService.createSelf(user.id, { orderId: state.orderId, orderItemId: state.orderItemId, productId: state.productId, type: "WARRANTY", componentType: "MAIN_DEVICE", requestedQuantity: 1, serialNumber: state.serialNumber || undefined, issueCategory: state.issueCategory, deliveryMethod: state.deliveryMethod, reason: state.description });
+        created = await afterSalesService.createSelf(user.id, { orderId: state.orderId, orderItemId: state.orderItemId, productId: state.productId, type: "WARRANTY", componentType: "MAIN_DEVICE", requestedQuantity: 1, deviceCode: state.serialNumber || undefined, issueCategory: state.issueCategory, deliveryMethod: state.deliveryMethod, reason: state.description });
       } catch (error) {
-        if (["AFTER_SALES_QUANTITY_EXCEEDED", "SERIAL_ALREADY_IN_ACTIVE_CASE"].includes(error?.code)) {
+        if (["AFTER_SALES_QUANTITY_EXCEEDED", "SERIAL_ALREADY_IN_ACTIVE_CASE", "DEVICE_ALREADY_IN_ACTIVE_CASE"].includes(error?.code)) {
           const activeCase = await findActiveAfterSalesCase(user.id, state);
           if (activeCase) {
             await updateFlow(submitting, "EXISTING_CASE", { ...state, activeCaseId: activeCase.id });
