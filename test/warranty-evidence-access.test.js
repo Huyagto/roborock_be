@@ -18,3 +18,16 @@ test("only Technical receipt flow uploads warranty evidence images", () => {
   assert.match(service, /RECEIPT_EVIDENCE_WINDOW_CLOSED/);
   assert.match(service, /type: "RECEIPT_PHOTO"/);
 });
+
+test("product receipt keeps uploaded evidence as handover images", () => {
+  assert.match(service, /tx\.afterSalesEvidence\.findMany/);
+  assert.match(service, /receiptEvidence\.map\(\(item\) => item\.url\)/);
+  assert.match(service, /RECEIPT_EVIDENCE_REQUIRED/);
+  assert.match(service, /handoverImages,/);
+});
+
+test("Technical can recover a missing receipt image for an inspection already started", () => {
+  assert.match(service, /isMissingEvidenceRecovery/);
+  assert.match(service, /\["TECH_INSPECTING", "INSPECTING"\]/);
+  assert.match(service, /current\.evidence\?\.some\(\(item\) => item\.type === "RECEIPT_PHOTO"\)/);
+});

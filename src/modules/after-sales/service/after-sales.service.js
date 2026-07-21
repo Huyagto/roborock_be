@@ -257,7 +257,7 @@ async function create(userId, payload) {
         purchaseAt: purchaseAt.toISOString(),
         unitPrice: Number(item.price),
         capturedAt: now.toISOString(),
-        serialVerified: isWalkIn || serialVerified,
+        serialVerified: isWalkIn,
         originalBoxIntact: payload.originalBoxIntact ?? null,
         sealIntact: payload.sealIntact ?? null,
         unauthorizedRepair: payload.unauthorizedRepair ?? null,
@@ -362,7 +362,10 @@ async function addEvidence(userId, id, payload) {
 }
 async function uploadEvidenceImage(userId, id, file) {
   const current = await warrantyActor(userId, id, [ROLES.TECHNICAL_STAFF]);
-  if (!["WAITING_FOR_PRODUCT", "APPROVED_FOR_RECEIPT", "SERIAL_MISMATCH", "PRODUCT_RECEIVED"].includes(current.status)) throw { status: 409, code: "RECEIPT_EVIDENCE_WINDOW_CLOSED", message: "Ảnh chứng từ chỉ được tải trong bước tiếp nhận sản phẩm" };
+  const hasReceiptEvidence = current.evidence?.some((item) => item.type === "RECEIPT_PHOTO");
+  const isReceiptStep = ["WAITING_FOR_PRODUCT", "APPROVED_FOR_RECEIPT", "SERIAL_MISMATCH", "PRODUCT_RECEIVED"].includes(current.status);
+  const isMissingEvidenceRecovery = ["TECH_INSPECTING", "INSPECTING"].includes(current.status) && !hasReceiptEvidence;
+  if (!isReceiptStep && !isMissingEvidenceRecovery) throw { status: 409, code: "RECEIPT_EVIDENCE_WINDOW_CLOSED", message: "Ảnh chứng từ chỉ được tải trong bước tiếp nhận sản phẩm" };
   if (!file?.buffer) throw { status: 400, code: "EVIDENCE_IMAGE_REQUIRED", message: "Evidence image is required" };
   const url = await uploadImage(file.buffer, "roborock/after-sales-evidence");
   return prisma.afterSalesEvidence.create({ data: { caseId: Number(id), type: "RECEIPT_PHOTO", url, uploadedBy: Number(userId) } });
@@ -540,7 +543,17 @@ async function receiveWarrantyProduct(userId, id, payload) {
   if (!["WAITING_FOR_PRODUCT", "APPROVED_FOR_RECEIPT", "SERIAL_MISMATCH"].includes(current.status)) throw { status: 409, code: "PRODUCT_NOT_EXPECTED", message: "Warranty case is not waiting for product receipt or serial correction" };
   if (!current.serialNumber || payload.deviceCode !== current.serialNumber) throw { status: 409, code: "DEVICE_CODE_MISMATCH", message: "Mã thiết bị tiếp nhận không khớp với phiếu bảo hành" };
   return prisma.$transaction(async (tx) => {
-    await transitionWarranty(tx, current, userId, "PRODUCT_RECEIVED", "Product received and matched to the selected device code", { actualSerialNumber: payload.deviceCode, serialVerification: "MATCHED", receivedCondition: payload.receivedCondition, receivedAccessories: payload.receivedAccessories, handoverImages: payload.handoverImages, receivedAt: new Date(), receivedBy: Number(userId) });
+    const receiptEvidence = await tx.afterSalesEvidence.findMany({
+      where: { caseId: current.id, type: "RECEIPT_PHOTO" },
+      select: { url: true },
+      orderBy: { createdAt: "asc" },
+    });
+    const handoverImages = [...new Set([
+      ...receiptEvidence.map((item) => item.url),
+      ...(payload.handoverImages || []),
+    ])];
+    if (!receiptEvidence.length) throw { status: 400, code: "RECEIPT_EVIDENCE_REQUIRED", message: "Vui lòng tải và lưu ít nhất một ảnh tiếp nhận trước khi xác nhận sản phẩm" };
+    await transitionWarranty(tx, current, userId, "PRODUCT_RECEIVED", "Product received and matched to the selected device code", { actualSerialNumber: payload.deviceCode, serialVerification: "MATCHED", receivedCondition: payload.receivedCondition, receivedAccessories: payload.receivedAccessories, handoverImages, receivedAt: new Date(), receivedBy: Number(userId) });
     await notifyCustomer(tx, current, "Chi nhánh đã nhận sản phẩm", "Sản phẩm đã được tiếp nhận và chờ Technical kiểm tra.");
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   });
@@ -559,6 +572,7 @@ async function startWarrantyInspection(userId, id) {
 async function submitWarrantyInspection(userId, id, payload) {
   const current = await warrantyActor(userId, id, ["TECHNICAL_STAFF"]);
   if (!["TECH_INSPECTING", "INSPECTING"].includes(current.status)) throw { status: 409, code: "INSPECTION_NOT_STARTED", message: "Start technical inspection first" };
+  if (!current.evidence?.some((item) => item.type === "RECEIPT_PHOTO")) throw { status: 400, code: "RECEIPT_EVIDENCE_REQUIRED", message: "Vui lòng tải và lưu ảnh tiếp nhận trước khi ghi kết luận kiểm tra" };
   let next;
   try { next = resolveInspectionStatus({ result: payload.result, warrantyStatus: current.warrantyStatus, selectedFaultCodes: payload.selectedFaultCodes }); }
   catch (error) { throw { status: 409, code: "INVALID_INSPECTION_RESULT", message: error.message }; }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const source = readFileSync(new URL("../src/modules/chat/service/chat.service.js", import.meta.url), "utf8");
+const afterSalesService = readFileSync(new URL("../src/modules/after-sales/service/after-sales.service.js", import.meta.url), "utf8");
 const warrantyStart = source.indexOf('if (session.conversationType === "WARRANTY")');
 const warrantyFlow = source.slice(warrantyStart);
 
@@ -21,4 +22,9 @@ test("warranty chatbot asks for a device code after product selection", () => {
 
 test("warranty chatbot submits the selected value as deviceCode", () => {
   assert.match(warrantyFlow, /deviceCode: state\.serialNumber \|\| undefined/);
+});
+
+test("online warranty creation waits for Technical device verification", () => {
+  assert.match(afterSalesService, /serialVerified: isWalkIn/);
+  assert.doesNotMatch(afterSalesService, /isWalkIn \|\| serialVerified/);
 });
