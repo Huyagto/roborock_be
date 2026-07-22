@@ -539,7 +539,7 @@ async function notifyCustomer(tx, current, title, message) {
 }
 
 async function receiveWarrantyProduct(userId, id, payload) {
-  const current = await warrantyActor(userId, id, ["TECHNICAL_STAFF", "WAREHOUSE_STAFF"]);
+  const current = await warrantyActor(userId, id, [ROLES.TECHNICAL_STAFF]);
   if (!["WAITING_FOR_PRODUCT", "APPROVED_FOR_RECEIPT", "SERIAL_MISMATCH"].includes(current.status)) throw { status: 409, code: "PRODUCT_NOT_EXPECTED", message: "Warranty case is not waiting for product receipt or serial correction" };
   if (!current.serialNumber || payload.deviceCode !== current.serialNumber) throw { status: 409, code: "DEVICE_CODE_MISMATCH", message: "Mã thiết bị tiếp nhận không khớp với phiếu bảo hành" };
   return prisma.$transaction(async (tx) => {

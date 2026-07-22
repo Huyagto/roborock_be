@@ -14,6 +14,9 @@ test("customers cannot upload evidence to warranty cases", () => {
 
 test("only Technical receipt flow uploads warranty evidence images", () => {
   assert.match(routes, /cases\/:id\/evidence\/image", requireAnyPermission\("warranty\.inspect"\)/);
+  assert.match(routes, /cases\/:id\/warranty\/receive", requireAnyPermission\("warranty\.inspect"\)/);
+  assert.doesNotMatch(routes, /cases\/:id\/warranty\/receive"[^\n]+"warranty\.receive"/);
+  assert.match(service, /async function receiveWarrantyProduct[\s\S]+?warrantyActor\(userId, id, \[ROLES\.TECHNICAL_STAFF\]\)/);
   assert.match(service, /warrantyActor\(userId, id, \[ROLES\.TECHNICAL_STAFF\]\)/);
   assert.match(service, /RECEIPT_EVIDENCE_WINDOW_CLOSED/);
   assert.match(service, /type: "RECEIPT_PHOTO"/);
