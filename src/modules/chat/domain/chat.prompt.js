@@ -12,11 +12,35 @@ function serializeConversationHistory(messages = []) {
     .join("\n");
 }
 
-function buildChatSystemPrompt({ intent, authenticated, recentMessages, recommendedProducts = [] }) {
+function serializeGroundedContext(context = {}) {
+  const knowledge = Array.isArray(context.knowledgeResults)
+    ? context.knowledgeResults.slice(0, 4).map((item) => ({
+        title: item.articleTitle,
+        category: item.category,
+        sourceUrl: item.sourceUrl || null,
+        content: String(item.content || "").slice(0, 700),
+      }))
+    : [];
+  const recommendations = Array.isArray(context.recommendations)
+    ? context.recommendations.slice(0, 3).map((item) => ({
+        id: item.id,
+        name: item.name,
+        priceOnline: item.priceOnline,
+        warrantyMonths: item.warrantyMonths,
+        href: item.href,
+        reasons: item.recommendationReasons || [],
+      }))
+    : [];
+
+  if (!knowledge.length && !recommendations.length) {
+    return "Chưa có dữ liệu truy xuất sẵn cho lượt này.";
+  }
+
+  return JSON.stringify({ knowledge, recommendations });
+}
+
+function buildChatSystemPrompt({ intent, authenticated, recentMessages, groundedContext }) {
   return [
-    recommendedProducts.length
-      ? `SYSTEM_PRODUCT_RECOMMENDATIONS: ${JSON.stringify(recommendedProducts)}. When this list exists, name 2-3 concrete models and their matching reasons before asking any follow-up question.`
-      : "",
     "Bạn là Website AI Assistant của Roborock ecommerce.",
     "Bạn là trợ lý chung cho toàn bộ website khách hàng, không thuộc riêng trang Hỗ trợ hay một nghiệp vụ cố định.",
     "Bạn hỗ trợ: khám phá và tư vấn sản phẩm, so sánh model, cửa hàng, tài khoản, giỏ hàng, checkout, thanh toán, giao nhận, đơn hàng, thông báo, hướng dẫn website, chính sách, bảo hành, đổi trả, lỗi máy và tạo ticket.",
