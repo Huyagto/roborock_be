@@ -34,6 +34,7 @@ test("supplier return passes Warehouse, Supervisor, OPS, then BOD", () => {
   assert.equal(supplierReturnWorkflow.resolve("ops-review", "SUBMITTED_TO_OPS", "OPERATIONS_MANAGER"), "OPS_REVIEWING");
   assert.equal(supplierReturnWorkflow.resolve("submit-bod", "OPS_REVIEWING", "OPERATIONS_MANAGER"), "WAITING_BOD_APPROVAL");
   assert.equal(supplierReturnWorkflow.resolve("bod-approve", "WAITING_BOD_APPROVAL", "BOD"), "BOD_APPROVED");
+  assert.equal(supplierReturnWorkflow.resolve("pack", "BOD_APPROVED", "WAREHOUSE_STAFF"), "PACKED");
   assert.throws(() => supplierReturnWorkflow.resolve("supervisor-approve", "WAITING_SUPERVISOR_APPROVAL", "OPERATIONS_MANAGER"), isRoleForbidden);
   assert.throws(() => supplierReturnWorkflow.resolve("submit-bod", "OPS_REVIEWING", "STORE_SUPERVISOR"), isRoleForbidden);
 });
