@@ -138,7 +138,7 @@ router.patch(
 );
 router.get(
   "/online-orders",
-  canAll("online_order.read"),
+  canAny("online_order.read", "analytics.read"),
   validate(validation.statusFilterSchema, "query"),
   controller.listOnlineOrders,
 );
