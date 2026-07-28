@@ -96,3 +96,60 @@ test("replacing role permissions clears previous mappings before inserting uniqu
   ]);
   assert.equal(operations[2].type, "transaction");
 });
+
+test("creating a branch initializes zero inventory for every sellable product", async () => {
+  const operations = [];
+  const createdBranch = {
+    id: 7,
+    name: "Branch 7",
+    manager: null,
+    warehouses: [{ id: 31, name: "Branch 7 warehouse", type: "BRANCH" }],
+  };
+  const prisma = {
+    $transaction: async (callback) => callback(prisma),
+    branch: {
+      create: async (input) => {
+        operations.push({ type: "branch.create", input: toPlain(input) });
+        return createdBranch;
+      },
+    },
+    product: {
+      findMany: async (input) => {
+        operations.push({ type: "product.findMany", input: toPlain(input) });
+        return [{ id: 81 }, { id: 82 }];
+      },
+    },
+    inventory: {
+      createMany: async (input) => {
+        operations.push({ type: "inventory.createMany", input: toPlain(input) });
+        return { count: input.data.length };
+      },
+    },
+  };
+  const repository = await loadAccessRepository(prisma);
+
+  const result = await repository.createBranch({ name: "Branch 7", status: "ACTIVE" });
+
+  assert.equal(result, createdBranch);
+  assert.deepEqual(operations[1], {
+    type: "product.findMany",
+    input: {
+      where: {
+        status: "ACTIVE",
+        displayStatus: { in: ["ACTIVE", "OUT_OF_STOCK"] },
+        deletedAt: null,
+      },
+      select: { id: true },
+    },
+  });
+  assert.deepEqual(operations[2], {
+    type: "inventory.createMany",
+    input: {
+      data: [
+        { warehouseId: 31, productId: 81, availableQuantity: 0 },
+        { warehouseId: 31, productId: 82, availableQuantity: 0 },
+      ],
+      skipDuplicates: true,
+    },
+  });
+});

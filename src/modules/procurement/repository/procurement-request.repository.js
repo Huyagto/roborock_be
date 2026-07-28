@@ -11,6 +11,13 @@ import {
 import { notifyRole, notifyUsers } from "@/shared/notifications/operational-notification.repository.js";
 import { OPERATIONAL_TRANSACTION_OPTIONS } from "@/shared/persistence/operational-transaction-options.js";
 
+function getRequesterLabel(requester) {
+  const name = String(requester?.fullName || "").trim();
+  return !name || ["Warehouse", "Warehouse Staff"].includes(name)
+    ? "Nhân viên kho"
+    : name;
+}
+
 async function createProcurementRequest({ warehouseId, supplierId, requestedBy, note, items, status = "PENDING_SUPERVISOR_APPROVAL", actorId }) {
   return prisma.$transaction(async (tx) => {
     const request = await tx.procurementRequest.create({
@@ -51,8 +58,8 @@ async function createProcurementRequest({ warehouseId, supplierId, requestedBy, 
         entityType: "PROCUREMENT_REQUEST",
         entityId: request.id,
         actionUrl: "/admin/supervisor?section=approvals",
-        title: `Procurement request #${request.id}`,
-        message: `${request.requester?.fullName || "Warehouse"} requested stock for ${request.warehouse.branch.name}. Supervisor approval is required.`,
+        title: `Yêu cầu nhập hàng #${request.id}`,
+        message: `${getRequesterLabel(request.requester)} đã gửi yêu cầu nhập hàng cho ${request.warehouse.branch.name}. Cần quản lý chi nhánh phê duyệt.`,
       });
     }
 
@@ -62,8 +69,8 @@ async function createProcurementRequest({ warehouseId, supplierId, requestedBy, 
         entityType: "PROCUREMENT_REQUEST",
         entityId: request.id,
         actionUrl: "/admin/operations?section=transferHub",
-        title: `Procurement approved by supervisor #${request.id}`,
-        message: `${request.warehouse.branch.name} needs Ops review for stock replenishment.`,
+        title: `Yêu cầu nhập hàng #${request.id} đã được quản lý chi nhánh duyệt`,
+        message: `${request.warehouse.branch.name} cần bộ phận Vận hành xem xét yêu cầu bổ sung hàng.`,
       });
     }
 
@@ -73,8 +80,8 @@ async function createProcurementRequest({ warehouseId, supplierId, requestedBy, 
         entityType: "PROCUREMENT_REQUEST",
         entityId: request.id,
         actionUrl: "/admin/bod?section=approvals",
-        title: `Procurement needs BOD approval #${request.id}`,
-        message: `Ops sent procurement request from ${request.warehouse.branch.name} to BOD.`,
+        title: `Yêu cầu nhập hàng #${request.id} cần Ban điều hành phê duyệt`,
+        message: `Bộ phận Vận hành đã trình yêu cầu nhập hàng của ${request.warehouse.branch.name} lên Ban điều hành.`,
       });
     }
 
@@ -147,8 +154,8 @@ async function updateProcurementRequestStatus(id, { status, actorId, items, sour
         entityType: "PROCUREMENT_REQUEST",
         entityId: current.id,
         actionUrl: "/admin/operations?section=transferHub",
-        title: `Procurement approved by supervisor #${current.id}`,
-        message: `${current.warehouse.branch.name} needs Ops review for stock replenishment.`,
+        title: `Yêu cầu nhập hàng #${current.id} đã được quản lý chi nhánh duyệt`,
+        message: `${current.warehouse.branch.name} cần bộ phận Vận hành xem xét yêu cầu bổ sung hàng.`,
       });
     }
 
@@ -158,8 +165,8 @@ async function updateProcurementRequestStatus(id, { status, actorId, items, sour
         entityType: "PROCUREMENT_REQUEST",
         entityId: current.id,
         actionUrl: "/admin/bod?section=approvals",
-        title: `Procurement needs BOD approval #${current.id}`,
-        message: `Ops sent procurement request from ${current.warehouse.branch.name} to BOD.`,
+        title: `Yêu cầu nhập hàng #${current.id} cần Ban điều hành phê duyệt`,
+        message: `Bộ phận Vận hành đã trình yêu cầu nhập hàng của ${current.warehouse.branch.name} lên Ban điều hành.`,
       });
     }
 
@@ -170,14 +177,14 @@ async function updateProcurementRequestStatus(id, { status, actorId, items, sour
         entityType: "PROCUREMENT_REQUEST",
         entityId: current.id,
         actionUrl: "/staff/warehouse-staff?section=transferCreate",
-        title: `Procurement approved #${current.id}`,
-        message: "BOD approved supplier import. Warehouse can complete receipt when goods arrive.",
+        title: `Yêu cầu nhập hàng #${current.id} đã được phê duyệt`,
+        message: "Ban điều hành đã duyệt nhập hàng từ nhà cung cấp. Kho có thể hoàn tất nhận hàng khi hàng đến.",
       });
     }
 
     if (status === "REJECTED") {
       await notifyUsers(tx, [{ id: current.requestedBy }], {
-        title: `Procurement request #${current.id} rejected`,
+        title: `Yêu cầu nhập hàng #${current.id} đã bị từ chối`,
         message: rejectionReason,
         entityType: "PROCUREMENT_REQUEST",
         entityId: current.id,
