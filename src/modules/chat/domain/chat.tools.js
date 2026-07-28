@@ -31,6 +31,31 @@ function normalizeProduct(product) {
   };
 }
 
+function normalizeSearchText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .toLowerCase();
+}
+
+function getRecommendationScore(product, query) {
+  const haystack = normalizeSearchText(`${product.name} ${product.shortDescription} ${product.description}`);
+  const normalizedQuery = normalizeSearchText(query);
+  let score = 0;
+
+  if (/(thu cung|long thu|long cho|long meo|chong roi|toc roi)/.test(normalizedQuery)) {
+    if (/(chong roi|duodivide|duoroller|giam quan|khong roi)/.test(haystack)) score += 12;
+    if (/(18500|25000|22000|35000|36000)\s*pa/.test(haystack)) score += 4;
+    if (/(tram|dock|tu dong hut rac|giat|say)/.test(haystack)) score += 3;
+  }
+
+  if (/(tham|carpet)/.test(normalizedQuery) && /(tham|carpet|tang luc hut|adaptilift)/.test(haystack)) score += 7;
+  if (/(nha nho|can ho)/.test(normalizedQuery) && /(mong|nho gon|slim)/.test(haystack)) score += 4;
+
+  return score;
+}
+
 async function searchProducts(query) {
   const keyword = String(query || "").trim();
   if (!keyword) return [];
@@ -60,7 +85,24 @@ async function searchProducts(query) {
     take: 6,
   });
 
-  return products.map(normalizeProduct);
+  if (products.length) return products.map(normalizeProduct);
+
+  const recommendationCandidates = await prisma.product.findMany({
+    where: { status: "ACTIVE", displayStatus: "ACTIVE" },
+    include: {
+      category: true,
+      images: { orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1 },
+      variants: { where: { status: "ACTIVE" }, orderBy: { sortOrder: "asc" } },
+    },
+    take: 100,
+  });
+
+  return recommendationCandidates
+    .map((product) => ({ product, score: getRecommendationScore(product, keyword) }))
+    .filter((item) => item.score > 0)
+    .sort((left, right) => right.score - left.score || Number(right.product.priceOnline || 0) - Number(left.product.priceOnline || 0))
+    .slice(0, 3)
+    .map((item) => normalizeProduct(item.product));
 }
 
 async function getProductDetail(identifier) {
