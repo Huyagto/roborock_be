@@ -8,48 +8,44 @@ import { loadModuleWithMocks } from "./helpers/load-module-with-mocks.js";
 const routes = readFileSync(new URL("../src/modules/after-sales/routes/after-sales.route.js", import.meta.url), "utf8");
 const service = readFileSync(new URL("../src/modules/after-sales/service/after-sales-warranty.service.js", import.meta.url), "utf8");
 const directory = path.dirname(fileURLToPath(import.meta.url));
-const clientTicketServicePath = path.join(directory, "../src/modules/client/service/client-ticket.service.js");
+const supportAttachmentServicePath = path.join(
+  directory,
+  "../src/modules/support/service/tickets/support-ticket-attachment.service.js",
+);
 
-async function loadClientTicketService(prisma) {
-  return loadModuleWithMocks(clientTicketServicePath, {
-    "@/config/prisma.js": { default: prisma },
-    "@/config/cloudinary.js": {
-      uploadImage: async () => "https://example.test/image",
-      uploadVideo: async () => "https://example.test/video",
+async function loadSupportAttachmentService({
+  createTicketMediaAsset,
+  findScopedCustomerTicket,
+}) {
+  return loadModuleWithMocks(supportAttachmentServicePath, {
+    "../../repository/support-attachment.repository.js": {
+      createTicketMediaAsset,
+      findScopedCustomerTicket,
+      listTicketMediaAssets: async () => [],
     },
-    "@/shared/constants/roles.js": {
-      ROLES: { CUSTOMER_SERVICE_STAFF: "CUSTOMER_SERVICE_STAFF", TECHNICAL_STAFF: "TECHNICAL_STAFF" },
-    },
-    "@/modules/client/service/client-location.service.js": {
-      resolveNearestBranchForCustomerTicket: async () => null,
-    },
-    "@/config/env.js": { default: {} },
-    "@/shared/services/openai.service.js": { analyzeSupportMessageWithOpenAI: async () => null },
-    "@/modules/client/service/client-service.helpers.js": {
-      normalizeText: (value) => String(value || "").toLowerCase(),
-      toNumber: (value) => (value == null ? 0 : Number(value)),
+    "../../ports/support-integrations.ports.js": {
+      supportIntegrations: {
+        uploadImage: async () => "https://example.test/image",
+        uploadVideo: async () => "https://example.test/video",
+      },
     },
   });
 }
 
 test("customers cannot upload evidence to warranty cases", async () => {
   let createdAssets = 0;
-  const ticketService = await loadClientTicketService({
-    customerTicket: {
-      findFirst: async () => ({
-        id: 12,
-        customerId: 7,
-        branchId: 2,
-        orderId: 15,
-        productId: 4,
-        type: "WARRANTY",
-      }),
-    },
-    mediaAsset: {
-      create: async () => {
-        createdAssets += 1;
-        return {};
-      },
+  const ticketService = await loadSupportAttachmentService({
+    findScopedCustomerTicket: async () => ({
+      id: 12,
+      customerId: 7,
+      branchId: 2,
+      orderId: 15,
+      productId: 4,
+      type: "WARRANTY",
+    }),
+    createTicketMediaAsset: async () => {
+      createdAssets += 1;
+      return {};
     },
   });
 

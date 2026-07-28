@@ -5,16 +5,23 @@ import { fileURLToPath } from "node:url";
 import { loadModuleWithMocks } from "./helpers/load-module-with-mocks.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
-const repositoryPath = path.join(
-  directory,
-  "../src/modules/workbench/repository/workbench-stock.repository.js",
-);
+const repositoryPaths = {
+  faulty: path.join(
+    directory,
+    "../src/modules/inventory/repository/inventory-faulty.repository.js",
+  ),
+  stocktaking: path.join(
+    directory,
+    "../src/modules/inventory/repository/inventory-stocktaking.repository.js",
+  ),
+};
 
 function toPlain(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
 async function loadStockRepository({
+  repositoryPath,
   prisma,
   notifyRole = async () => undefined,
   notifyUsers = async () => undefined,
@@ -31,7 +38,7 @@ async function loadStockRepository({
     "@/modules/inventory-workflows/service/allocation.service.js": {
       proposeCustomerOrderAllocations: async () => [],
     },
-    "@/modules/workbench/repository/workbench.selectors.js": {
+    "@/modules/inventory/repository/inventory.selectors.js": {
       IMPORT_RECEIPT_ITEM_SELECT: { id: true },
       PROCUREMENT_ITEM_SELECT: { id: true },
       PROCUREMENT_REQUEST_WORKBENCH_SELECT: { id: true },
@@ -43,12 +50,9 @@ async function loadStockRepository({
       USER_NAME_SELECT: { id: true },
       WAREHOUSE_WITH_BRANCH_SELECT: { id: true },
     },
-    "@/modules/workbench/repository/workbench-shared.repository.js": {
+    "@/shared/notifications/operational-notification.repository.js": {
       notifyRole,
       notifyUsers,
-    },
-    "./workbench-transaction-options.js": {
-      WORKBENCH_TRANSACTION_OPTIONS: {},
     },
   });
 }
@@ -56,6 +60,7 @@ async function loadStockRepository({
 test("faulty product listing retains branch scope, status, and replacement eligibility", async () => {
   let query;
   const repository = await loadStockRepository({
+    repositoryPath: repositoryPaths.faulty,
     prisma: {
       faultyProduct: {
         findMany: async (input) => {
@@ -92,6 +97,7 @@ test("faulty product listing retains branch scope, status, and replacement eligi
 test("stocktaking creation records current inventory as the system snapshot", async () => {
   const creates = [];
   const repository = await loadStockRepository({
+    repositoryPath: repositoryPaths.stocktaking,
     prisma: {
       $transaction: async (callback) =>
         callback({

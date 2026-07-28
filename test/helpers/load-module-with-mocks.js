@@ -2,8 +2,15 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import vm from "node:vm";
 
-export async function loadModuleWithMocks(filePath, mocks) {
-  const context = vm.createContext({ Buffer, console, process, setTimeout, clearTimeout });
+export async function loadModuleWithMocks(filePath, mocks, globals = {}) {
+  const context = vm.createContext({
+    Buffer,
+    console,
+    process,
+    setTimeout,
+    clearTimeout,
+    ...globals,
+  });
   const modules = new Map();
   const mockModules = new Map();
 

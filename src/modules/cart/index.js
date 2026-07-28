@@ -1,3 +1,3 @@
-import router from "@/modules/cart/routes/cart.route.js";
+import router from "@/modules/cart/routes/cart-storefront.route.js";
 
 export default router;

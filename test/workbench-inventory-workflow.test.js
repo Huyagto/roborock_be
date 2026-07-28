@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assertInventoryTransition } from "../src/modules/inventory-workflows/domain/inventory-workflows.policy.js";
-import { transferStatusUpdateSchema } from "../src/modules/workbench/validation/workbench.validation.js";
+import {
+  transferStatusBodySchema as transferStatusUpdateSchema,
+} from "../src/modules/transfers/validation/transfers-operations.validation.js";
 
 test("internal transfer follows source approval, outbound, and inbound states", () => {
   assert.equal(assertInventoryTransition("transfer", "WAITING_SOURCE_SUPERVISOR", "WAITING_SOURCE_WAREHOUSE"), "WAITING_SOURCE_WAREHOUSE");

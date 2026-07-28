@@ -5,16 +5,23 @@ import { fileURLToPath } from "node:url";
 import { loadModuleWithMocks } from "./helpers/load-module-with-mocks.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
-const repositoryPath = path.join(
-  directory,
-  "../src/modules/workbench/repository/workbench-orders.repository.js",
-);
+const repositoryPaths = {
+  onlineOrders: path.join(
+    directory,
+    "../src/modules/customer-care/repository/online-order.repository.js",
+  ),
+  posOrders: path.join(
+    directory,
+    "../src/modules/pos/repository/pos-order.repository.js",
+  ),
+};
 
 function toPlain(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
 async function loadOrdersRepository({
+  repositoryPath = repositoryPaths.onlineOrders,
   prisma,
   notifyRole = async () => undefined,
   notifyUsers = async () => undefined,
@@ -27,19 +34,11 @@ async function loadOrdersRepository({
         WAREHOUSE_STAFF: "WAREHOUSE_STAFF",
       },
     },
-    "@/modules/workbench/repository/workbench.normalizers.js": {
-      normalizeOrderCustomer: (order) => ({
-        ...order,
-        normalized: "online",
-      }),
-    },
-    "@/modules/workbench/repository/workbench.selectors.js": {
+    "@/modules/pos/repository/pos.selectors.js": {
       CUSTOMER_CONTACT_SELECT: { id: true },
-      ONLINE_ORDER_WORKBENCH_SELECT: { id: true },
-      POS_ORDER_PICK_REQUEST_SELECT: { id: true },
       POS_ORDER_WORKBENCH_SELECT: { id: true },
     },
-    "@/modules/workbench/repository/workbench.repository.helpers.js": {
+    "@/modules/pos/repository/pos.normalizers.js": {
       decimalToNumber: (value) => Number(value || 0),
       decodePosOrderNote: () => ({ note: "", meta: {} }),
       encodePosOrderNote: (note) => note,
@@ -47,16 +46,31 @@ async function loadOrdersRepository({
         ...order,
         totalAmount: Number(order.totalAmount || 0),
       }),
+    },
+    "@/modules/customer-care/repository/customer-care.normalizers.js": {
+      normalizeOrderCustomer: (order) => ({
+        ...order,
+        normalized: "online",
+      }),
       splitShippingAddress: () => ({}),
     },
-    "@/modules/workbench/repository/workbench-shared.repository.js": {
+    "@/modules/customer-care/repository/customer-care.selectors.js": {
+      CUSTOMER_CONTACT_SELECT: { id: true },
+      ONLINE_ORDER_WORKBENCH_SELECT: { id: true },
+    },
+    "@/modules/inventory/repository/inventory-order-allocation.repository.js": {
+      settleOrderAllocations: async () => undefined,
+    },
+    "@/modules/inventory/repository/inventory-reservation.repository.js": {
       applyBranchInventoryConsumption: async () => [],
       consumePosInventory: async () => [],
-      notifyRole,
-      notifyUsers,
       planBranchInventoryConsumption: async () => [],
       releasePosInventory: async () => undefined,
       reservePosInventory: async () => [],
+    },
+    "@/shared/notifications/operational-notification.repository.js": {
+      notifyRole,
+      notifyUsers,
     },
   });
 }
@@ -64,6 +78,7 @@ async function loadOrdersRepository({
 test("POS order listing applies the actor branch scope and normalizes totals", async () => {
   let query;
   const repository = await loadOrdersRepository({
+    repositoryPath: repositoryPaths.posOrders,
     prisma: {
       posOrder: {
         findMany: async (input) => {

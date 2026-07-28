@@ -7,7 +7,7 @@ import { loadModuleWithMocks } from "./helpers/load-module-with-mocks.js";
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryPath = path.join(
   directory,
-  "../src/modules/workbench/repository/customer/workbench-customer-care.repository.js",
+  "../src/modules/customer-care/repository/customer-profile.repository.js",
 );
 
 function toPlain(value) {
@@ -19,12 +19,6 @@ async function loadCustomerCareRepository(prisma) {
     "@/config/prisma.js": { default: prisma },
     "@/shared/constants/roles.js": {
       ROLES: { CUSTOMER: "CUSTOMER" },
-    },
-    "@/modules/workbench/repository/workbench.selectors.js": {
-      CUSTOMER_CONTACT_SELECT: { id: true },
-    },
-    "@/modules/workbench/repository/workbench.repository.constants.js": {
-      POS_REVENUE_STATUSES: ["PAID", "COMPLETED"],
     },
   });
 }

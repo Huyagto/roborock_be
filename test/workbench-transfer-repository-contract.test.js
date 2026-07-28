@@ -5,9 +5,13 @@ import { fileURLToPath } from "node:url";
 import { loadModuleWithMocks } from "./helpers/load-module-with-mocks.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
-const repositoryPath = path.join(
+const assignmentRepositoryPath = path.join(
   directory,
-  "../src/modules/workbench/repository/workbench-transfer.repository.js",
+  "../src/modules/transfers/repository/transfer-assignment.repository.js",
+);
+const workflowRepositoryPath = path.join(
+  directory,
+  "../src/modules/transfers/repository/transfer-workflow.repository.js",
 );
 
 function toPlain(value) {
@@ -15,6 +19,7 @@ function toPlain(value) {
 }
 
 async function loadTransferRepository({
+  repositoryPath,
   prisma,
   notifyRole = async () => undefined,
   notifyUsers = async () => undefined,
@@ -31,24 +36,24 @@ async function loadTransferRepository({
     "@/modules/inventory-workflows/service/allocation.service.js": {
       proposeCustomerOrderAllocations: async () => [],
     },
-    "@/modules/workbench/repository/workbench.selectors.js": {
+    "@/modules/inventory/repository/inventory.selectors.js": {
       IMPORT_RECEIPT_ITEM_SELECT: { id: true },
-      PROCUREMENT_ITEM_SELECT: { id: true },
-      PROCUREMENT_REQUEST_WORKBENCH_SELECT: { id: true },
       PRODUCT_BASIC_SELECT: { id: true },
       PRODUCT_WITH_STOCK_PRICING_SELECT: { id: true },
       SUPPLIER_BASIC_SELECT: { id: true },
-      TRANSFER_ITEM_SELECT: { id: true },
       USER_NAME_EMAIL_SELECT: { id: true },
       USER_NAME_SELECT: { id: true },
       WAREHOUSE_WITH_BRANCH_SELECT: { id: true },
     },
-    "@/modules/workbench/repository/workbench-shared.repository.js": {
+    "@/modules/transfers/repository/transfers.selectors.js": {
+      TRANSFER_ITEM_SELECT: { id: true },
+    },
+    "@/shared/notifications/operational-notification.repository.js": {
       notifyRole,
       notifyUsers,
     },
-    "./workbench-transaction-options.js": {
-      WORKBENCH_TRANSACTION_OPTIONS: {},
+    "@/shared/persistence/operational-transaction-options.js": {
+      OPERATIONAL_TRANSACTION_OPTIONS: {},
     },
   });
 }
@@ -56,6 +61,7 @@ async function loadTransferRepository({
 test("transfer listing scopes both source and destination branches before filtering status", async () => {
   let query;
   const repository = await loadTransferRepository({
+    repositoryPath: assignmentRepositoryPath,
     prisma: {
       transferRequest: {
         findMany: async (input) => {
@@ -80,6 +86,7 @@ test("transfer listing scopes both source and destination branches before filter
 test("creating a transfer stores item quantities and notifies the source supervisor", async () => {
   const notifications = [];
   const repository = await loadTransferRepository({
+    repositoryPath: workflowRepositoryPath,
     prisma: {
       $transaction: async (callback) =>
         callback({

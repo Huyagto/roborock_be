@@ -1,7 +1,7 @@
 import * as repo from "@/modules/content-management/repository/content-management.repository.js";
 import { uploadImage } from "@/config/cloudinary.js";
 import prisma from "@/config/prisma.js";
-import { notifyRole } from "@/modules/workbench/repository/workbench-shared.repository.js";
+import { notifyRole } from "@/shared/notifications/operational-notification.repository.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { publishToRole } from "@/shared/realtime/event-bus.js";
 import { pagination } from "@/shared/utils/pagination.js";

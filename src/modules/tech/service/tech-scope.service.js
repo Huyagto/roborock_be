@@ -1,15 +1,15 @@
 import prisma from "@/config/prisma.js";
 import {
-  deriveBranchIds,
-  findUserScope,
-} from "@/modules/workbench/repository/workbench.repository.js";
+  deriveOperationalBranchIds,
+  findOperationalUserScope,
+} from "@/shared/access/operational-scope.js";
 
 async function getBranchIds(userId) {
-  const userScope = await findUserScope(userId);
+  const userScope = await findOperationalUserScope(userId);
   if (!userScope) {
     throw { status: 404, message: "User not found", code: "RESOURCE_NOT_FOUND" };
   }
-  return deriveBranchIds(userScope);
+  return deriveOperationalBranchIds(userScope);
 }
 
 async function findScopedDiagnostic(userId, diagnosticId) {

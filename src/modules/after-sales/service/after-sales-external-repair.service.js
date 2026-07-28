@@ -3,7 +3,7 @@ import { ROLES } from "@/shared/constants/roles.js";
 import {
   notifyRole,
   notifyUsers,
-} from "@/modules/workbench/repository/workbench-shared.repository.js";
+} from "@/shared/notifications/operational-notification.repository.js";
 
 import {
   getExternalRepairDecisionConfig,

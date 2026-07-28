@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  customerTicketCreateSchema,
-  transferCreateSchema,
-  transferStatusUpdateSchema,
-} from "../src/modules/workbench/validation/workbench.validation.js";
+  customerCareTicketCreateBodySchema as customerTicketCreateSchema,
+} from "../src/modules/customer-care/validation/customer-care-operations.validation.js";
+import {
+  transferCreateBodySchema as transferCreateSchema,
+  transferStatusBodySchema as transferStatusUpdateSchema,
+} from "../src/modules/transfers/validation/transfers-operations.validation.js";
 
 test("transfer schemas coerce identifiers and reject invalid quantities or rejection notes", () => {
   const transfer = transferCreateSchema.parse({

@@ -2,7 +2,7 @@ import prisma from "@/config/prisma.js";
 import { uploadImage } from "@/config/cloudinary.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { isDeviceCodeForItem } from "@/shared/domain/device-code.js";
-import { notifyRole } from "@/modules/workbench/repository/workbench-shared.repository.js";
+import { notifyRole } from "@/shared/notifications/operational-notification.repository.js";
 
 import afterSalesWorkflow from "../domain/after-sales.workflow.js";
 import {

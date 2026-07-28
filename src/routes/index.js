@@ -2,12 +2,23 @@ import { Router } from "express";
 import {
   accessManagementRouter,
   authRouter,
+  catalogRouter,
+  contentRouter,
   chatRouter,
-  clientRouter,
   contentManagementRouter,
+  locationsRouter,
   knowledgeRouter,
+  notificationsRouter,
+  ordersRouter,
+  supportRouter,
   cartRouter,
-  workbenchRouter,
+  customerCareRouter,
+  inventoryRouter,
+  posRouter,
+  procurementRouter,
+  reportingRouter,
+  transfersRouter,
+  workbenchCoreRouter,
   bodRouter,
   techRouter,
   profilesRouter,
@@ -27,18 +38,29 @@ router.get("/health", (req, res) => {
 
 router.use("/auth", authRouter);
 router.use("/content-management", contentManagementRouter);
-router.use("/client", clientRouter);
+router.use(catalogRouter);
+router.use(contentRouter);
+router.use(locationsRouter);
+router.use(notificationsRouter);
+router.use(ordersRouter);
+router.use(supportRouter);
 router.use("/chat", chatRouter);
 router.use("/knowledge", knowledgeRouter);
 router.use("/access-management", accessManagementRouter);
 
-router.use("/cart", cartRouter);
+router.use(cartRouter);
 
-router.use("/workbench", workbenchRouter);
+router.use(customerCareRouter);
+router.use(inventoryRouter);
+router.use(posRouter);
+router.use(procurementRouter);
+router.use(reportingRouter);
+router.use(transfersRouter);
+router.use(workbenchCoreRouter);
 router.use("/bod", bodRouter);
 router.use("/tech", techRouter);
 router.use("/profiles", profilesRouter);
-router.use("/payment", paymentRouter);
+router.use(paymentRouter);
 router.use("/shipping", shippingRouter);
 router.use("/stock-replenishment", stockReplenishmentRouter);
 router.use("/after-sales", afterSalesRouter);
