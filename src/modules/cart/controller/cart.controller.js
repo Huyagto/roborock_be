@@ -31,7 +31,10 @@ async function updateCartItem(req, res, next) {
 
 async function removeFromCart(req, res, next) {
   try {
-    const result = await service.removeFromCart(req.user.id, req.params.productId);
+    const result = await service.removeFromCart(
+      req.user.id,
+      req.validated.productId,
+    );
     return success(res, 200, MESSAGES.CART.REMOVE_ITEM_SUCCESS, result);
   } catch (err) {
     next(err);

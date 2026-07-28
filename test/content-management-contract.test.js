@@ -65,7 +65,7 @@ async function loadContentService({
       pagination: (page, limit, total) => ({ page, limit, total }),
     },
     "@/config/prisma.js": { default: prisma },
-    "@/modules/workbench/repository/workbench-shared.repository.js": {
+    "@/shared/notifications/operational-notification.repository.js": {
       notifyRole: async (_tx, payload) => roleNotifications.push(toPlain(payload)),
     },
     "@/shared/constants/roles.js": {

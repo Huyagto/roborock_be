@@ -5,16 +5,26 @@ import { fileURLToPath } from "node:url";
 import { loadModuleWithMocks } from "./helpers/load-module-with-mocks.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
-const repositoryPath = path.join(
-  directory,
-  "../src/modules/workbench/repository/workbench-procurement.repository.js",
-);
+const repositoryPaths = {
+  query: path.join(
+    directory,
+    "../src/modules/procurement/repository/procurement-query.repository.js",
+  ),
+  transfer: path.join(
+    directory,
+    "../src/modules/procurement/repository/procurement-transfer.repository.js",
+  ),
+};
 
 function toPlainData(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-async function createRepository({ prisma, notifications = [] }) {
+async function createRepository({
+  repositoryPath,
+  prisma,
+  notifications = [],
+}) {
   return loadModuleWithMocks(repositoryPath, {
     "@/config/prisma.js": { default: prisma },
     "@/shared/constants/roles.js": {
@@ -28,21 +38,28 @@ async function createRepository({ prisma, notifications = [] }) {
     "@/modules/inventory-workflows/service/allocation.service.js": {
       proposeCustomerOrderAllocations: async () => [],
     },
-    "@/modules/workbench/repository/workbench.selectors.js": {
+    "@/modules/inventory/repository/inventory.selectors.js": {
       IMPORT_RECEIPT_ITEM_SELECT: {},
-      PROCUREMENT_ITEM_SELECT: {},
-      PROCUREMENT_REQUEST_WORKBENCH_SELECT: {},
       PRODUCT_BASIC_SELECT: {},
       PRODUCT_WITH_STOCK_PRICING_SELECT: {},
       SUPPLIER_BASIC_SELECT: {},
-      TRANSFER_ITEM_SELECT: {},
       USER_NAME_EMAIL_SELECT: {},
       USER_NAME_SELECT: {},
       WAREHOUSE_WITH_BRANCH_SELECT: {},
     },
-    "@/modules/workbench/repository/workbench-shared.repository.js": {
+    "@/modules/procurement/repository/procurement.selectors.js": {
+      PROCUREMENT_ITEM_SELECT: {},
+      PROCUREMENT_REQUEST_SELECT: {},
+    },
+    "@/modules/transfers/repository/transfers.selectors.js": {
+      TRANSFER_ITEM_SELECT: {},
+    },
+    "@/shared/notifications/operational-notification.repository.js": {
       notifyRole: async (_tx, payload) => notifications.push(payload),
       notifyUsers: async () => undefined,
+    },
+    "@/shared/persistence/operational-transaction-options.js": {
+      OPERATIONAL_TRANSACTION_OPTIONS: {},
     },
   });
 }
@@ -50,6 +67,7 @@ async function createRepository({ prisma, notifications = [] }) {
 test("sourcing snapshot excludes destination stock and clamps reserved inventory", async () => {
   const calls = [];
   const repository = await createRepository({
+    repositoryPath: repositoryPaths.query,
     prisma: {
       inventory: {
         findMany: async (query) => {
@@ -81,6 +99,7 @@ test("internal procurement transfer updates the request and notifies the source 
   const requestUpdates = [];
   const audits = [];
   const repository = await createRepository({
+    repositoryPath: repositoryPaths.transfer,
     notifications,
     prisma: {
       $transaction: async (callback) => callback({

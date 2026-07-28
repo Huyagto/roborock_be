@@ -48,9 +48,9 @@ async function loadTechService({
         STORE_SUPERVISOR: "STORE_SUPERVISOR",
       },
     },
-    "@/modules/workbench/repository/workbench.repository.js": {
-      deriveBranchIds: () => [4],
-      findUserScope: async () => ({ id: 9 }),
+    "@/shared/access/operational-scope.js": {
+      deriveOperationalBranchIds: () => [4],
+      findOperationalUserScope: async () => ({ id: 9 }),
     },
     "@/config/cloudinary.js": {
       uploadImage: async () => "https://example.test/evidence.png",

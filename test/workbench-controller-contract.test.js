@@ -7,14 +7,36 @@ import { loadModuleWithMocks } from "./helpers/load-module-with-mocks.js";
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const controllerPath = path.join(
   directory,
-  "../src/modules/workbench/controller/workbench.controller.js",
+  "../src/modules/workbench-core/controller/workbench-core.controller.js",
+);
+const transfersControllerPath = path.join(
+  directory,
+  "../src/modules/transfers/controller/transfers-operations.controller.js",
 );
 
 async function loadWorkbenchController(service) {
   return loadModuleWithMocks(controllerPath, {
-    "@/modules/workbench/service/workbench.service.js": service,
-    "@/modules/workbench/controller/workbench.response-normalizer.js": {
+    "@/modules/workbench-core/service/workbench-core.service.js": service,
+    "@/shared/responses/normalize-operational-response.js": {
       normalizeWorkbenchResponseData: (data) => ({ normalized: data }),
+    },
+    "@/shared/responses/success.js": {
+      default: (res, status, message, data) => {
+        res.calls.push({ status, message, data });
+        return { status, message, data };
+      },
+    },
+  });
+}
+
+async function loadTransfersController(service) {
+  return loadModuleWithMocks(transfersControllerPath, {
+    "@/modules/transfers/service/transfers-operations.service.js":
+      service,
+    "@/shared/responses/normalize-operational-response.js": {
+      normalizeWorkbenchResponseData: (data) => ({
+        normalized: data,
+      }),
     },
     "@/shared/responses/success.js": {
       default: (res, status, message, data) => {
@@ -31,7 +53,7 @@ function response() {
 
 test("transfer creation preserves the validated payload and returns a created response", async () => {
   const calls = [];
-  const controller = await loadWorkbenchController({
+  const controller = await loadTransfersController({
     createTransferRequest: async (...args) => {
       calls.push(args);
       return { id: 44, status: "PENDING" };
@@ -58,7 +80,7 @@ test("transfer creation preserves the validated payload and returns a created re
 
 test("transfer detail failures are passed to Express error handling", async () => {
   const failure = new Error("not permitted");
-  const controller = await loadWorkbenchController({
+  const controller = await loadTransfersController({
     getTransferDetail: async () => {
       throw failure;
     },

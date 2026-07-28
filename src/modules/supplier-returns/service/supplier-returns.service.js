@@ -1,7 +1,7 @@
 import prisma from "@/config/prisma.js";
 import { uploadImage } from "@/config/cloudinary.js";
 import { ROLES } from "@/shared/constants/roles.js";
-import { notifyRole } from "@/modules/workbench/repository/workbench-shared.repository.js";
+import { notifyRole } from "@/shared/notifications/operational-notification.repository.js";
 import supplierReturnWorkflow from "../domain/supplier-return.workflow.js";
 import { getBranchActorScope as actorScope } from "@/shared/auth/branch-actor-scope.service.js";
 

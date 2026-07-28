@@ -7,7 +7,7 @@ import { loadModuleWithMocks } from "./helpers/load-module-with-mocks.js";
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryPath = path.join(
   directory,
-  "../src/modules/workbench/repository/workbench-customer.repository.js",
+  "../src/modules/customer-care/repository/customer-ticket.repository.js",
 );
 
 function toPlain(value) {
@@ -28,17 +28,14 @@ async function loadCustomerRepository({
         TECHNICAL_STAFF: "TECHNICAL_STAFF",
       },
     },
-    "@/modules/workbench/repository/workbench.normalizers.js": {
+    "@/modules/customer-care/repository/customer-care.normalizers.js": {
       normalizeTicketCustomer: (ticket) => ({ ...ticket, normalized: true }),
     },
-    "@/modules/workbench/repository/workbench.selectors.js": {
+    "@/modules/customer-care/repository/customer-care.selectors.js": {
       CUSTOMER_CONTACT_SELECT: { id: true },
       CUSTOMER_TICKET_WORKBENCH_SELECT: { id: true },
     },
-    "@/modules/workbench/repository/workbench.repository.constants.js": {
-      POS_REVENUE_STATUSES: ["PAID", "COMPLETED"],
-    },
-    "@/modules/workbench/repository/workbench-shared.repository.js": {
+    "@/shared/notifications/operational-notification.repository.js": {
       notifyRole,
       notifyUsers,
     },

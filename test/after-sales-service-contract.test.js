@@ -100,9 +100,11 @@ async function loadAfterSalesService({
       isDeviceCodeForItem: () => true,
       listDeviceUnits: () => [],
     },
-    "@/modules/workbench/repository/workbench-shared.repository.js": {
+    "@/shared/notifications/operational-notification.repository.js": {
       notifyRole: async () => null,
       notifyUsers: async () => null,
+    },
+    "@/modules/inventory/repository/inventory-reservation.repository.js": {
       reservePosInventory: async () => null,
     },
     "../domain/after-sales.workflow.js": { default: {} },

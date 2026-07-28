@@ -1,24 +1,51 @@
 import express from "express";
 import { authMiddleware, requireAnyPermission, validate } from "@/middleware/index.js";
 import * as controller from "@/modules/payment/controller/payment.controller.js";
-import * as validation from "@/modules/payment/validation/payment.validation.js";
+import { paymentOperations } from "@/modules/payment/contract/payment.contract.js";
+import { registerOperationRoute } from "@/shared/contracts/register-operation-route.js";
 
 const router = express.Router();
 
-router.post("/zalopay/create", authMiddleware, validate(validation.zalopayCreateSchema), controller.createZaloPayOrder);
-router.post("/zalopay/callback", controller.handleZaloPayCallback);
-router.post("/vnpay/create", authMiddleware, validate(validation.vnpayCreateSchema), controller.createVnpayPayment);
-router.get("/vnpay/ipn", controller.handleVnpayIpn);
-router.get("/vnpay/return", controller.handleVnpayReturn);
-router.post(
-  "/reconcile",
+registerOperationRoute(
+  router,
+  paymentOperations.storefront.zalopay.create,
+  authMiddleware,
+  validate(paymentOperations.storefront.zalopay.create.request.body),
+  controller.createZaloPayOrder,
+);
+registerOperationRoute(
+  router,
+  paymentOperations.provider.zalopay.callback,
+  controller.handleZaloPayCallback,
+);
+registerOperationRoute(
+  router,
+  paymentOperations.storefront.vnpay.create,
+  authMiddleware,
+  validate(paymentOperations.storefront.vnpay.create.request.body),
+  controller.createVnpayPayment,
+);
+registerOperationRoute(
+  router,
+  paymentOperations.provider.vnpay.ipn,
+  controller.handleVnpayIpn,
+);
+registerOperationRoute(
+  router,
+  paymentOperations.storefront.vnpay.return,
+  controller.handleVnpayReturn,
+);
+registerOperationRoute(
+  router,
+  paymentOperations.operations.reconcile,
   authMiddleware,
   requireAnyPermission("audit_log.read", "workflow.approve"),
-  validate(validation.reconciliationSchema),
+  validate(paymentOperations.operations.reconcile.request.body),
   controller.reconcilePayments,
 );
-router.get(
-  "/reconciliation-runs",
+registerOperationRoute(
+  router,
+  paymentOperations.operations.reconciliationRuns.list,
   authMiddleware,
   requireAnyPermission("audit_log.read", "workflow.approve"),
   controller.listReconciliationRuns,

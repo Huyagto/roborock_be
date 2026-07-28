@@ -1,0 +1,16 @@
+export const POS_REVENUE_STATUSES = [
+  "PAID",
+  "COMPLETED",
+];
+
+export const ACTIVE_FAULTY_STATUSES = [
+  "PENDING",
+  "REPAIRING",
+  "WARRANTY",
+];
+
+export const WAREHOUSE_PROCESSING_ORDER_STATUSES = [
+  "PENDING_CONFIRMATION",
+  "CONFIRMED",
+  "PREPARING",
+];

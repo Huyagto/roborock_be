@@ -27,6 +27,12 @@ function createService({ repo = {}, scope, shippingResult = { trackingNumber: "G
   const transitions = [];
   const mocks = {
     "@/modules/workbench/repository/workbench.repository.js": repo,
+    "@/modules/workbench-core/repository/workbench-core.repository.js": repo,
+    "@/modules/customer-care/repository/customer-care.repository.js": repo,
+    "@/modules/pos/repository/pos.repository.js": repo,
+    "@/modules/procurement/repository/procurement.repository.js": repo,
+    "@/modules/inventory/repository/inventory.repository.js": repo,
+    "@/modules/transfers/repository/transfers.repository.js": repo,
     "@/modules/inventory-workflows/domain/inventory-workflows.policy.js": {
       assertInventoryTransition: (...args) => transitions.push(args),
     },
@@ -47,9 +53,139 @@ function createService({ repo = {}, scope, shippingResult = { trackingNumber: "G
       getRoleName: (value) => value.roleName,
       getScope: async () => scope,
     },
-    "@/modules/workbench/service/workbench-invoice.service.js": {
-      exportPosOrderInvoice: async () => undefined,
-      getPosOrderInvoice: async () => undefined,
+    "@/shared/access/operational-scope.js": {
+      getOperationalScope: async () => scope,
+      operationalBranchScopePayload: (branchIds) =>
+        branchIds === null
+          ? { scope: "global", branchIds: [] }
+          : { scope: "branch", branchIds },
+    },
+    "@/modules/pos/service/pos-scope.service.js": {
+      getRoleName: (value) => value.roleName,
+      getScope: async () => scope,
+    },
+    "@/modules/customer-care/service/customer-care-scope.service.js": {
+      getRoleName: (value) => value.roleName,
+      getScope: async () => scope,
+    },
+    "@/modules/procurement/service/procurement-scope.service.js": {
+      getRoleName: (value) => value.roleName,
+      getScope: async () => scope,
+    },
+    "@/modules/procurement/domain/procurement.policy.js": {
+      assertRole: (roleName, allowedRoles, message) => {
+        if (!allowedRoles.includes(roleName)) {
+          throw {
+            status: 403,
+            message,
+            code: "PERMISSION_DENIED",
+          };
+        }
+      },
+      assertStatusTransition: (
+        currentStatus,
+        nextStatus,
+        allowedTransitions,
+      ) => {
+        if (!(allowedTransitions[currentStatus] || []).includes(nextStatus)) {
+          throw {
+            status: 400,
+            code: "INVALID_WORKFLOW_TRANSITION",
+          };
+        }
+      },
+      toNumber: (value) => Number(value || 0),
+    },
+    "@/modules/pos/domain/pos.policy.js": {
+      assertRole: (roleName, allowedRoles, message) => {
+        if (!allowedRoles.includes(roleName)) {
+          throw {
+            status: 403,
+            message,
+            code: "PERMISSION_DENIED",
+          };
+        }
+      },
+      assertStatusTransition: (
+        currentStatus,
+        nextStatus,
+        allowedTransitions,
+      ) => {
+        if (!(allowedTransitions[currentStatus] || []).includes(nextStatus)) {
+          throw {
+            status: 400,
+            code: "INVALID_WORKFLOW_TRANSITION",
+          };
+        }
+      },
+      normalizePosOrderPayload: (order) => ({
+        ...order,
+        totalAmount: Number(order.totalAmount || 0),
+        items: order.items.map((item) => ({
+          ...item,
+          price: Number(item.price || 0),
+        })),
+        payments: (order.payments || []).map((payment) => ({
+          ...payment,
+          amount: Number(payment.amount || 0),
+        })),
+      }),
+      toNumber: (value) => Number(value || 0),
+    },
+    "@/modules/customer-care/domain/customer-care.policy.js": {
+      assertRole: (roleName, allowedRoles, message) => {
+        if (!allowedRoles.includes(roleName)) {
+          throw {
+            status: 403,
+            message,
+            code: "PERMISSION_DENIED",
+          };
+        }
+      },
+      assertStatusTransition: (
+        currentStatus,
+        nextStatus,
+        allowedTransitions,
+      ) => {
+        if (!(allowedTransitions[currentStatus] || []).includes(nextStatus)) {
+          throw {
+            status: 400,
+            code: "INVALID_WORKFLOW_TRANSITION",
+          };
+        }
+      },
+      filterTicketsForRole: (_roleName, tickets) => tickets,
+      getCustomerTicketBranchIds: (value) => value.branchIds,
+      getOnlineOrderBranchIds: (value) => value.branchIds,
+      normalizeTicket: (ticket) => ticket,
+      toNumber: (value) => Number(value || 0),
+    },
+    "@/modules/transfers/service/transfers-scope.service.js": {
+      getRoleName: (value) => value.roleName,
+      getScope: async () => scope,
+    },
+    "@/modules/transfers/domain/transfers.policy.js": {
+      assertRole: (roleName, allowedRoles, message) => {
+        if (!allowedRoles.includes(roleName)) {
+          throw {
+            status: 403,
+            message,
+            code: "PERMISSION_DENIED",
+          };
+        }
+      },
+      assertStatusTransition: (
+        currentStatus,
+        nextStatus,
+        allowedTransitions,
+      ) => {
+        if (!(allowedTransitions[currentStatus] || []).includes(nextStatus)) {
+          throw {
+            status: 400,
+            code: "INVALID_WORKFLOW_TRANSITION",
+          };
+        }
+      },
     },
     "@/modules/workbench/service/workbench-report.service.js": {
       getBranchPerformanceReport: async () => undefined,
@@ -57,7 +193,6 @@ function createService({ repo = {}, scope, shippingResult = { trackingNumber: "G
       getSlowMovingInventoryReport: async () => undefined,
       getStaffSalesReport: async () => undefined,
       listFaultyProductDecisionHistory: async () => undefined,
-      listProcurementApprovalHistory: async () => undefined,
     },
     "@/modules/workbench/service/workbench-notification.service.js": {
       listNotifications: async () => undefined,
@@ -71,7 +206,8 @@ function createService({ repo = {}, scope, shippingResult = { trackingNumber: "G
 
 test("overview keeps global scope explicit in its response", async () => {
   const { service } = await createService({
-    serviceFile: "workbench-core.service.js",
+    serviceFile:
+      "../../workbench-core/service/workbench-core.service.js",
     scope: { roleName: ROLES.SYSTEM_ADMIN, branchIds: null },
     repo: { getOverview: async ({ branchIds }) => ({ branchIds, totalOrders: 14 }) },
   });
@@ -86,7 +222,8 @@ test("overview keeps global scope explicit in its response", async () => {
 test("transfer dispatch enforces source warehouse scope and records the transition", async () => {
   const calls = [];
   const { service, audits, transitions } = await createService({
-    serviceFile: "workbench-inventory.service.js",
+    serviceFile:
+      "../../transfers/service/transfers-operations.service.js",
     scope: { roleName: ROLES.WAREHOUSE_STAFF, branchIds: [9] },
     repo: {
       listTransfers: async () => [{
@@ -127,7 +264,7 @@ test("transfer dispatch enforces source warehouse scope and records the transiti
 test("POS sale uses the only scoped branch and normalizes monetary fields", async () => {
   const calls = [];
   const { service, audits } = await createService({
-    serviceFile: "workbench-pos.service.js",
+    serviceFile: "../../pos/service/pos-order.service.js",
     scope: { roleName: ROLES.POS_STAFF, branchIds: [5] },
     repo: {
       createPosSale: async (payload) => {
@@ -168,7 +305,8 @@ test("POS sale uses the only scoped branch and normalizes monetary fields", asyn
 test("shipping an online order passes the shipping result to the repository", async () => {
   const calls = [];
   const { service, audits } = await createService({
-    serviceFile: "workbench-customer.service.js",
+    serviceFile:
+      "../../customer-care/service/online-order.service.js",
     scope: { roleName: ROLES.CUSTOMER_SERVICE_STAFF, branchIds: [5] },
     shippingResult: { trackingNumber: "GHN-22" },
     repo: {
@@ -199,7 +337,8 @@ test("shipping an online order passes the shipping result to the repository", as
 test("POS customer tickets use the selected order's customer, branch, and item", async () => {
   const calls = [];
   const { service, audits } = await createService({
-    serviceFile: "workbench-customer.service.js",
+    serviceFile:
+      "../../customer-care/service/customer-ticket.service.js",
     scope: { roleName: ROLES.CUSTOMER_SERVICE_STAFF, branchIds: [5] },
     repo: {
       getPosOrderForCustomerTicket: async () => ({
@@ -261,7 +400,8 @@ test("OPS can create an internal procurement transfer only from an eligible sour
     }],
   };
   const { service, audits } = await createService({
-    serviceFile: "workbench-procurement.service.js",
+    serviceFile:
+      "../../procurement/service/procurement-sourcing.service.js",
     scope: { roleName: ROLES.OPERATIONS_MANAGER, branchIds: [5] },
     repo: {
       listProcurementRequests: async () => [request],

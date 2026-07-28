@@ -4,7 +4,7 @@ import {
   consumePosInventory,
   releasePosInventory,
   reservePosInventory,
-} from "../src/modules/workbench/repository/workbench-shared.repository.js";
+} from "../src/modules/inventory/repository/inventory-reservation.repository.js";
 
 function createInventoryTx({ availableQuantity = 10, reservedQuantity = 0 } = {}) {
   const inventory = {

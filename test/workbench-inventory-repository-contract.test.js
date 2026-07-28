@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 import { loadModuleWithMocks } from "./helpers/load-module-with-mocks.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
-const repositoryPath = path.join(directory, "../src/modules/workbench/repository/workbench-inventory.repository.js");
+const repositoryPath = path.join(
+  directory,
+  "../src/modules/inventory/repository/inventory-read.repository.js",
+);
 
 function toPlainData(value) {
   return JSON.parse(JSON.stringify(value));
@@ -18,7 +21,7 @@ function createRepository(prisma) {
     "@/modules/inventory-workflows/service/allocation.service.js": {
       proposeCustomerOrderAllocations: async () => [],
     },
-    "@/modules/workbench/repository/workbench.selectors.js": {
+    "@/modules/inventory/repository/inventory.selectors.js": {
       IMPORT_RECEIPT_ITEM_SELECT: {},
       PROCUREMENT_ITEM_SELECT: {},
       PROCUREMENT_REQUEST_WORKBENCH_SELECT: {},
@@ -30,9 +33,12 @@ function createRepository(prisma) {
       USER_NAME_SELECT: {},
       WAREHOUSE_WITH_BRANCH_SELECT: {},
     },
-    "@/modules/workbench/repository/workbench-shared.repository.js": {
+    "@/shared/notifications/operational-notification.repository.js": {
       notifyRole: async () => undefined,
       notifyUsers: async () => undefined,
+    },
+    "@/shared/persistence/operational-transaction-options.js": {
+      OPERATIONAL_TRANSACTION_OPTIONS: {},
     },
   });
 }
@@ -69,24 +75,3 @@ test("inventory listing clamps negative values and keeps reserved stock out of s
   });
 });
 
-test("transfer listing scopes both source and destination branch and accepts a status filter", async () => {
-  const calls = [];
-  const repository = await createRepository({
-    transferRequest: {
-      findMany: async (query) => {
-        calls.push(query);
-        return [];
-      },
-    },
-  });
-
-  await repository.listTransfers({ branchIds: [2, 5], status: "IN_TRANSIT" });
-
-  assert.deepEqual(toPlainData(calls[0].where), {
-    OR: [
-      { fromWarehouse: { branchId: { in: [2, 5] } } },
-      { toWarehouse: { branchId: { in: [2, 5] } } },
-    ],
-    status: "IN_TRANSIT",
-  });
-});

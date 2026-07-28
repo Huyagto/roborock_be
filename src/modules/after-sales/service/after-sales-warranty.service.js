@@ -4,8 +4,10 @@ import { ROLES } from "@/shared/constants/roles.js";
 import {
   notifyRole,
   notifyUsers,
+} from "@/shared/notifications/operational-notification.repository.js";
+import {
   reservePosInventory,
-} from "@/modules/workbench/repository/workbench-shared.repository.js";
+} from "@/modules/inventory/repository/inventory-reservation.repository.js";
 
 import {
   canStartInspection,
