@@ -32,20 +32,44 @@ function findBranchByManagerId(managerId, excludeBranchId) {
 
 function createBranch(data) {
   const warehouseName = `Kho ${data.name}`.slice(0, 100);
-  return prisma.branch.create({
-    data: {
-      ...data,
-      warehouses: {
-        create: {
-          name: warehouseName,
-          type: "BRANCH",
+  return prisma.$transaction(async (tx) => {
+    const branch = await tx.branch.create({
+      data: {
+        ...data,
+        warehouses: {
+          create: {
+            name: warehouseName,
+            type: "BRANCH",
+          },
         },
       },
-    },
-    include: {
-      manager: { select: { id: true, fullName: true, email: true } },
-      warehouses: { select: { id: true, name: true, type: true } },
-    },
+      include: {
+        manager: { select: { id: true, fullName: true, email: true } },
+        warehouses: { select: { id: true, name: true, type: true } },
+      },
+    });
+    const warehouse = branch.warehouses.find((item) => item.type === "BRANCH");
+    const products = await tx.product.findMany({
+      where: {
+        deletedAt: null,
+        status: "ACTIVE",
+        displayStatus: { in: ["ACTIVE", "OUT_OF_STOCK"] },
+      },
+      select: { id: true },
+    });
+
+    if (warehouse && products.length) {
+      await tx.inventory.createMany({
+        data: products.map((product) => ({
+          warehouseId: warehouse.id,
+          productId: product.id,
+          availableQuantity: 0,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    return branch;
   });
 }
 
