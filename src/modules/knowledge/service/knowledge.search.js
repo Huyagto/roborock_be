@@ -38,6 +38,11 @@ function scoreLexicalMatch(query, content) {
 
 async function searchKnowledgeChunks(query, options = {}) {
   const topK = Math.max(1, Number(options.topK || env.CHAT_ASSISTANT_RAG_TOP_K || 6));
+  const configuredCandidateLimit = Number(env.CHAT_ASSISTANT_RAG_CANDIDATE_LIMIT || 600);
+  const candidateLimit = Math.min(
+    1_000,
+    Math.max(topK * 12, Number.isFinite(configuredCandidateLimit) ? configuredCandidateLimit : 600),
+  );
   const categoryFilter = Array.isArray(options.categories) && options.categories.length
     ? { in: options.categories }
     : undefined;
@@ -52,7 +57,7 @@ async function searchKnowledgeChunks(query, options = {}) {
     include: {
       article: true,
     },
-    take: Math.max(topK * 8, 24),
+    take: candidateLimit,
     orderBy: [{ updatedAt: "desc" }, { chunkIndex: "asc" }],
   });
 
@@ -60,13 +65,15 @@ async function searchKnowledgeChunks(query, options = {}) {
 
   const queryEmbedding = await embedText(query);
 
-  return chunks
+  const ranked = chunks
     .map((chunk) => {
       const lexicalScore = scoreLexicalMatch(query, chunk.searchText || chunk.content);
       const vectorScore = queryEmbedding && Array.isArray(chunk.embedding)
         ? cosineSimilarity(queryEmbedding, chunk.embedding)
         : 0;
-      const score = lexicalScore * 0.55 + vectorScore * 0.45;
+      const score = vectorScore > 0
+        ? lexicalScore * 0.3 + vectorScore * 0.7
+        : lexicalScore;
 
       return {
         id: chunk.id,
@@ -81,8 +88,21 @@ async function searchKnowledgeChunks(query, options = {}) {
       };
     })
     .filter((chunk) => chunk.score > 0)
-    .sort((left, right) => right.score - left.score)
-    .slice(0, topK);
+    .sort((left, right) => right.score - left.score);
+  const firstChunkPerArticle = [];
+  const remainingChunks = [];
+  const seenArticleIds = new Set();
+
+  for (const chunk of ranked) {
+    if (seenArticleIds.has(chunk.articleId)) {
+      remainingChunks.push(chunk);
+      continue;
+    }
+    seenArticleIds.add(chunk.articleId);
+    firstChunkPerArticle.push(chunk);
+  }
+
+  return [...firstChunkPerArticle, ...remainingChunks].slice(0, topK);
 }
 
 export { searchKnowledgeChunks };

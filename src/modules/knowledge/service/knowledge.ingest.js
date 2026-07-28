@@ -95,32 +95,55 @@ function chunkArticleContent(content) {
   return chunks;
 }
 
-async function embedText(text) {
+async function embedTexts(texts = []) {
+  const inputs = Array.isArray(texts)
+    ? texts.map((text) => normalizeText(text)).filter(Boolean)
+    : [];
+  const embeddings = Array(inputs.length).fill(null);
   const openai = getOpenAIClient();
-  if (!openai || !text) return null;
 
-  try {
-    const response = await openai.embeddings.create({
-      model: env.CHAT_ASSISTANT_EMBEDDING_MODEL,
-      input: text,
-    });
+  if (!openai || !inputs.length) return embeddings;
 
-    return Array.isArray(response?.data?.[0]?.embedding) ? response.data[0].embedding : null;
-  } catch (error) {
-    console.error("Knowledge embedding failed:", error?.message || error);
-    return null;
+  const batchSize = Math.max(1, Number(env.CHAT_ASSISTANT_EMBEDDING_BATCH_SIZE || 64));
+  for (let startIndex = 0; startIndex < inputs.length; startIndex += batchSize) {
+    const batch = inputs.slice(startIndex, startIndex + batchSize);
+
+    try {
+      const response = await openai.embeddings.create({
+        model: env.CHAT_ASSISTANT_EMBEDDING_MODEL,
+        input: batch,
+      });
+      const vectors = Array.isArray(response?.data) ? response.data : [];
+
+      vectors.forEach((item, index) => {
+        const vectorIndex = Number.isInteger(item?.index) ? item.index : index;
+        if (Array.isArray(item?.embedding) && vectorIndex >= 0 && vectorIndex < batch.length) {
+          embeddings[startIndex + vectorIndex] = item.embedding;
+        }
+      });
+    } catch (error) {
+      console.error("Knowledge embedding batch failed:", error?.message || error);
+    }
   }
+
+  return embeddings;
 }
 
-async function buildKnowledgeChunks(content) {
+async function embedText(text) {
+  const [embedding] = await embedTexts([text]);
+  return embedding;
+}
+
+async function buildKnowledgeChunks(content, options = {}) {
   const chunks = chunkArticleContent(content);
   if (!chunks.length) return [];
 
-  const embeddings = await Promise.all(chunks.map((chunk) => embedText(chunk.content)));
+  const embedBatch = typeof options.embedTexts === "function" ? options.embedTexts : embedTexts;
+  const embeddings = await embedBatch(chunks.map((chunk) => chunk.content));
 
   return chunks.map((chunk, index) => ({
     ...chunk,
-    embedding: embeddings[index],
+    embedding: Array.isArray(embeddings) ? embeddings[index] || null : null,
   }));
 }
 
@@ -129,6 +152,7 @@ export {
   chunkArticleContent,
   createContentHash,
   embedText,
+  embedTexts,
   estimateTokenCount,
   normalizeText,
   normalizeSearchText,

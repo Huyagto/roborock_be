@@ -1,6 +1,10 @@
 import prisma from "@/config/prisma.js";
 
-import { buildKnowledgeChunks } from "./knowledge.ingest.js";
+import {
+  buildKnowledgeChunks,
+  chunkArticleContent,
+  embedTexts,
+} from "./knowledge.ingest.js";
 import { searchKnowledgeChunks } from "./knowledge.search.js";
 
 function normalizeArticleInput(payload = {}) {
@@ -24,26 +28,54 @@ function assertArticlePayload(payload) {
   if (!payload.category) throw { status: 400, message: "Knowledge article category is required" };
 }
 
-async function reindexArticleById(articleId) {
-  const article = await prisma.knowledgeArticle.findUnique({
-    where: { id: Number(articleId) },
-  });
+function hasEmbedding(chunk) {
+  return Array.isArray(chunk?.embedding) && chunk.embedding.length > 0;
+}
 
-  if (!article) {
-    throw { status: 404, message: "Knowledge article not found" };
+function sortJsonValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(sortJsonValue);
   }
+  if (value && typeof value === "object") {
+    return Object.keys(value)
+      .sort()
+      .reduce((result, key) => {
+        result[key] = sortJsonValue(value[key]);
+        return result;
+      }, {});
+  }
+  return value;
+}
 
-  const chunks = await buildKnowledgeChunks(article.content);
+function stableJsonStringify(value) {
+  return JSON.stringify(sortJsonValue(value));
+}
+
+function knowledgeArticleValuesMatch(current, next) {
+  return (
+    current.title === next.title &&
+    current.summary === next.summary &&
+    current.content === next.content &&
+    current.category === next.category &&
+    current.status === next.status &&
+    current.sourceUrl === next.sourceUrl &&
+    stableJsonStringify(current.tags || []) === stableJsonStringify(next.tags || []) &&
+    stableJsonStringify(current.metadata || null) === stableJsonStringify(next.metadata || null)
+  );
+}
+
+async function persistArticleChunks(articleId, chunks) {
+  const vectorsReady = chunks.length > 0 && chunks.every(hasEmbedding);
 
   await prisma.$transaction(async (tx) => {
     await tx.knowledgeChunk.deleteMany({
-      where: { articleId: article.id },
+      where: { articleId },
     });
 
     if (chunks.length) {
       await tx.knowledgeChunk.createMany({
         data: chunks.map((chunk) => ({
-          articleId: article.id,
+          articleId,
           chunkIndex: chunk.chunkIndex,
           heading: chunk.heading,
           content: chunk.content,
@@ -57,22 +89,36 @@ async function reindexArticleById(articleId) {
     }
 
     await tx.knowledgeArticle.update({
-      where: { id: article.id },
+      where: { id: articleId },
       data: {
-        indexedAt: new Date(),
-        reindexNeeded: false,
+        indexedAt: vectorsReady ? new Date() : null,
+        reindexNeeded: !vectorsReady,
       },
     });
   });
 
   return prisma.knowledgeArticle.findUnique({
-    where: { id: article.id },
+    where: { id: articleId },
     include: {
       chunks: {
         orderBy: { chunkIndex: "asc" },
       },
     },
   });
+}
+
+async function reindexArticleById(articleId) {
+  const article = await prisma.knowledgeArticle.findUnique({
+    where: { id: Number(articleId) },
+  });
+
+  if (!article) {
+    throw { status: 404, message: "Knowledge article not found" };
+  }
+
+  const chunks = await buildKnowledgeChunks(article.content);
+
+  return persistArticleChunks(article.id, chunks);
 }
 
 async function createArticle(payload) {
@@ -110,6 +156,86 @@ async function updateArticle(articleId, payload) {
   });
 
   return reindexArticleById(current.id);
+}
+
+async function syncKnowledgeArticles(articles = []) {
+  const pendingIndexes = [];
+  const results = [];
+
+  for (const rawArticle of Array.isArray(articles) ? articles : []) {
+    const article = normalizeArticleInput(rawArticle);
+    assertArticlePayload(article);
+
+    const current = await prisma.knowledgeArticle.findUnique({
+      where: { slug: article.slug },
+    });
+
+    if (current && knowledgeArticleValuesMatch(current, article) && !current.reindexNeeded) {
+      results.push({
+        id: current.id,
+        slug: current.slug,
+        action: "unchanged",
+        chunkCount: null,
+        indexed: true,
+      });
+      continue;
+    }
+
+    const savedArticle = current
+      ? await prisma.knowledgeArticle.update({
+          where: { id: current.id },
+          data: {
+            ...article,
+            reindexNeeded: true,
+          },
+        })
+      : await prisma.knowledgeArticle.create({
+          data: {
+            ...article,
+            reindexNeeded: true,
+          },
+        });
+
+    const result = {
+      id: savedArticle.id,
+      slug: savedArticle.slug,
+      action: current
+        ? (current.reindexNeeded && knowledgeArticleValuesMatch(current, article) ? "reindexed" : "updated")
+        : "created",
+      chunkCount: 0,
+      indexed: false,
+    };
+    results.push(result);
+    pendingIndexes.push({ article: savedArticle, result });
+  }
+
+  if (!pendingIndexes.length) return results;
+
+  const chunkGroups = pendingIndexes.map(({ article, result }) => ({
+    article,
+    result,
+    chunks: chunkArticleContent(article.content),
+  }));
+  const embeddingInputs = chunkGroups.flatMap(({ chunks }) => chunks.map((chunk) => chunk.content));
+  const embeddings = await embedTexts(embeddingInputs);
+  let embeddingIndex = 0;
+
+  for (const group of chunkGroups) {
+    const chunks = group.chunks.map((chunk) => ({
+      ...chunk,
+      embedding: Array.isArray(embeddings) ? embeddings[embeddingIndex++] || null : null,
+    }));
+    const indexedArticle = await persistArticleChunks(group.article.id, chunks);
+    group.result.chunkCount = chunks.length;
+    group.result.indexed = !indexedArticle?.reindexNeeded;
+  }
+
+  return results;
+}
+
+async function upsertKnowledgeArticle(payload) {
+  const [result] = await syncKnowledgeArticles([payload]);
+  return getArticle(result.id);
 }
 
 async function listArticles(query = {}) {
@@ -175,8 +301,11 @@ async function searchKnowledgeBase(query, options = {}) {
 export {
   createArticle,
   getArticle,
+  knowledgeArticleValuesMatch,
   listArticles,
   reindexArticleById,
   searchKnowledgeBase,
+  syncKnowledgeArticles,
+  upsertKnowledgeArticle,
   updateArticle,
 };

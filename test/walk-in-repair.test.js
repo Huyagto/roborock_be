@@ -4,7 +4,8 @@ import test from "node:test";
 import { classifyCustomerLookup, normalizeWalkInEmail } from "../src/modules/after-sales/domain/walk-in-repair.js";
 import { walkInCreateSchema } from "../src/modules/after-sales/validation/after-sales.validation.js";
 
-const serviceSource = readFileSync(new URL("../src/modules/after-sales/service/after-sales.service.js", import.meta.url), "utf8");
+const creationServiceSource = readFileSync(new URL("../src/modules/after-sales/service/after-sales-creation.service.js", import.meta.url), "utf8");
+const walkInServiceSource = readFileSync(new URL("../src/modules/after-sales/service/after-sales-walk-in.service.js", import.meta.url), "utf8");
 
 test("walk-in email lookup is lowercase exact input", () => {
   assert.equal(normalizeWalkInEmail("  Customer@GMAIL.com "), "customer@gmail.com");
@@ -24,16 +25,16 @@ test("walk-in payload ignores branch and actor routing supplied by frontend", ()
 });
 
 test("walk-in service routes by Technical branch while retaining purchase branch", () => {
-  assert.match(serviceSource, /branchId = isWalkIn \? Number\(payload\.__assignedBranchId\) : order\.branchId/);
-  assert.match(serviceSource, /purchaseBranchId/);
-  assert.match(serviceSource, /source: isWalkIn \? "TECHNICAL_WALK_IN"/);
-  assert.match(serviceSource, /initialStatus = isWalkIn \? "PRODUCT_RECEIVED"/);
+  assert.match(creationServiceSource, /branchId = isWalkIn \? Number\(payload\.__assignedBranchId\) : order\.branchId/);
+  assert.match(creationServiceSource, /purchaseBranchId/);
+  assert.match(creationServiceSource, /source: isWalkIn \? "TECHNICAL_WALK_IN"/);
+  assert.match(creationServiceSource, /initialStatus = isWalkIn \? "PRODUCT_RECEIVED"/);
 });
 
 test("walk-in order lookup uses the selected customer and contains no Technical branch filter", () => {
-  const start = serviceSource.indexOf("async function listWalkInCustomerOrders");
-  const end = serviceSource.indexOf("function afterSalesVisibility", start);
-  const implementation = serviceSource.slice(start, end);
+  const start = walkInServiceSource.indexOf("async function listWalkInCustomerOrders");
+  const end = walkInServiceSource.indexOf("async function createWalkInRepair", start);
+  const implementation = walkInServiceSource.slice(start, end);
   assert.match(implementation, /customerId: customer\.id, status: "DELIVERED"/);
   assert.match(implementation, /customerId: customer\.id, status: "COMPLETED"/);
   assert.doesNotMatch(implementation, /branchId:/);
@@ -41,8 +42,8 @@ test("walk-in order lookup uses the selected customer and contains no Technical 
 });
 
 test("creating walk-in repair does not perform an inventory mutation", () => {
-  const start = serviceSource.indexOf("async function createWalkInRepair");
-  const end = serviceSource.indexOf("async function createSelf", start);
-  const implementation = serviceSource.slice(start, end);
+  const start = walkInServiceSource.indexOf("async function createWalkInRepair");
+  const end = walkInServiceSource.indexOf("export {", start);
+  const implementation = walkInServiceSource.slice(start, end);
   assert.doesNotMatch(implementation, /inventory|faultyProduct|productSerial/i);
 });

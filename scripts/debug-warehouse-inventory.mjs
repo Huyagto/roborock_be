@@ -1,6 +1,10 @@
 import prisma from "@/config/prisma.js";
 
-const email = process.argv[2] || "warehouse@roborock.com";
+const email = String(process.argv[2] || "").trim();
+
+if (!email) {
+  throw new Error("Usage: node scripts/debug-warehouse-inventory.mjs <staff-email>");
+}
 
 const user = await prisma.user.findUnique({
   where: { email },
@@ -64,7 +68,7 @@ console.log(JSON.stringify({
     branchName: warehouse.branch.name,
   })),
   inventoryCount,
-  sampleInventory: inventoryRows.map((item) => ({
+  recentInventory: inventoryRows.map((item) => ({
     id: item.id,
     warehouse: item.warehouse.name,
     branch: item.warehouse.branch.name,

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const source = readFileSync(new URL("../src/modules/chat/service/chat.service.js", import.meta.url), "utf8");
-const afterSalesService = readFileSync(new URL("../src/modules/after-sales/service/after-sales.service.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/modules/chat/service/chat-support-flow.service.js", import.meta.url), "utf8");
+const afterSalesService = readFileSync(new URL("../src/modules/after-sales/service/after-sales-creation.service.js", import.meta.url), "utf8");
 const warrantyStart = source.indexOf('if (session.conversationType === "WARRANTY")');
 const warrantyFlow = source.slice(warrantyStart);
 

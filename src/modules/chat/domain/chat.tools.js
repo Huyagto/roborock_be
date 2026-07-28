@@ -1,6 +1,7 @@
 import prisma from "@/config/prisma.js";
 
 import { searchKnowledgeBase } from "@/modules/knowledge/service/knowledge.service.js";
+import { recommendProducts } from "../service/chat-product-recommendation.service.js";
 
 function normalizeProduct(product) {
   if (!product) return null;
@@ -247,6 +248,7 @@ export {
   getPolicyArticle,
   getProductDetail,
   getRecentOrders,
+  recommendProducts,
   searchKnowledgeBase,
   searchProducts,
 };
