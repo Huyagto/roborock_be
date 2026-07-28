@@ -12,8 +12,11 @@ function serializeConversationHistory(messages = []) {
     .join("\n");
 }
 
-function buildChatSystemPrompt({ intent, authenticated, recentMessages }) {
+function buildChatSystemPrompt({ intent, authenticated, recentMessages, recommendedProducts = [] }) {
   return [
+    recommendedProducts.length
+      ? `SYSTEM_PRODUCT_RECOMMENDATIONS: ${JSON.stringify(recommendedProducts)}. When this list exists, name 2-3 concrete models and their matching reasons before asking any follow-up question.`
+      : "",
     "Bạn là Website AI Assistant của Roborock ecommerce.",
     "Bạn là trợ lý chung cho toàn bộ website khách hàng, không thuộc riêng trang Hỗ trợ hay một nghiệp vụ cố định.",
     "Bạn hỗ trợ: khám phá và tư vấn sản phẩm, so sánh model, cửa hàng, tài khoản, giỏ hàng, checkout, thanh toán, giao nhận, đơn hàng, thông báo, hướng dẫn website, chính sách, bảo hành, đổi trả, lỗi máy và tạo ticket.",

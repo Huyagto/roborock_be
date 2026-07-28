@@ -674,6 +674,10 @@ async function orchestrateAssistantReply({ message, intent, authenticated, recen
   const toolState = createEmptyToolState();
   const shouldStoreResponses = true;
 
+  if (intent === CHAT_INTENTS.PRODUCT_ADVICE) {
+    toolState.products = await tools.searchProducts(message);
+  }
+
   if (!openai) {
     return {
       draft: buildFallbackAnswer({
@@ -692,6 +696,7 @@ async function orchestrateAssistantReply({ message, intent, authenticated, recen
     intent,
     authenticated,
     recentMessages,
+    recommendedProducts: toolState.products,
   });
   const toolsDefinition = getToolDefinitions();
   const executedTools = [];
