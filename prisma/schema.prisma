@@ -7,6 +7,15 @@ generator client {
   provider = "prisma-client-js"
 }
 
+generator erd {
+  provider      = "prisma-erd-generator"
+  output        = "../../diagrams/prisma-erd-main-models.svg"
+  theme         = "neutral"
+  tableOnly     = true
+  ignoreEnums   = true
+  ignorePattern = "Permission,RolePermission,UserPermission,OAuthAccount,RefreshToken,Profile,Category,ProductImage,ProductVariant,BranchImage,InventoryTransaction,StockShortageRequest,StockShortageItem,StockShortageHistory,InventoryAlert,ImportReceiptEvidence,ImportReceiptItem,ProductSerial,TransferDiscrepancy,TransferRequestItem,TransferMovement,TransferMovementItem,BranchStaff,PosOrder,PosOrderItem,Cart,CartItem,OrderItem,InventoryAllocation,PaymentAttempt,PaymentReconciliationRun,PaymentCallbackEvent,OrderStatusHistory,FaultyProduct,CustomerTicketHistory,ExternalRepairRecord,AfterSalesHistory,AfterSalesRefund,AfterSalesEvidence,ReplacementOrderLink,SupplierReturnCase,SupplierReturnEvidence,SupplierReturnItem,SupplierReturnSettlement,SupplierReturnHistory,ProcurementRequestItem,PurchaseOrderItem,StocktakingItem,AuditLog,Notification,MediaAsset,ClientBanner,ClientVideo,Page,PageSection,SectionItem,SectionMedia,Article,ChatSession,ChatMessage,KnowledgeArticle,KnowledgeChunk,CustomerProductHolding,Partner,Campaign,Contract,Lead,DiagnosticResult,PasswordResetCode"
+}
+
 datasource db {
   provider = "postgresql"
 }

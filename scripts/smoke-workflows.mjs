@@ -25,6 +25,6 @@ const roles = await prisma.role.findMany({
 });
 if (tables.shifts || tables.attendances || tables.payrolls) throw new Error("Removed workforce tables still exist");
 for (const key of ["payment_attempts", "shortages", "purchase_orders", "after_sales", "supplier_returns", "supplier_return_settlements", "transfer_movements", "inventory_allocations", "payment_reconciliation_runs", "product_serials", "knowledge"]) if (!tables[key]) throw new Error(`Missing table: ${key}`);
-if (permissions !== permissionKeys.length) throw new Error("Workflow permission seed is incomplete");
+if (permissions !== permissionKeys.length) throw new Error("Workflow permission configuration is incomplete");
 console.log(JSON.stringify({ tables, permissions, roles }, null, 2));
 await prisma.$disconnect();

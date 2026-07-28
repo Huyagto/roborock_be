@@ -1,4 +1,4 @@
-export { default as authRouter } from "@/modules/Auth/index.js";
+export { default as authRouter } from "@/modules/auth/index.js";
 export { default as contentManagementRouter } from "@/modules/content-management/index.js";
 export { default as clientRouter } from "@/modules/client/index.js";
 export { default as chatRouter } from "@/modules/chat/index.js";

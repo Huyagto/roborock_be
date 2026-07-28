@@ -1,8 +1,7 @@
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
 
-import prisma from "@/config/prisma.js";
-import { buildKnowledgeChunks } from "@/modules/knowledge/service/knowledge.ingest.js";
+import { syncKnowledgeArticles } from "@/modules/knowledge/service/knowledge.service.js";
 
 const KNOWLEDGE_ARTICLES = [
   {
@@ -477,66 +476,14 @@ Khi báo lỗi, khách nên cung cấp model, mã lỗi hiển thị, thời đi
   },
 ];
 
-async function upsertKnowledgeArticle(article) {
-  const existing = await prisma.knowledgeArticle.findUnique({
-    where: { slug: article.slug },
-  });
-
-  const savedArticle = existing
-    ? await prisma.knowledgeArticle.update({
-        where: { id: existing.id },
-        data: {
-          ...article,
-          reindexNeeded: true,
-        },
-      })
-    : await prisma.knowledgeArticle.create({
-        data: {
-          ...article,
-          reindexNeeded: true,
-        },
-      });
-
-  const chunks = await buildKnowledgeChunks(savedArticle.content);
-
-  await prisma.$transaction(async (tx) => {
-    await tx.knowledgeChunk.deleteMany({
-      where: { articleId: savedArticle.id },
-    });
-
-    if (chunks.length) {
-      await tx.knowledgeChunk.createMany({
-        data: chunks.map((chunk) => ({
-          articleId: savedArticle.id,
-          chunkIndex: chunk.chunkIndex,
-          heading: chunk.heading,
-          content: chunk.content,
-          contentHash: chunk.contentHash,
-          tokenCount: chunk.tokenCount,
-          embedding: chunk.embedding,
-          searchText: chunk.searchText,
-          metadata: null,
-        })),
-      });
-    }
-
-    await tx.knowledgeArticle.update({
-      where: { id: savedArticle.id },
-      data: {
-        indexedAt: new Date(),
-        reindexNeeded: false,
-      },
-    });
-  });
-
-  return savedArticle.slug;
-}
-
 async function main() {
-  for (const article of KNOWLEDGE_ARTICLES) {
-    const slug = await upsertKnowledgeArticle(article);
-    console.log(`Seeded knowledge article: ${slug}`);
+  const results = await syncKnowledgeArticles(KNOWLEDGE_ARTICLES);
+
+  for (const result of results) {
+    console.log(`Knowledge article ${result.action}: ${result.slug}`);
   }
+
+  return results;
 }
 
 const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
@@ -548,6 +495,7 @@ if (isDirectRun) {
       process.exit(1);
     })
     .finally(async () => {
+      const { default: prisma } = await import("@/config/prisma.js");
       await prisma.$disconnect();
     });
 }

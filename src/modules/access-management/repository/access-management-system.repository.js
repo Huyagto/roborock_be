@@ -1,0 +1,125 @@
+import prisma from "@/config/prisma.js";
+
+async function listLoginLogs({ skip = 0, take = 20, search, status, userId, from, to } = {}) {
+  const where = {};
+  if (from || to) where.createdAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
+  if (userId) where.userId = Number(userId);
+  if (status === "ACTIVE") {
+    where.revokedAt = null;
+    where.expiresAt = { gt: new Date() };
+  }
+  if (status === "REVOKED") where.revokedAt = { not: null };
+  if (status === "EXPIRED") {
+    where.revokedAt = null;
+    where.expiresAt = { lte: new Date() };
+  }
+  if (search) {
+    where.OR = [
+      { user: { email: { contains: search, mode: "insensitive" } } },
+      { user: { fullName: { contains: search, mode: "insensitive" } } },
+      { userAgent: { contains: search, mode: "insensitive" } },
+      { ipAddress: { contains: search, mode: "insensitive" } },
+    ];
+  }
+
+  const [items, total] = await Promise.all([
+    prisma.refreshToken.findMany({
+      where,
+      skip,
+      take,
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            role: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.refreshToken.count({ where }),
+  ]);
+
+  return { items, total };
+}
+
+async function listPublicTables() {
+  return prisma.$queryRawUnsafe(`
+    SELECT table_name
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+      AND table_type = 'BASE TABLE'
+      AND table_name <> '_prisma_migrations'
+    ORDER BY table_name ASC
+  `);
+}
+
+async function listTableDependencies() {
+  return prisma.$queryRawUnsafe(`
+    SELECT
+      tc.table_name AS table_name,
+      ccu.table_name AS depends_on
+    FROM information_schema.table_constraints tc
+    JOIN information_schema.constraint_column_usage ccu
+      ON tc.constraint_name = ccu.constraint_name
+     AND tc.table_schema = ccu.table_schema
+    WHERE tc.constraint_type = 'FOREIGN KEY'
+      AND tc.table_schema = 'public'
+      AND tc.table_name <> '_prisma_migrations'
+      AND ccu.table_name <> '_prisma_migrations'
+  `);
+}
+
+async function listTableRows(tableName) {
+  return prisma.$queryRawUnsafe(`SELECT * FROM "${String(tableName).replace(/"/g, "\"\"")}"`);
+}
+
+async function truncateTables(tableNames) {
+  const names = tableNames.map((tableName) => `"${String(tableName).replace(/"/g, "\"\"")}"`).join(", ");
+  if (!names) return;
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${names} RESTART IDENTITY CASCADE`);
+}
+
+async function insertTableRow(tableName, row) {
+  const columns = Object.keys(row);
+  if (!columns.length) return;
+
+  const escapedTableName = `"${String(tableName).replace(/"/g, "\"\"")}"`;
+  const escapedColumns = columns.map((column) => `"${String(column).replace(/"/g, "\"\"")}"`).join(", ");
+  const placeholders = columns.map((_, index) => `$${index + 1}`).join(", ");
+  const values = columns.map((column) => row[column]);
+
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO ${escapedTableName} (${escapedColumns}) VALUES (${placeholders})`,
+    ...values,
+  );
+}
+
+async function syncTableSequence(tableName) {
+  const escapedTableName = `"${String(tableName).replace(/"/g, "\"\"")}"`;
+  await prisma.$executeRawUnsafe(`
+    DO $$
+    DECLARE
+      seq_name text;
+      max_id bigint;
+    BEGIN
+      SELECT pg_get_serial_sequence('${escapedTableName}', 'id') INTO seq_name;
+      IF seq_name IS NOT NULL THEN
+        EXECUTE 'SELECT COALESCE(MAX(id), 0) FROM ${escapedTableName}' INTO max_id;
+        EXECUTE format('SELECT setval(%L, %s, true)', seq_name, max_id);
+      END IF;
+    END $$;
+  `);
+}
+
+export {
+  insertTableRow,
+  listLoginLogs,
+  listPublicTables,
+  listTableDependencies,
+  listTableRows,
+  syncTableSequence,
+  truncateTables,
+};

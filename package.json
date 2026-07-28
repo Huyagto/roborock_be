@@ -3,22 +3,17 @@
   "scripts": {
     "start": "node --import ./register-alias.mjs src/server.js",
     "dev": "nodemon --exec \"node --import ./register-alias.mjs\" src/server.js",
-    "test": "node --import ./register-alias.mjs --test test/**/*.test.js",
+    "test": "node --experimental-vm-modules --import ./register-alias.mjs --test test/**/*.test.js",
     "db:generate": "prisma generate",
     "db:status": "prisma migrate status",
     "db:deploy": "prisma migrate deploy",
     "db:migration": "prisma migrate dev --create-only",
-    "db:seed": "node prisma/seed.js",
-    "db:seed:knowledge": "node --import ./register-alias.mjs scripts/seed-knowledge-base.mjs",
-    "db:seed:workflows": "node --import ./register-alias.mjs scripts/seed-workflow-demo.mjs",
-    "media:upload-seed": "node --import ./register-alias.mjs scripts/upload-seed-media-to-cloudinary.mjs",
     "media:migrate-db": "node --import ./register-alias.mjs scripts/migrate-db-media-to-cloudinary.mjs",
-    "media:normalize-seed": "node scripts/normalize-seed-media-urls.mjs",
     "db:import-product-details": "node scripts/import-roborock-product-details.mjs",
     "db:import-product-variants": "node scripts/import-roborock-product-variants.mjs",
-    "db:setup": "npm run db:deploy && npm run db:seed && npm run db:generate",
+    "db:setup": "npm run db:deploy && npm run db:generate",
+    "db:sync:chat-knowledge": "node --import ./register-alias.mjs scripts/sync-chat-knowledge.mjs",
     "media:upload-public": "node --import ./register-alias.mjs scripts/upload-public-media-to-cloudinary-and-db.mjs",
-    "db:ensure-inventory": "node --import ./register-alias.mjs scripts/ensure-demo-inventory.mjs",
     "db:repair-branch-scope": "node --import ./register-alias.mjs scripts/repair-branch-scope.mjs",
     "db:backfill:confirmed-po-receipts": "node --import ./register-alias.mjs scripts/backfill-confirmed-po-receipts.mjs",
     "db:backfill:device-codes": "node --import ./register-alias.mjs scripts/backfill-order-device-codes.mjs",
@@ -27,7 +22,10 @@
     "db:reconcile:warranty-replacements": "node --import ./register-alias.mjs scripts/reconcile-warranty-replacements.mjs"
   },
   "devDependencies": {
-    "prisma": "^7.8.0"
+    "@mermaid-js/mermaid-cli": "^11.16.0",
+    "prisma": "^7.8.0",
+    "prisma-erd-generator": "^2.4.4",
+    "puppeteer": "^25.3.0"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.8.0",
