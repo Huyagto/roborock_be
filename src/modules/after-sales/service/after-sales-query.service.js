@@ -6,6 +6,7 @@ import { buildWarrantyCoverage } from "../domain/warranty-coverage.js";
 import { EXTERNAL_REPAIR_VISIBLE_STATUSES } from "../domain/external-repair.policy.js";
 
 const detail = { history: { orderBy: { createdAt: "asc" } }, refunds: { orderBy: { createdAt: "desc" } }, evidence: { orderBy: { createdAt: "desc" } }, replacement: true, faultyProduct: true, externalRepair: true };;
+const historyDetail = { history: { orderBy: { createdAt: "asc" } } };
 async function attachProducts(rows) {
   const list = Array.isArray(rows) ? rows : [rows];
   const productIds = [...new Set(list.map((row) => row?.productId).filter(Boolean))];
@@ -96,7 +97,30 @@ function warrantyReplacementHistoryWhere(scope, userId) {
   if (scope.role === ROLES.WAREHOUSE_STAFF) return { type: "WARRANTY", status: "COMPLETED", resolutionType: "REPLACEMENT", completedBy: actorId };
   return { id: -1 };
 }
-async function list(userId, query = {}) { const scope = await actor(userId); const flowWhere = query.flow === "externalRepair" ? (query.view === "history" ? externalRepairHistoryWhere(scope, userId) : externalRepairListWhere(scope)) : query.flow === "warrantyReplacement" && query.view === "history" ? warrantyReplacementHistoryWhere(scope, userId) : null; const rows = await prisma.afterSalesCase.findMany({ where: { AND: [afterSalesVisibility(scope), ...(scope.branches ? [{ branchId: { in: scope.branches } }] : []), ...(flowWhere ? [flowWhere] : []), ...(query.status ? [{ status: query.status }] : []), ...(query.type ? [{ type: query.type }] : [])] }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
+async function list(userId, query = {}) {
+  const scope = await actor(userId);
+  const flowWhere = query.flow === "externalRepair"
+    ? (query.view === "history" ? externalRepairHistoryWhere(scope, userId) : externalRepairListWhere(scope))
+    : query.flow === "warrantyReplacement" && query.view === "history"
+      ? warrantyReplacementHistoryWhere(scope, userId)
+      : null;
+  const include = query.view === "history" ? historyDetail : undefined;
+  const rows = await prisma.afterSalesCase.findMany({
+    where: {
+      AND: [
+        afterSalesVisibility(scope),
+        ...(scope.branches ? [{ branchId: { in: scope.branches } }] : []),
+        ...(flowWhere ? [flowWhere] : []),
+        ...(query.status ? [{ status: query.status }] : []),
+        ...(query.type ? [{ type: query.type }] : []),
+      ],
+    },
+    ...(include ? { include } : {}),
+    orderBy: { requestedAt: "desc" },
+    take: Number(query.limit) || 100,
+  });
+  return attachProducts(rows);
+}
 async function get(userId, id) { const scope = await actor(userId); const row = await prisma.afterSalesCase.findFirst({ where: { id: Number(id), ...afterSalesVisibility(scope), ...(scope.branches ? { branchId: { in: scope.branches } } : {}) }, include: detail }); if (!row) throw { status: 404, code: "AFTER_SALES_NOT_FOUND", message: "After-sales case not found" }; return attachProducts(row); }
 
 async function listSelf(userId, query = {}) { const rows = await prisma.afterSalesCase.findMany({ where: { customerId: Number(userId), ...(query.status ? { status: query.status } : {}), ...(query.type ? { type: query.type } : {}) }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
