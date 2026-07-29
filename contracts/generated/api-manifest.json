@@ -1771,7 +1771,7 @@
     },
     {
       "audience": "storefront",
-      "auth": "permission:warranty.read_self",
+      "auth": "customer",
       "method": "GET",
       "operationId": "support.storefront.tickets.getByReference",
       "owner": "support",
@@ -1792,7 +1792,7 @@
     },
     {
       "audience": "storefront",
-      "auth": "permission:warranty.read_self",
+      "auth": "customer",
       "method": "GET",
       "operationId": "support.storefront.tickets.list",
       "owner": "support",
@@ -8647,5 +8647,5 @@
     }
   },
   "schemaVersion": 1,
-  "sourceHash": "sha256:65e31ce36b959b6a2e2f636d96f1aefe329c136e4049879474b20c90427e45c8"
+  "sourceHash": "sha256:6b003efb57c01513a4d24c679ba3240e5a0f3b35ab0f3500d49b8d5e3abad8fc"
 }

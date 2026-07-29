@@ -45,6 +45,10 @@ async function createOrder(customerId, payload) {
       price: toNumber(product.priceOnline),
     };
   });
+  const orderItems = items.map((item) => ({
+    ...item,
+    warrantyMonthsAtPurchase: Number(productsById.get(item.productId).warrantyMonths ?? 24),
+  }));
   const branch = await ordersCheckoutPorts.routeOrderToBranch({
     items,
     shipping: payload.shipping,
@@ -74,7 +78,7 @@ async function createOrder(customerId, payload) {
     {
       branchId: branch.id,
       customerId,
-      items,
+      items: orderItems,
       note: payload.note || null,
       paymentMethod: payload.paymentMethod,
       shippingAddress,

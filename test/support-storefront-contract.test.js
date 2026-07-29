@@ -81,7 +81,7 @@ test("support contracts preserve all seven customer URLs and stable IDs", () => 
         operationId: "support.storefront.tickets.list",
         owner: "support",
         audience: "storefront",
-        auth: "permission:warranty.read_self",
+        auth: "customer",
         method: "get",
         path: "/client/tickets",
       },
@@ -108,7 +108,7 @@ test("support contracts preserve all seven customer URLs and stable IDs", () => 
           "support.storefront.tickets.getByReference",
         owner: "support",
         audience: "storefront",
-        auth: "permission:warranty.read_self",
+        auth: "customer",
         method: "get",
         path: "/client/tickets/:reference",
       },
@@ -164,7 +164,7 @@ test("support router keeps legacy route and middleware order", () => {
     {
       method: "get",
       path: "/client/tickets",
-      handlers: 4,
+      handlers: 3,
     },
     {
       method: "get",
@@ -179,7 +179,7 @@ test("support router keeps legacy route and middleware order", () => {
     {
       method: "get",
       path: "/client/tickets/:reference",
-      handlers: 3,
+      handlers: 2,
     },
     {
       method: "post",

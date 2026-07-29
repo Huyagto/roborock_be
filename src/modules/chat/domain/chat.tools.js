@@ -1,4 +1,5 @@
 import prisma from "@/config/prisma.js";
+import { createCustomerTicketRecord } from "@/modules/support/service/tickets/support-ticket-create.service.js";
 
 import { searchKnowledgeBase } from "@/modules/knowledge/service/knowledge.service.js";
 import { recommendProducts } from "../service/chat-product-recommendation.service.js";
@@ -165,18 +166,17 @@ async function createSupportTicket({ customerId, subject, message, orderId = nul
     throw { status: 400, message: "Customer id is required to create support ticket" };
   }
 
-  return prisma.customerTicket.create({
-    data: {
-      customerId: Number(customerId),
+  return createCustomerTicketRecord(
+    customerId,
+    {
       type: "ORDER_SUPPORT",
       subject: String(subject || "Hỗ trợ từ AI Assistant").slice(0, 200),
       message: String(message || "").trim(),
       orderId: orderId ? Number(orderId) : null,
       productId: productId ? Number(productId) : null,
-      source: "chat-assistant",
-      metadata,
     },
-  });
+    { source: "chat-assistant", metadata },
+  );
 }
 
 async function createServiceTicket({ customerId, subject, message, orderId = null, productId = null, metadata = null, type = "PRODUCT_FAULT" }) {

@@ -197,6 +197,7 @@ async function findAvailableProducts(productIds) {
       sku: true,
       priceOnline: true,
       weight: true,
+      warrantyMonths: true,
     },
   });
 }

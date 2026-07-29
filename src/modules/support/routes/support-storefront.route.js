@@ -3,7 +3,6 @@ import {
   authMiddleware,
   createRateLimiter,
   customerMediaUpload,
-  requirePermission,
   validate,
   validateUploadSignatures,
 } from "@/middleware/index.js";
@@ -17,7 +16,6 @@ registerOperationRoute(
   router,
   supportStorefrontOperations.tickets.list,
   authMiddleware,
-  requirePermission("warranty.read_self"),
   validate(
     supportStorefrontOperations.tickets.list.request.query,
     "query",
@@ -43,7 +41,6 @@ registerOperationRoute(
   router,
   supportStorefrontOperations.tickets.getByReference,
   authMiddleware,
-  requirePermission("warranty.read_self"),
   controller.getCustomerTicketDetail,
 );
 registerOperationRoute(

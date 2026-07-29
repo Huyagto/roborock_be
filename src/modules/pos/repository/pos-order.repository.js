@@ -90,13 +90,14 @@ async function createPosSale({ branchId, staffId, customerId, paymentMethod, not
   return prisma.$transaction(async (tx) => {
     const products = await tx.product.findMany({
       where: { id: { in: items.map((item) => Number(item.productId)) } },
-      select: { id: true, pricePos: true },
+      select: { id: true, pricePos: true, warrantyMonths: true },
     });
-    const priceMap = new Map(products.map((product) => [product.id, decimalToNumber(product.pricePos)]));
+    const productById = new Map(products.map((product) => [product.id, product]));
     const orderItems = items.map((item) => ({
       productId: Number(item.productId),
       quantity: Number(item.quantity),
-      price: Number(item.price ?? priceMap.get(Number(item.productId)) ?? 0),
+      price: Number(item.price ?? decimalToNumber(productById.get(Number(item.productId))?.pricePos) ?? 0),
+      warrantyMonthsAtPurchase: Number(productById.get(Number(item.productId))?.warrantyMonths ?? 24),
     }));
     if (markAsPaid) {
       await reservePosInventory(tx, { branchId, items: orderItems });

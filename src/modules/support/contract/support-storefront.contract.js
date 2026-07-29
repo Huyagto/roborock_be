@@ -34,7 +34,6 @@ const supportStorefrontOperations = Object.freeze({
   tickets: Object.freeze({
     list: defineOperation({
       ...commonMetadata,
-      auth: "permission:warranty.read_self",
       operationId: "support.storefront.tickets.list",
       method: "get",
       path: "/client/tickets",
@@ -70,7 +69,6 @@ const supportStorefrontOperations = Object.freeze({
     }),
     getByReference: defineOperation({
       ...commonMetadata,
-      auth: "permission:warranty.read_self",
       operationId: "support.storefront.tickets.getByReference",
       method: "get",
       path: "/client/tickets/:reference",

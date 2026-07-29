@@ -301,7 +301,7 @@ test("orders checkout derives totals through ports before repository persistence
     ["create", {
       branchId: 4,
       customerId: 7,
-      items: [{ productId: 3, quantity: 1, price: 1200000 }],
+      items: [{ productId: 3, quantity: 1, price: 1200000, warrantyMonthsAtPurchase: 24 }],
       note: null,
       paymentMethod: "COD",
       shippingAddress:
