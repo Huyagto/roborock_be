@@ -86,7 +86,7 @@ async function handoverExternalRepairToWarehouse(userId, id, payload) {
     const supplier = current.externalRepair?.supplierId ? null : await findProductSupplier(tx, current.productId);
     if (!current.externalRepair?.supplierId && !supplier) throw { status: 409, code: "PRODUCT_SUPPLIER_NOT_FOUND", message: "No active supplier history was found for this product" };
     await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { technicalHandedOverAt: handedOverAt, technicalHandedOverById: Number(userId), technicalHandoverNote: payload.note, currentLocationType: "WAREHOUSE_HANDOVER", ...(supplier ? { supplierId: supplier.id, externalRepairUnitName: supplier.name } : {}) } });
-    await transitionWarranty(tx, current, userId, policy.to, payload.note || "Technical handed the customer robot to Warehouse");
+    await transitionWarranty(tx, current, userId, policy.to, payload.note || "Kỹ thuật viên đã bàn giao sản phẩm của khách cho kho.");
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.technical_handed_over", current, nextStatus: policy.to, reason: payload.note, data: { technicalHandedOverAt: handedOverAt } });
     await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ gửi robot đến nhà cung cấp", message: `${current.code} đã được Technical bàn giao, chờ Warehouse gửi robot đến nhà cung cấp sửa chữa.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
@@ -100,7 +100,7 @@ async function receiveExternalRepairAtWarehouse(userId, id, payload) {
   const receivedAt = new Date();
   return prisma.$transaction(async (tx) => {
     await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { warehouseReceivedAt: receivedAt, warehouseReceivedById: Number(userId), warehouseReceiptNote: payload.note, currentLocationType: "WAREHOUSE_EXTERNAL_REPAIR_AREA" } });
-    await transitionWarranty(tx, current, userId, policy.to, payload.note || "Warehouse received the customer robot from Technical");
+    await transitionWarranty(tx, current, userId, policy.to, payload.note || "Kho đã tiếp nhận sản phẩm của khách từ bộ phận kỹ thuật.");
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.warehouse_received", current, nextStatus: policy.to, reason: payload.note, data: { warehouseReceivedAt: receivedAt } });
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   }, { isolationLevel: "Serializable", timeout: 15000 });
@@ -116,7 +116,7 @@ async function sendExternalRepair(userId, id, payload) {
   return prisma.$transaction(async (tx) => {
     const referenceCode = `EXT-${current.id}-${Date.now()}`;
     await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { externalRepairReferenceCode: referenceCode, sentExternalAt: sentAt, sentExternalById: Number(userId), sentExternalNote: payload.note, currentLocationType: "PRODUCT_SUPPLIER" } });
-    await transitionWarranty(tx, current, userId, "WAITING_EXTERNAL_REPAIR", payload.note || `Sent to ${current.externalRepair.externalRepairUnitName}`);
+    await transitionWarranty(tx, current, userId, "WAITING_EXTERNAL_REPAIR", payload.note || `Đã gửi sản phẩm đến ${current.externalRepair.externalRepairUnitName} để sửa chữa.`);
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.sent", current, nextStatus: "WAITING_EXTERNAL_REPAIR", reason: payload.note, data: { supplierId: current.externalRepair.supplierId, externalRepairUnitName: current.externalRepair.externalRepairUnitName, referenceCode, sentExternalAt: sentAt } });
     if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Robot đã được gửi sửa ngoài", message: `Robot của ticket ${current.code} đã được gửi ra đơn vị sửa ngoài.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=quality" });
     await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Robot đã được gửi sửa ngoài", message: `Robot của ticket ${current.code} đã được gửi ra đơn vị sửa ngoài.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor?section=tickets" });
@@ -148,7 +148,7 @@ async function deliverExternalRepair(userId, id, payload) {
   const deliveredAt = new Date();
   return prisma.$transaction(async (tx) => {
     await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { deliveredToCustomerAt: deliveredAt, deliveredById: Number(userId), deliveryNote: payload.note, currentLocationType: "DELIVERED_TO_CUSTOMER" } });
-    await transitionWarranty(tx, current, userId, "COMPLETED", payload.note || "External repair robot delivered to customer", { completedBy: Number(userId), completedAt: deliveredAt, resolutionType: "PAID_EXTERNAL_REPAIR", resolutionNote: current.externalRepair.externalRepairResult });
+    await transitionWarranty(tx, current, userId, "COMPLETED", payload.note || "Đã bàn giao sản phẩm sửa chữa ngoài bảo hành cho khách hàng.", { completedBy: Number(userId), completedAt: deliveredAt, resolutionType: "PAID_EXTERNAL_REPAIR", resolutionNote: current.externalRepair.externalRepairResult });
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.customer_delivered", current, nextStatus: "COMPLETED", reason: payload.note, data: { deliveredToCustomerAt: deliveredAt } });
     await notifyCustomer(tx, current, "Yêu cầu sửa chữa đã hoàn thành", `Yêu cầu sửa chữa ${current.code} đã hoàn thành.`);
     if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Đã bàn giao robot cho khách", message: `${current.code} đã hoàn tất và bàn giao cho khách.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=quality" });

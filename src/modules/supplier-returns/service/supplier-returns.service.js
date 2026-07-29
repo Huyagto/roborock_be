@@ -7,27 +7,32 @@ import { getBranchActorScope as actorScope } from "@/shared/auth/branch-actor-sc
 
 const include = { items: { include: { settlements: { orderBy: { createdAt: "asc" } } } }, history: { orderBy: { createdAt: "asc" } }, evidence: { orderBy: { createdAt: "desc" } } };
 const reusableSupplierReturnStatuses = ["CANCELLED"];
+const returnableFaultyProductWhere = { quantity: { gt: 0 }, status: { not: "RESOLVED" } };
 async function withCaseDetails(client, value) {
   const cases = (Array.isArray(value) ? value : [value]).filter(Boolean);
   const productIds = [...new Set(cases.flatMap((row) => (row.items || []).map((item) => item.productId)).filter(Boolean))];
   const faultyProductIds = [...new Set(cases.flatMap((row) => (row.items || []).map((item) => item.faultyProductId)).filter(Boolean))];
   const supplierIds = [...new Set(cases.map((row) => row.supplierId).filter(Boolean))];
   const warehouseIds = [...new Set(cases.map((row) => row.warehouseId).filter(Boolean))];
-  const [products, faultyProducts, suppliers, warehouses] = await Promise.all([
+  const actorIds = [...new Set(cases.flatMap((row) => (row.history || []).map((entry) => entry.changedBy)).filter(Boolean))];
+  const [products, faultyProducts, suppliers, warehouses, actors] = await Promise.all([
     productIds.length ? client.product.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, sku: true, thumbnail: true } }) : [],
     faultyProductIds.length ? client.faultyProduct.findMany({ where: { id: { in: faultyProductIds } }, select: { id: true, reason: true, serialNumber: true, status: true } }) : [],
     supplierIds.length ? client.supplier.findMany({ where: { id: { in: supplierIds } }, select: { id: true, name: true, contactName: true, phone: true } }) : [],
     warehouseIds.length ? client.warehouse.findMany({ where: { id: { in: warehouseIds } }, select: { id: true, name: true, branch: { select: { id: true, name: true } } } }) : [],
+    actorIds.length ? client.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, email: true, role: { select: { name: true } } } }) : [],
   ]);
   const productById = new Map(products.map((row) => [row.id, row]));
   const faultyProductById = new Map(faultyProducts.map((row) => [row.id, row]));
   const supplierById = new Map(suppliers.map((row) => [row.id, row]));
   const warehouseById = new Map(warehouses.map((row) => [row.id, row]));
+  const actorById = new Map(actors.map((row) => [row.id, row]));
   const detailed = cases.map((row) => ({
     ...row,
     supplier: supplierById.get(row.supplierId) || null,
     warehouse: warehouseById.get(row.warehouseId) || null,
     items: (row.items || []).map((item) => ({ ...item, product: productById.get(item.productId) || null, faultyProduct: faultyProductById.get(item.faultyProductId) || null })),
+    history: (row.history || []).map((entry) => ({ ...entry, actor: actorById.get(entry.changedBy) || null })),
   }));
   return Array.isArray(value) ? detailed : detailed[0] || value;
 }
@@ -75,7 +80,7 @@ async function candidates(userId) {
       name: true,
       branch: { select: { id: true, name: true } },
       faultyProducts: {
-        where: { quantity: { gt: 0 }, status: { not: "RESOLVED" } },
+        where: returnableFaultyProductWhere,
         select: { id: true, quantity: true, reason: true, status: true, product: { select: { id: true, name: true, sku: true } } },
         orderBy: { createdAt: "desc" },
       },
@@ -130,8 +135,8 @@ async function create(userId, payload) {
   return prisma.$transaction(async (tx) => {
     const ids = payload.items.map((item) => Number(item.faultyProductId));
     if (new Set(ids).size !== ids.length) throw { status: 400, code: "DUPLICATE_FAULTY_ITEM", message: "Faulty products must be unique" };
-    const faulty = await tx.faultyProduct.findMany({ where: { id: { in: ids }, warehouseId } });
-    if (faulty.length !== payload.items.length) throw { status: 400, message: "Invalid faulty items" };
+    const faulty = await tx.faultyProduct.findMany({ where: { id: { in: ids }, warehouseId, ...returnableFaultyProductWhere } });
+    if (faulty.length !== payload.items.length) throw { status: 409, code: "FAULTY_PRODUCT_NOT_RETURNABLE", message: "Chỉ có thể trả sản phẩm đã được xác nhận lỗi nhà cung cấp và đang nằm trong kho lỗi" };
     const supplier = await tx.supplier.findFirst({ where: { id: Number(payload.supplierId), status: "ACTIVE" }, select: { id: true } });
     if (!supplier) throw { status: 400, code: "SUPPLIER_NOT_ACTIVE", message: "Nhà cung cấp không tồn tại hoặc đã ngừng hoạt động" };
     const supplierMap = await supplierIdsByProduct(tx, [...new Set(faulty.map((item) => item.productId))], supplier.id);
@@ -149,6 +154,15 @@ async function create(userId, payload) {
       const source = faulty.find((row) => row.id === Number(request.faultyProductId));
       if (Number(request.quantity) > Number(source.quantity)) throw { status: 409, code: "FAULTY_RETURN_QUANTITY_EXCEEDED", message: "S\u1ed1 l\u01b0\u1ee3ng tr\u1ea3 v\u01b0\u1ee3t qu\u00e1 s\u1ed1 l\u01b0\u1ee3ng s\u1ea3n ph\u1ea9m l\u1ed7i" };
     }
+    const requestedByProduct = payload.items.reduce((result, request) => {
+      const source = faulty.find((row) => row.id === Number(request.faultyProductId));
+      result.set(source.productId, Number(result.get(source.productId) || 0) + Number(request.quantity));
+      return result;
+    }, new Map());
+    const inventoryRows = await tx.inventory.findMany({ where: { warehouseId, productId: { in: [...requestedByProduct.keys()] } }, select: { productId: true, faultyQuantity: true } });
+    const faultyQuantityByProduct = new Map(inventoryRows.map((row) => [row.productId, Number(row.faultyQuantity)]));
+    const unavailableProduct = [...requestedByProduct].find(([productId, quantity]) => Number(faultyQuantityByProduct.get(productId) || 0) < quantity);
+    if (unavailableProduct) throw { status: 409, code: "FAULTY_INVENTORY_NOT_READY", message: "Sản phẩm chưa có đủ số lượng trong kho lỗi để tạo phiếu trả nhà cung cấp" };
     const created = await tx.supplierReturnCase.create({ data: { code: `SRN-${Date.now()}`, supplierId: payload.supplierId, warehouseId, requestedBy: Number(userId), reason: payload.reason, note: payload.note, items: { create: payload.items.map((request) => { const source = faulty.find((row) => row.id === Number(request.faultyProductId)); return { faultyProductId: source.id, productId: source.productId, quantity: request.quantity }; }) }, history: { create: { toStatus: "DRAFT", changedBy: Number(userId), note: payload.note } } }, include });
     return withCaseDetails(tx, created);
   }, { isolationLevel: "Serializable" });
@@ -159,10 +173,10 @@ async function packFaultyItems(tx, supplierReturn, actorId) {
     if (!item.faultyProductId || item.customerProductHoldingId) continue;
     const packedMovement = await tx.inventoryTransaction.findFirst({ where: { faultyProductId: item.faultyProductId, type: "SUPPLIER_RETURN" }, select: { id: true } });
     if (packedMovement) continue;
-    const faulty = await tx.faultyProduct.findUnique({ where: { id: item.faultyProductId } });
-    if (!faulty || faulty.quantity < item.quantity) throw { status: 409, code: "FAULTY_STOCK_CHANGED", message: "Faulty stock changed before packing" };
+    const faulty = await tx.faultyProduct.findUnique({ where: { id: item.faultyProductId }, select: { id: true, quantity: true } });
+    if (!faulty || faulty.quantity < item.quantity) throw { status: 409, code: "FAULTY_STOCK_CHANGED", message: "Số lượng sản phẩm lỗi đã thay đổi, vui lòng làm mới và kiểm tra lại phiếu" };
     const inventory = await tx.inventory.updateMany({ where: { warehouseId: supplierReturn.warehouseId, productId: item.productId, faultyQuantity: { gte: item.quantity } }, data: { faultyQuantity: { decrement: item.quantity } } });
-    if (inventory.count !== 1) throw { status: 409, code: "FAULTY_INVENTORY_CHANGED", message: "Faulty inventory changed before packing" };
+    if (inventory.count !== 1) throw { status: 409, code: "FAULTY_INVENTORY_CHANGED", message: "Số lượng kho lỗi đã thay đổi, vui lòng làm mới và kiểm tra lại phiếu" };
     await tx.faultyProduct.update({
       where: { id: faulty.id },
       data: {
@@ -256,10 +270,10 @@ async function action(userId, id, name, payload = {}) {
       "supervisor-approve": [ROLES.OPERATIONS_MANAGER, "Supervisor đã duyệt trả hàng lỗi", `${supplierReturn.code} chờ Operations tiếp nhận`, "/admin/operations"],
       "ops-review": [ROLES.OPERATIONS_MANAGER, "Operations đang kiểm tra hồ sơ trả NCC", `${supplierReturn.code} đã được Operations tiếp nhận`, "/admin/operations"],
       "submit-bod": [ROLES.BOD, "Operations trình duyệt trả hàng NCC", `${supplierReturn.code} chờ BOD phê duyệt`, "/admin/bod"],
-      "bod-approve": [ROLES.WAREHOUSE_STAFF, "BOD đã duyệt trả hàng NCC", `${supplierReturn.code} đã được duyệt, Warehouse chuẩn bị đóng gói`, "/staff/warehouse-staff"],
-      "supervisor-reject": [ROLES.WAREHOUSE_STAFF, "Supervisor trả lại đề nghị trả NCC", `${supplierReturn.code} cần Warehouse chỉnh sửa`, "/staff/warehouse-staff"],
-      "ops-reject": [ROLES.WAREHOUSE_STAFF, "Operations trả lại hồ sơ trả NCC", `${supplierReturn.code} cần Warehouse chỉnh sửa`, "/staff/warehouse-staff"],
-      "bod-reject": [ROLES.WAREHOUSE_STAFF, "BOD từ chối hồ sơ trả NCC", `${supplierReturn.code} cần Warehouse xem lại`, "/staff/warehouse-staff"],
+      "bod-approve": [ROLES.WAREHOUSE_STAFF, "BOD đã duyệt trả hàng NCC", `${supplierReturn.code} đã được duyệt, Warehouse chuẩn bị đóng gói`, "/staff/warehouse-staff?section=repairs&view=supplierReturn&supplier-return=tracking"],
+      "supervisor-reject": [ROLES.WAREHOUSE_STAFF, "Supervisor trả lại đề nghị trả NCC", `${supplierReturn.code} cần Warehouse chỉnh sửa`, "/staff/warehouse-staff?section=repairs&view=supplierReturn&supplier-return=tracking"],
+      "ops-reject": [ROLES.WAREHOUSE_STAFF, "Operations trả lại hồ sơ trả NCC", `${supplierReturn.code} cần Warehouse chỉnh sửa`, "/staff/warehouse-staff?section=repairs&view=supplierReturn&supplier-return=tracking"],
+      "bod-reject": [ROLES.WAREHOUSE_STAFF, "BOD từ chối hồ sơ trả NCC", `${supplierReturn.code} cần Warehouse xem lại`, "/staff/warehouse-staff?section=repairs&view=supplierReturn&supplier-return=tracking"],
     }[name];
     if (notification) await notifyRole(tx, { roleName: notification[0], branchId: warehouse?.branchId, title: notification[1], message: notification[2], entityType: "SUPPLIER_RETURN_CASE", entityId: supplierReturn.id, actionUrl: notification[3], metadata: { action: name, fromStatus: supplierReturn.status, toStatus: nextStatus, changedBy: Number(userId) } });
     const updated = await tx.supplierReturnCase.findUnique({ where: { id: supplierReturn.id }, include });
