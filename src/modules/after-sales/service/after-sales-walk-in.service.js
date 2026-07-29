@@ -36,13 +36,13 @@ async function listWalkInCustomerOrders(userId, customerId) {
   if (!customer) throw { status: 404, code: "CUSTOMER_NOT_FOUND", message: "Customer not found" };
   const paidStatuses = ["SUCCEEDED", "PARTIALLY_REFUNDED"];
   const [onlineOrders, posOrders] = await Promise.all([
-    prisma.order.findMany({ where: { customerId: customer.id, status: "DELIVERED", OR: [{ paymentMethod: "COD" }, { payments: { some: { status: { in: paidStatuses } } } }] }, select: { id: true, code: true, status: true, totalAmount: true, deliveredAt: true, createdAt: true, branch: { select: { id: true, name: true } }, items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } } } } }, orderBy: { deliveredAt: "desc" } }),
-    prisma.posOrder.findMany({ where: { customerId: customer.id, status: "COMPLETED", payments: { some: { status: { in: paidStatuses } } } }, select: { id: true, status: true, totalAmount: true, createdAt: true, branch: { select: { id: true, name: true } }, items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } } } } }, orderBy: { createdAt: "desc" } }),
+    prisma.order.findMany({ where: { customerId: customer.id, status: "DELIVERED", OR: [{ paymentMethod: "COD" }, { payments: { some: { status: { in: paidStatuses } } } }] }, select: { id: true, code: true, status: true, totalAmount: true, deliveredAt: true, createdAt: true, branch: { select: { id: true, name: true } }, items: { select: { id: true, productId: true, quantity: true, price: true, warrantyMonthsAtPurchase: true, product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } } } } }, orderBy: { deliveredAt: "desc" } }),
+    prisma.posOrder.findMany({ where: { customerId: customer.id, status: "COMPLETED", payments: { some: { status: { in: paidStatuses } } } }, select: { id: true, status: true, totalAmount: true, createdAt: true, branch: { select: { id: true, name: true } }, items: { select: { id: true, productId: true, quantity: true, price: true, warrantyMonthsAtPurchase: true, product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } } } } }, orderBy: { createdAt: "desc" } }),
   ]);
   const mapOrder = (sourceType, order) => {
     const completedAt = sourceType === "ONLINE" ? order.deliveredAt || order.createdAt : order.createdAt;
     return { sourceType, id: order.id, code: sourceType === "ONLINE" ? order.code : `POS-${order.id}`, status: order.status, totalAmount: Number(order.totalAmount), completedAt, branch: order.branch, items: order.items.map((item) => {
-      const coverage = buildWarrantyCoverage(completedAt, item.product.warrantyMonths ?? 24);
+      const coverage = buildWarrantyCoverage(completedAt, item.warrantyMonthsAtPurchase ?? item.product.warrantyMonths ?? 24);
       return { ...item, price: Number(item.price), deviceUnits: listDeviceUnits(sourceType, item), coverage: { ...coverage, mainDevice: { ...coverage.mainDevice, daysRemaining: Math.ceil((new Date(coverage.mainDevice.expiresAt).getTime() - Date.now()) / 86_400_000) } } };
     }) };
   };

@@ -728,14 +728,15 @@ model PosOrder {
 }
 
 model PosOrderItem {
-  id         Int             @id @default(autoincrement())
-  posOrderId Int             @map("pos_order_id")
-  productId  Int             @map("product_id")
-  quantity   Int
-  price      Decimal         @db.Decimal(15, 2)
-  posOrder   PosOrder        @relation(fields: [posOrderId], references: [id], onDelete: Cascade)
-  product    Product         @relation(fields: [productId], references: [id])
-  serials    ProductSerial[]
+  id                        Int             @id @default(autoincrement())
+  posOrderId                Int             @map("pos_order_id")
+  productId                 Int             @map("product_id")
+  quantity                  Int
+  price                     Decimal         @db.Decimal(15, 2)
+  warrantyMonthsAtPurchase  Int             @map("warranty_months_at_purchase")
+  posOrder                  PosOrder        @relation(fields: [posOrderId], references: [id], onDelete: Cascade)
+  product                   Product         @relation(fields: [productId], references: [id])
+  serials                   ProductSerial[]
 
   @@map("pos_order_items")
 }
@@ -804,17 +805,18 @@ model Order {
 }
 
 model OrderItem {
-  id                Int                   @id @default(autoincrement())
-  orderId           Int                   @map("order_id")
-  productId         Int                   @map("product_id")
-  quantity          Int
-  price             Decimal               @db.Decimal(15, 2)
-  proposedQuantity  Int                   @default(0) @map("proposed_quantity")
-  allocatedQuantity Int                   @default(0) @map("allocated_quantity")
-  order             Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product           Product               @relation(fields: [productId], references: [id])
-  allocations       InventoryAllocation[]
-  serials           ProductSerial[]
+  id                        Int                   @id @default(autoincrement())
+  orderId                   Int                   @map("order_id")
+  productId                 Int                   @map("product_id")
+  quantity                  Int
+  price                     Decimal               @db.Decimal(15, 2)
+  warrantyMonthsAtPurchase  Int                   @map("warranty_months_at_purchase")
+  proposedQuantity          Int                   @default(0) @map("proposed_quantity")
+  allocatedQuantity         Int                   @default(0) @map("allocated_quantity")
+  order                     Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product                   Product               @relation(fields: [productId], references: [id])
+  allocations               InventoryAllocation[]
+  serials                   ProductSerial[]
 
   @@map("order_items")
 }

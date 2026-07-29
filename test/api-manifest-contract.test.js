@@ -177,7 +177,7 @@ test("API manifest is deterministic and exposes traceable operations", () => {
     operationsById[
       "support.storefront.tickets.getByReference"
     ].auth,
-    "permission:warranty.read_self",
+    "customer",
   );
   assert.equal(
     operationsById[

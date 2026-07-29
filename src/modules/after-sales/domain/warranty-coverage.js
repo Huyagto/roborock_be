@@ -14,8 +14,16 @@ function coverageStatus(expiresAt, now = new Date()) {
   return new Date(expiresAt) >= now ? "ACTIVE" : "EXPIRED";
 }
 
+function resolveMainDeviceWarrantyMonths(snapshotMonths, currentProductMonths = 24) {
+  const fallback = Number(currentProductMonths);
+  const fallbackMonths = Number.isInteger(fallback) && fallback >= 0 ? fallback : 24;
+  if (snapshotMonths === null || snapshotMonths === undefined || snapshotMonths === "") return fallbackMonths;
+  const snapshot = Number(snapshotMonths);
+  return Number.isInteger(snapshot) && snapshot >= 0 ? snapshot : fallbackMonths;
+}
+
 function buildWarrantyCoverage(purchaseAt, mainDeviceMonths = 24, now = new Date()) {
-  const normalizedMainDeviceMonths = Number(mainDeviceMonths ?? 24);
+  const normalizedMainDeviceMonths = resolveMainDeviceWarrantyMonths(mainDeviceMonths);
   const exchangeExpiresAt = addDays(purchaseAt, 15);
   const mainDeviceExpiresAt = normalizedMainDeviceMonths > 0
     ? addMonths(purchaseAt, normalizedMainDeviceMonths)
@@ -30,4 +38,4 @@ function buildWarrantyCoverage(purchaseAt, mainDeviceMonths = 24, now = new Date
   };
 }
 
-export { addDays, addMonths, buildWarrantyCoverage, coverageStatus };
+export { addDays, addMonths, buildWarrantyCoverage, coverageStatus, resolveMainDeviceWarrantyMonths };

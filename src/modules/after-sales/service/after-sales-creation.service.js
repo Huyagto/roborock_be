@@ -20,8 +20,18 @@ function addBusinessDays(startAt, days) {
   return result;
 }
 
-function assertWarranty(product, componentType, startAt) {
-  const months = componentType === "BATTERY" ? 12 : componentType === "ACCESSORY" ? 6 : Number(product?.warrantyMonths ?? 24);
+function getMainDeviceWarrantyMonths(item) {
+  const value = item?.warrantyMonthsAtPurchase ?? item?.product?.warrantyMonths ?? 24;
+  const months = Number(value);
+  return Number.isInteger(months) && months >= 0 ? months : 24;
+}
+
+function assertWarranty(item, componentType, startAt) {
+  const months = componentType === "BATTERY"
+    ? 12
+    : componentType === "ACCESSORY"
+      ? 6
+      : getMainDeviceWarrantyMonths(item);
   if (!months) throw { status: 400, code: "WARRANTY_NOT_AVAILABLE", message: "Product has no active warranty policy" };
   const expiresAt = new Date(startAt); expiresAt.setMonth(expiresAt.getMonth() + months);
   return { componentType, warrantyMonths: months, warrantyStartedAt: new Date(startAt).toISOString(), warrantyExpiresAt: expiresAt.toISOString(), warrantyStatus: expiresAt >= new Date() ? "ACTIVE" : "EXPIRED" };
@@ -66,7 +76,7 @@ async function create(userId, payload) {
     const duplicate = await prisma.afterSalesCase.findFirst({ where: { serialNumber: deviceCode, status: { notIn: terminalStatuses } } });
     if (duplicate) throw { status: 409, code: "DEVICE_ALREADY_IN_ACTIVE_CASE", message: "Thiết bị này đang thuộc một yêu cầu hậu mãi chưa hoàn tất" };
   }
-  const warranty = payload.type === "WARRANTY" ? assertWarranty(item.product, payload.componentType, warrantyStart) : {};
+  const warranty = payload.type === "WARRANTY" ? assertWarranty(item, payload.componentType, warrantyStart) : {};
   const now = new Date();
   return prisma.$transaction(async (tx) => {
     const lockedClaim = await tx.afterSalesCase.aggregate({ where: { ...itemFilter, status: { notIn: terminalStatuses } }, _sum: { requestedQuantity: true } });

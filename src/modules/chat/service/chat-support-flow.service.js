@@ -178,7 +178,7 @@ async function handleStructuredSupportFlow({ user, session, message }) {
         await updateFlow(session, "EXISTING_CASE", { ...state, serialNumber: selectedDevice.deviceCode, activeCaseId: activeCase.id });
         return buildExistingAfterSalesDraft(activeCase);
       }
-      const start = order.deliveredAt || order.updatedAt; const end = new Date(start); end.setMonth(end.getMonth() + Number(item.product.warrantyMonths || 24)); const coverage = end >= new Date() ? "ACTIVE" : "EXPIRED";
+      const start = order.deliveredAt || order.updatedAt; const end = new Date(start); end.setMonth(end.getMonth() + Number(item.warrantyMonthsAtPurchase ?? item.product.warrantyMonths ?? 24)); const coverage = end >= new Date() ? "ACTIVE" : "EXPIRED";
       const next = { ...state, orderItemId: item.id, productId: item.productId, productName: item.product.name, serialNumber: selectedDevice.deviceCode, warrantyStatus: coverage, warrantyStartDate: new Date(start).toISOString(), warrantyEndDate: end.toISOString() };
       await updateFlow(session, "ISSUE", next);
       return { answer: `${item.product.name}\nMã thiết bị: ${selectedDevice.deviceCode}\nBắt đầu bảo hành: ${new Date(start).toLocaleDateString("vi-VN")}\nHết hạn: ${end.toLocaleDateString("vi-VN")}\nTrạng thái: ${coverage === "ACTIVE" ? "Còn bảo hành" : "Đã hết bảo hành"}\n\nSản phẩm đang gặp vấn đề nào?`, actions: ["Không lên nguồn", "Không hút bụi", "Không quay về dock", "Báo mã lỗi", "Không kết nối ứng dụng", "Tiếng động bất thường", "Dock không hoạt động", "Vấn đề khác"].map((label, index) => quick(`issue-${index}`, label)), sources: [], escalate: false };

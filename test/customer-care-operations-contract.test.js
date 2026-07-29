@@ -9,6 +9,10 @@ import customerCareRouter from "../src/modules/customer-care/routes/customer-car
 import {
   customerCareTicketCreateBodySchema,
 } from "../src/modules/customer-care/validation/customer-care-operations.validation.js";
+import {
+  filterTicketsForRole,
+} from "../src/modules/customer-care/domain/customer-care.policy.js";
+import { ROLES } from "../src/shared/constants/roles.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 
@@ -89,6 +93,19 @@ test("POS customer ticket validation keeps required context", () => {
     }),
     /Customer is required|POS ticket type/,
   );
+});
+
+test("service staff sees every non-technical customer support request", () => {
+  const visible = filterTicketsForRole(ROLES.CUSTOMER_SERVICE_STAFF, [
+    { id: 1, type: "GENERAL" },
+    { id: 2, type: "ORDER_SUPPORT" },
+    { id: 3, type: "FEEDBACK" },
+    { id: 4, type: "COMPLAINT" },
+    { id: 5, type: "PRODUCT_FAULT" },
+    { id: 6, type: "WARRANTY" },
+  ]);
+
+  assert.deepEqual(visible.map((ticket) => ticket.id), [1, 2, 3, 4]);
 });
 
 test("customer-care production module avoids workbench god barrels", async () => {

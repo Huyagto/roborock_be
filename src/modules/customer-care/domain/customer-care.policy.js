@@ -77,7 +77,9 @@ function normalizeTicket(ticket) {
 
 function filterTicketsForRole(roleName, tickets) {
   if (roleName === ROLES.CUSTOMER_SERVICE_STAFF) {
-    return tickets.filter((ticket) => ticket.type === "COMPLAINT");
+    return tickets.filter((ticket) =>
+      ["GENERAL", "ORDER_SUPPORT", "FEEDBACK", "COMPLAINT"].includes(ticket.type),
+    );
   }
   if (roleName === ROLES.TECHNICAL_STAFF) {
     return tickets.filter((ticket) =>
