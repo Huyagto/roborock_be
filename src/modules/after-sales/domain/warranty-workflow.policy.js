@@ -20,11 +20,11 @@ const WARRANTY_INSPECTION_CHECKS = Object.freeze([
 ]);
 
 function resolveInspectionStatus({ result, warrantyStatus, selectedFaultCodes = [] }) {
-  if (!RESULT_STATUS[result]) throw new Error("Unsupported warranty inspection result");
-  if (result !== "NO_FAULT_FOUND" && !selectedFaultCodes.length) throw new Error("At least one fault code is required");
-  if (result === "WARRANTY_ELIGIBLE" && warrantyStatus !== "ACTIVE") throw new Error("Expired product is not warranty eligible");
-  if (result === "OUT_OF_WARRANTY_SUPPLIER_RETURN" && warrantyStatus !== "EXPIRED") throw new Error("Out-of-warranty supplier return requires expired coverage");
-  if (result === "OUT_OF_WARRANTY_PAID_REPAIR" && warrantyStatus !== "EXPIRED") throw new Error("Paid external repair requires expired coverage");
+  if (!RESULT_STATUS[result]) throw new Error("Kết luận kiểm tra không hợp lệ");
+  if (result !== "NO_FAULT_FOUND" && !selectedFaultCodes.length) throw new Error("Cần chọn ít nhất một lỗi phát hiện");
+  if (result === "WARRANTY_ELIGIBLE" && warrantyStatus !== "ACTIVE") throw new Error("Sản phẩm đã hết bảo hành nên không thể kết luận đổi máy bảo hành");
+  if (result === "OUT_OF_WARRANTY_SUPPLIER_RETURN" && warrantyStatus !== "EXPIRED") throw new Error("Sản phẩm còn bảo hành nên không thể chuyển theo luồng gửi nhà cung cấp ngoài bảo hành");
+  if (result === "OUT_OF_WARRANTY_PAID_REPAIR" && warrantyStatus !== "EXPIRED") throw new Error("Sản phẩm còn bảo hành nên không thể đề xuất sửa có phí");
   return RESULT_STATUS[result];
 }
 
