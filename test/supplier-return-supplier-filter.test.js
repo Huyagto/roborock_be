@@ -20,9 +20,21 @@ test("supplier return details include product and faulty item information", () =
   assert.match(service, /faultyProduct: faultyProductById\.get\(item\.faultyProductId\)/);
 });
 
+test("supplier return history includes the actor name and role", () => {
+  assert.match(service, /actorIds/);
+  assert.match(service, /role: \{ select: \{ name: true \} \}/);
+  assert.match(service, /actor: actorById\.get\(entry\.changedBy\)/);
+});
+
 test("supplier return candidates exclude faulty products already linked to a return", () => {
   assert.match(service, /linkedFaultyProductIds/);
   assert.match(service, /availableFaultyProducts = warehouse\.faultyProducts\.filter/);
+});
+
+test("supplier return candidates include unresolved faulty stock with inventory", () => {
+  assert.match(service, /status: \{ not: "RESOLVED" \}/);
+  assert.match(service, /FAULTY_PRODUCT_NOT_RETURNABLE/);
+  assert.match(service, /FAULTY_INVENTORY_NOT_READY/);
 });
 
 test("supplier return creation rejects a faulty product already used by another case", () => {
