@@ -1,6 +1,7 @@
 import * as repo from "@/modules/access-management/repository/access-management.repository.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
 import { ROLES } from "@/shared/constants/roles.js";
+import { invalidatePrefix, remember } from "@/shared/cache/memory-cache.js";
 
 import {
   branchDto,
@@ -8,7 +9,7 @@ import {
 } from "./access-management.helpers.js";
 
 async function listBranches() {
-  const branches = await repo.listBranchesDetailed();
+  const branches = await remember("access:branches", () => repo.listBranchesDetailed(), 30_000, 60_000);
   return branches.map(branchDto);
 }
 
@@ -46,6 +47,7 @@ async function createBranch(payload, actor) {
   await validateBranchManager(branchData.managerId);
 
   const createdBranch = await repo.createBranch(branchData);
+  invalidatePrefix("access:branches");
   await recordAudit({
     userId: actor?.userId,
     module: "access-management",
@@ -65,6 +67,7 @@ async function updateBranch(id, payload, actor) {
   const branchData = branchPayloadDto(payload);
   await validateBranchManager(branchData.managerId, id);
   const updatedBranch = await repo.updateBranch(id, branchData);
+  invalidatePrefix("access:branches");
   await recordAudit({
     userId: actor?.userId,
     module: "access-management",

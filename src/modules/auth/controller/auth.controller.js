@@ -82,6 +82,15 @@ async function register(req, res, next) {
   }
 }
 
+async function requestRegistrationOtp(req, res, next) {
+  try {
+    const result = await service.requestRegistrationOtp(req.validated);
+    return success(res, 200, "Mã OTP đăng ký đã được gửi.", result);
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function loginCustomer(req, res, next) {
   try {
     const result = await service.loginAs("customer", req.validated, requestMeta(req));
@@ -227,6 +236,15 @@ async function changePassword(req, res, next) {
     next(err);
   }
 }
+
+async function requestChangePasswordOtp(req, res, next) {
+  try {
+    const result = await service.requestChangePasswordOtp(req.user.id);
+    return success(res, 200, "Mã OTP đổi mật khẩu đã được gửi.", result);
+  } catch (err) {
+    next(err);
+  }
+}
 async function googleLogin(req, res, next) {
   try {
    
@@ -258,6 +276,7 @@ async function resetPassword(req, res, next) {
 
 export {
   register,
+  requestRegistrationOtp,
   login,
   loginCustomer,
   loginStaff,
@@ -269,6 +288,7 @@ export {
   permissions,
   events,
   changePassword,
+  requestChangePasswordOtp,
   googleLogin,
   forgotPassword,
   resetPassword,

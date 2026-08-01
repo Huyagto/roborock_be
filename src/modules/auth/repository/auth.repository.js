@@ -1,6 +1,7 @@
 import prisma from "@/config/prisma.js";
 
 const userWithAccess = {
+  profiles: true,
   role: {
     include: {
       permissions: {
@@ -19,6 +20,13 @@ async function findUserByEmail(email) {
 
 async function findUserById(id) {
   return prisma.user.findUnique({ where: { id }, include: userWithAccess });
+}
+
+async function findUserByPhone(phone) {
+  return prisma.user.findFirst({
+    where: { profiles: { some: { phone } } },
+    include: userWithAccess,
+  });
 }
 
 async function findRoleByName(name) {
@@ -125,6 +133,7 @@ async function consumePasswordResetCode(id, usedAt, client = prisma) {
 export {
   findUserByEmail,
   findUserById,
+  findUserByPhone,
   findRoleByName,
   findOAuthAccount,
   upsertOAuthAccount,

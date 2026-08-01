@@ -68,6 +68,11 @@ async function loadAccessService({ repoOverrides = {}, events = {} } = {}) {
     "@/modules/access-management/repository/access-management.repository.js": repo,
     bcryptjs: { default: { hash: async (value) => `hashed:${value}` } },
     "@/config/env.js": { default: { BCRYPT_SALT_ROUNDS: 10 } },
+    "@/shared/cache/memory-cache.js": {
+      invalidate: () => undefined,
+      invalidatePrefix: () => undefined,
+      remember: async (_key, compute) => compute(),
+    },
     "node:fs/promises": {
       mkdir: async () => null,
       readFile: async () => "{}",

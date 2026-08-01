@@ -36,6 +36,9 @@ async function loadAuthService({ bcrypt = {}, repo = {} } = {}) {
       },
     },
     "@/modules/auth/repository/auth.repository.js": repo,
+    "@/shared/cache/memory-cache.js": {
+      remember: async (_key, compute) => compute(),
+    },
     "google-auth-library": {
       OAuth2Client: class OAuth2Client {
         async verifyIdToken() {
@@ -56,6 +59,9 @@ async function loadAuthService({ bcrypt = {}, repo = {} } = {}) {
     },
     "@/shared/services/mail.service.js": {
       sendPasswordResetCode: async () => undefined,
+    },
+    "@/shared/services/sms.service.js": {
+      sendOtpSms: async () => true,
     },
     "@/shared/redis/redis-store.js": {
       executeRedis: async () => ({ ok: false, value: null }),

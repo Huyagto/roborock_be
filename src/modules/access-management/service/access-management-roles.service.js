@@ -2,6 +2,7 @@ import * as repo from "@/modules/access-management/repository/access-management.
 import { publishToRole } from "@/shared/realtime/event-bus.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
 import { ROLE_VALUES, ROLES } from "@/shared/constants/roles.js";
+import { invalidatePrefix, remember } from "@/shared/cache/memory-cache.js";
 
 import {
   isRemovedPermission,
@@ -11,7 +12,7 @@ import {
 } from "./access-management.helpers.js";
 
 async function listRoles() {
-  const roles = await repo.listRoles();
+  const roles = await remember("access:roles", () => repo.listRoles(), 60_000, 120_000);
   return roles
     .filter((role) => !isRemovedRole(role.name))
     .map(roleDto)
@@ -39,6 +40,8 @@ async function createRole({ name }, actor) {
   if (existed) throw { status: 409, message: "Role already exists", code: "CONFLICT" };
 
   const createdRole = await repo.createRole({ name: normalizedName });
+  invalidatePrefix("access:roles");
+  invalidatePrefix("auth:access:");
   await recordAudit({
     userId: actor?.userId,
     module: "access-management",
@@ -154,6 +157,8 @@ async function replaceRolePermissions(roleId, { permissions }, actor) {
     roleId,
     foundPermissions.map((permission) => permission.id),
   );
+  invalidatePrefix("access:roles");
+  invalidatePrefix("auth:access:");
 
   publishToRole(
     nextRole.name,

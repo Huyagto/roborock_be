@@ -4,6 +4,7 @@ import * as repo from "@/modules/auth/repository/auth.repository.js";
 import env from "@/config/env.js";
 import { sendPasswordResetCode } from "@/shared/services/mail.service.js";
 import { executeRedis } from "@/shared/redis/redis-store.js";
+import { consumePhoneOtp, requestPhoneOtp } from "./auth-phone-otp.service.js";
 
 const RESET_CODE_TTL_MS = Number(env.PASSWORD_RESET_CODE_TTL_MS || 10 * 60 * 1000);
 const RESET_CODE_MAX_ATTEMPTS = Number(env.PASSWORD_RESET_MAX_ATTEMPTS || 5);
@@ -49,7 +50,15 @@ async function clearCachedResetCode(userId) {
   await executeRedis((redis) => redis.del([resetCodeKey(userId), resetAttemptsKey(userId)]));
 }
 
-async function changePassword(userId, { oldPassword, newPassword }) {
+async function requestChangePasswordOtp(userId) {
+  const user = await repo.findUserById(Number(userId));
+  if (!user || user.deletedAt) throw { status: 404, message: "Không tìm thấy tài khoản." };
+  const phone = user.profiles?.find((profile) => profile.isDefault)?.phone || user.profiles?.[0]?.phone;
+  if (!phone) throw { status: 400, code: "PHONE_REQUIRED", message: "Tài khoản chưa có số điện thoại để nhận OTP." };
+  return requestPhoneOtp({ phone, purpose: "change-password" });
+}
+
+async function changePassword(userId, { oldPassword, newPassword, otpCode }) {
   const user = await repo.findUserById(Number(userId));
   if (!user || user.deletedAt) {
     throw { status: 404, message: "User not found" };
@@ -63,6 +72,10 @@ async function changePassword(userId, { oldPassword, newPassword }) {
   if (!ok) {
     throw { status: 400, message: "Current password is incorrect" };
   }
+
+  const phone = user.profiles?.find((profile) => profile.isDefault)?.phone || user.profiles?.[0]?.phone;
+  if (!phone) throw { status: 400, code: "PHONE_REQUIRED", message: "Tài khoản chưa có số điện thoại để xác thực OTP." };
+  await consumePhoneOtp({ phone, purpose: "change-password", code: otpCode });
 
   const hashed = await bcrypt.hash(newPassword, Number(env.BCRYPT_SALT_ROUNDS));
   await repo.updateUser(user.id, { password: hashed });
@@ -135,6 +148,7 @@ async function resetPassword({ email, code, newPassword }) {
 
 export {
   changePassword,
+  requestChangePasswordOtp,
   forgotPassword,
   resetPassword,
 };

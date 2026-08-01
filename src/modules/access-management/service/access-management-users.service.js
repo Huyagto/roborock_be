@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import env from "@/config/env.js";
 import { publishToUser } from "@/shared/realtime/event-bus.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
+import { invalidate, invalidatePrefix } from "@/shared/cache/memory-cache.js";
 import {
   LEVEL_1_ROLE_VALUES,
   ROLES,
@@ -13,6 +14,14 @@ import {
   isRemovedRole,
   userDto,
 } from "./access-management.helpers.js";
+
+function invalidateUserCaches(userId) {
+  invalidatePrefix("access:users:");
+  if (userId) {
+    invalidate(`auth:user:${Number(userId)}`);
+    invalidate(`auth:access:${Number(userId)}`);
+  }
+}
 
 async function validateSingleBranchAssignmentForRole(roleName, branchIds = []) {
   const uniqueBranchIds = [...new Set((branchIds || []).map(Number).filter(Boolean))];
@@ -123,6 +132,7 @@ async function updateUserRole(userId, { roleId }, actor) {
   ensureActorCanManageUser(actor, currentUser);
   await ensureSystemAdminContinuity({ actor, targetUser: currentUser, nextRoleName: role.name });
   const user = await repo.updateUserRole(userId, roleId);
+  invalidateUserCaches(user.id);
   publishToUser(
     user.id,
     "role.changed",
@@ -166,6 +176,7 @@ async function createUser(payload, actor) {
   if (validatedBranchIds.length) {
     createdUser = await repo.replaceUserBranches(createdUser.id, validatedBranchIds);
   }
+  invalidateUserCaches(createdUser.id);
 
   await recordAudit({
     userId: actor?.userId,
@@ -200,6 +211,7 @@ async function updateUserProfile(userId, payload, actor) {
   }
 
   const updatedUser = await repo.updateUserProfile(userId, data);
+  invalidateUserCaches(updatedUser.id);
 
   publishToUser(
     updatedUser.id,
@@ -227,6 +239,7 @@ async function replaceUserBranches(userId, { branchIds }, actor) {
   ensureActorCanManageUser(actor, user);
   const validatedBranchIds = await validateSingleBranchAssignmentForRole(user.role?.name, branchIds || []);
   const updatedUser = await repo.replaceUserBranches(userId, validatedBranchIds);
+  invalidateUserCaches(updatedUser.id);
   await recordAudit({
     userId: actor?.userId,
     module: "access-management",

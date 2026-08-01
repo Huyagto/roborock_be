@@ -1,4 +1,4 @@
-export { register } from "./internal/auth-registration.service.js";
+export { register, requestRegistrationOtp } from "./internal/auth-registration.service.js";
 export {
   login,
   loginAs,
@@ -10,6 +10,7 @@ export { loginWithGoogle } from "./internal/auth-google.service.js";
 export { getCurrentUser } from "./internal/auth-user.service.js";
 export {
   changePassword,
+  requestChangePasswordOtp,
   forgotPassword,
   resetPassword,
 } from "./internal/auth-password.service.js";

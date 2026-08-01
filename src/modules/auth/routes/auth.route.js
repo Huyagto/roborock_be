@@ -6,8 +6,10 @@ import { authMiddleware, createRateLimiter, validate } from "@/middleware/index.
 const router = express.Router();
 const loginLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 15, code: "AUTH_RATE_LIMITED" });
 const recoveryLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 8, code: "RECOVERY_RATE_LIMITED" });
+const otpLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 8, code: "OTP_RATE_LIMITED" });
 
 // Register
+router.post('/register/request-otp', otpLimiter, validate(validation.registrationOtpSchema), controller.requestRegistrationOtp);
 router.post('/register', validate(validation.registerSchema), controller.register);
 
 router.post('/login', loginLimiter, validate(validation.loginSchema), controller.login);
@@ -32,6 +34,7 @@ router.patch(
   validate(validation.changePasswordSchema),
   controller.changePassword
 );
+router.post('/change-password/request-otp', authMiddleware, otpLimiter, controller.requestChangePasswordOtp);
 router.post("/google", loginLimiter, validate(validation.googleLoginSchema), controller.googleLogin);
 router.post('/forgot-password', recoveryLimiter, validate(validation.forgotPasswordSchema), controller.forgotPassword);
 router.post('/reset-password', recoveryLimiter, validate(validation.resetPasswordSchema), controller.resetPassword);

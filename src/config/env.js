@@ -14,6 +14,7 @@ if (configuredCorsOrigins.includes("*")) {
 }
 
 const env = {
+  NODE_ENV: process.env.NODE_ENV || "development",
   PORT: process.env.PORT || 5000,
   CORS_ORIGINS: configuredCorsOrigins.length
     ? configuredCorsOrigins
@@ -27,6 +28,13 @@ const env = {
   REDIS_REALTIME_CHANNEL: process.env.REDIS_REALTIME_CHANNEL || "roborock:realtime:v1",
   PASSWORD_RESET_CODE_TTL_MS: Number(process.env.PASSWORD_RESET_CODE_TTL_MS || 10 * 60 * 1000),
   PASSWORD_RESET_MAX_ATTEMPTS: Number(process.env.PASSWORD_RESET_MAX_ATTEMPTS || 5),
+  OTP_TTL_MS: Number(process.env.OTP_TTL_MS || 5 * 60 * 1000),
+  OTP_MAX_ATTEMPTS: Number(process.env.OTP_MAX_ATTEMPTS || 5),
+  OTP_RESEND_COOLDOWN_MS: Number(process.env.OTP_RESEND_COOLDOWN_MS || 60 * 1000),
+  OTP_DEVELOPMENT_CODE: process.env.OTP_DEVELOPMENT_CODE || "",
+  SMS_OTP_WEBHOOK_URL: process.env.SMS_OTP_WEBHOOK_URL || "",
+  SMS_OTP_WEBHOOK_TOKEN: process.env.SMS_OTP_WEBHOOK_TOKEN || "",
+  SMS_OTP_TIMEOUT_MS: Number(process.env.SMS_OTP_TIMEOUT_MS || 10_000),
   PAYMENT_RECONCILIATION_ENABLED: process.env.PAYMENT_RECONCILIATION_ENABLED !== "false",
   PAYMENT_RECONCILIATION_CRON: process.env.PAYMENT_RECONCILIATION_CRON || "*/10 * * * *",
 

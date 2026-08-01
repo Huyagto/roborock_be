@@ -1,6 +1,7 @@
 import { verifyAccessToken } from "@/config/jwt.js";
 import prisma from "@/config/prisma.js";
 import errorResponse from "@/shared/responses/error.js";
+import { remember } from "@/shared/cache/memory-cache.js";
 
 async function authMiddleware(req, res, next) {
   const auth = req.headers.authorization;
@@ -12,9 +13,10 @@ async function authMiddleware(req, res, next) {
   try {
     const token = auth.split(" ")[1];
     const payload = verifyAccessToken(token);
-    const user = await prisma.user.findFirst({
+    const userId = Number(payload.sub);
+    const user = await remember(`auth:access:${userId}`, () => prisma.user.findFirst({
       where: {
-        id: Number(payload.sub),
+        id: userId,
         status: "ACTIVE",
         deletedAt: null,
       },
@@ -32,7 +34,7 @@ async function authMiddleware(req, res, next) {
           select: { permission: { select: { key: true } } },
         },
       },
-    });
+    }), 5_000);
 
     if (!user) {
       return errorResponse(res, 401, "Invalid token");

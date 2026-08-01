@@ -4,6 +4,7 @@ const MAX_CACHE_ENTRIES = 500;
 
 const cacheStore = new Map();
 const pendingComputations = new Map();
+const cacheRevisions = new Map();
 
 function now() {
   return Date.now();
@@ -50,11 +51,15 @@ function startComputation(key, compute, ttlMs, staleTtlMs) {
   const pending = pendingComputations.get(key);
   if (pending) return pending;
 
+  const revision = cacheRevisions.get(key) || 0;
   const promise = Promise.resolve()
     .then(compute)
-    .then((value) => writeCache(key, value, ttlMs, staleTtlMs))
+    .then((value) => {
+      if ((cacheRevisions.get(key) || 0) !== revision) return value;
+      return writeCache(key, value, ttlMs, staleTtlMs);
+    })
     .finally(() => {
-      pendingComputations.delete(key);
+      if (pendingComputations.get(key) === promise) pendingComputations.delete(key);
     });
 
   pendingComputations.set(key, promise);
@@ -78,12 +83,21 @@ async function remember(key, compute, ttlMs = DEFAULT_TTL_MS, staleTtlMs = DEFAU
 }
 
 function invalidate(key) {
+  cacheRevisions.set(key, (cacheRevisions.get(key) || 0) + 1);
   cacheStore.delete(key);
   pendingComputations.delete(key);
 }
 
+function invalidatePrefix(prefix) {
+  const matchingKeys = new Set([...cacheStore.keys(), ...pendingComputations.keys()]);
+  for (const key of matchingKeys) {
+    if (key.startsWith(prefix)) invalidate(key);
+  }
+}
+
 export {
   invalidate,
+  invalidatePrefix,
   readCache,
   remember,
   writeCache,
