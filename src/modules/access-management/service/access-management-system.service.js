@@ -4,6 +4,7 @@ import path from "node:path";
 import { recordAudit } from "@/shared/audit/audit.service.js";
 import { readErrorLogs } from "@/shared/system/error-log.service.js";
 import { pagination } from "@/shared/utils/pagination.js";
+import { getOnlineUserIds } from "@/shared/realtime/event-bus.js";
 
 import {
   auditLogDto,
@@ -92,8 +93,12 @@ async function listLoginLogs(query = {}) {
     take: limit,
   });
 
+  const onlineUserIds = await getOnlineUserIds();
   return {
-    items: items.map(loginLogDto),
+    items: items.map((item) => ({
+      ...loginLogDto(item),
+      online: onlineUserIds.has(Number(item.userId || item.user?.id)),
+    })),
     pagination: pagination(page, limit, total),
   };
 }

@@ -1,4 +1,5 @@
 import express from 'express'
+import compression from 'compression'
 import swaggerUI from 'swagger-ui-express'
 import routes from '@/routes/index.js'
 import swaggerSpec from '@/docs/swagger.js'
@@ -58,7 +59,10 @@ app.use((req, res, next) => {
 
   return next()
 })
-app.use(express.json())
+// Compress JSON and text responses globally. The threshold avoids spending CPU
+// on tiny responses while substantially reducing larger catalog/workbench payloads.
+app.use(compression({ threshold: 1024 }))
+app.use(express.json({ limit: '1mb' }))
 app.use(realtimeInvalidationMiddleware)
 app.get('/api-docs.json', (req, res) => {
   res.json(swaggerSpec)

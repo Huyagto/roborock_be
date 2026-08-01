@@ -57,6 +57,9 @@ async function loadAuthService({ bcrypt = {}, repo = {} } = {}) {
     "@/shared/services/mail.service.js": {
       sendPasswordResetCode: async () => undefined,
     },
+    "@/shared/redis/redis-store.js": {
+      executeRedis: async () => ({ ok: false, value: null }),
+    },
     "@/shared/constants/roles.js": {
       ADMIN_PORTAL_ROLE_VALUES: [],
       ROLES,

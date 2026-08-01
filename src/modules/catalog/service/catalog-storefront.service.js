@@ -3,6 +3,7 @@ import { remember } from "@/shared/cache/memory-cache.js";
 import { pagination } from "@/shared/utils/pagination.js";
 
 const PUBLIC_CATALOG_CACHE_TTL_MS = 60_000;
+const PUBLIC_CATALOG_STALE_TTL_MS = 5 * 60_000;
 
 async function listProducts(query) {
   const page = Number(query.page || 1);
@@ -23,6 +24,7 @@ async function listProducts(query) {
         take: limit,
       }),
     PUBLIC_CATALOG_CACHE_TTL_MS,
+    PUBLIC_CATALOG_STALE_TTL_MS,
   );
 
   return { items, pagination: pagination(page, limit, total) };
@@ -48,6 +50,7 @@ async function listCategories(query) {
         sortOrder: "asc",
       }),
     PUBLIC_CATALOG_CACHE_TTL_MS,
+    PUBLIC_CATALOG_STALE_TTL_MS,
   );
 
   return { items, pagination: pagination(page, limit, total) };
@@ -58,6 +61,7 @@ async function getCategoryBySlug(slug) {
     `catalog:storefront:category:${slug}`,
     () => repo.findCategoryBySlug(slug, true),
     PUBLIC_CATALOG_CACHE_TTL_MS,
+    PUBLIC_CATALOG_STALE_TTL_MS,
   );
   if (!category) {
     throw {
@@ -74,6 +78,7 @@ async function getProductBySlug(slug) {
     `catalog:storefront:product:${slug}`,
     () => repo.findProductBySlug(slug),
     PUBLIC_CATALOG_CACHE_TTL_MS,
+    PUBLIC_CATALOG_STALE_TTL_MS,
   );
   if (!product) {
     throw {

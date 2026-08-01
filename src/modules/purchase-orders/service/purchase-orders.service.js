@@ -181,11 +181,25 @@ async function createReceipt(userId, id, payload, key) {
   return prisma.$transaction(async (tx) => {
     const existing = await tx.importReceipt.findUnique({ where: { receiptCode }, include: { items: true } });
     if (existing) return existing;
+    const productIds = [...new Set(payload.items.map((item) => Number(item.productId)))];
+    const pendingAcceptedRows = await tx.importReceiptItem.groupBy({
+      by: ["productId"],
+      where: {
+        productId: { in: productIds },
+        receipt: {
+          purchaseOrderId: po.id,
+          status: { in: ["DRAFT", "COUNTED", "QC_PENDING"] },
+        },
+      },
+      _sum: { acceptedQuantity: true },
+    });
+    const pendingAcceptedByProduct = new Map(
+      pendingAcceptedRows.map((row) => [Number(row.productId), Number(row._sum.acceptedQuantity || 0)]),
+    );
     for (const item of payload.items) {
       const line = po.items.find((row) => row.productId === Number(item.productId));
       if (!line || item.acceptedQuantity + item.rejectedQuantity > item.receivedQuantity) throw { status: 400, message: "Invalid receipt quantities" };
-      const pending = await tx.importReceiptItem.aggregate({ where: { productId: Number(item.productId), receipt: { purchaseOrderId: po.id, status: { in: ["DRAFT", "COUNTED", "QC_PENDING"] } } }, _sum: { acceptedQuantity: true } });
-      const availableToReceive = Number(line.orderedQuantity) - Number(line.receivedQuantity) - Number(pending._sum.acceptedQuantity || 0);
+      const availableToReceive = Number(line.orderedQuantity) - Number(line.receivedQuantity) - Number(pendingAcceptedByProduct.get(Number(item.productId)) || 0);
       if (Number(item.acceptedQuantity) > availableToReceive) throw { status: 409, code: "PO_RECEIPT_QUANTITY_EXCEEDED", message: "Accepted quantity exceeds the remaining purchase-order quantity" };
     }
     const serials = payload.items.flatMap((item) => item.serialNumbers || []);

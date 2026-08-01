@@ -2,12 +2,14 @@ import * as repository from "@/modules/content/repository/content-storefront.rep
 import { remember } from "@/shared/cache/memory-cache.js";
 
 const PUBLIC_CONTENT_CACHE_TTL_MS = 60_000;
+const PUBLIC_CONTENT_STALE_TTL_MS = 5 * 60_000;
 
 async function listBanners(query) {
   return remember(
     `client:banners:${query.page || ""}`,
     () => repository.findActiveBanners({ pageKey: query.page }),
     PUBLIC_CONTENT_CACHE_TTL_MS,
+    PUBLIC_CONTENT_STALE_TTL_MS,
   );
 }
 
@@ -16,6 +18,7 @@ async function listVideos(query) {
     `client:videos:${JSON.stringify(query || {})}`,
     () => repository.findActiveVideos(query),
     PUBLIC_CONTENT_CACHE_TTL_MS,
+    PUBLIC_CONTENT_STALE_TTL_MS,
   );
 }
 
@@ -24,6 +27,7 @@ async function listPageSections(query) {
     `client:page-sections:${JSON.stringify(query || {})}`,
     () => repository.findActivePageSections(query),
     PUBLIC_CONTENT_CACHE_TTL_MS,
+    PUBLIC_CONTENT_STALE_TTL_MS,
   );
   return sections.map(formatPageSection);
 }
@@ -33,6 +37,7 @@ async function getPageSection(key) {
     `client:page-section:${key}`,
     () => repository.findActivePageSectionByKey(key),
     PUBLIC_CONTENT_CACHE_TTL_MS,
+    PUBLIC_CONTENT_STALE_TTL_MS,
   );
   if (!section) {
     throw {

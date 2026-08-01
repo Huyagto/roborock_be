@@ -77,6 +77,7 @@ async function loadAccessService({ repoOverrides = {}, events = {} } = {}) {
     },
     "node:path": { default: path },
     "@/shared/realtime/event-bus.js": {
+      getOnlineUserIds: async () => new Set(),
       publishToRole: (...args) => roleEvents.push(toPlain(args)),
       publishToUser: (...args) => userEvents.push(toPlain(args)),
     },
