@@ -18,10 +18,21 @@ async function listWarehousePickRequests(userId) {
   return items.map((item) => ({
     ...item,
     totalAmount: toNumber(item.totalAmount),
+    ...(item.shippingFee == null
+      ? {}
+      : { shippingFee: toNumber(item.shippingFee) }),
     items: item.items.map((row) => ({
       ...row,
       price: toNumber(row.price),
     })),
+    ...(Array.isArray(item.payments)
+      ? {
+          payments: item.payments.map((payment) => ({
+            ...payment,
+            amount: toNumber(payment.amount),
+          })),
+        }
+      : {}),
   }));
 }
 

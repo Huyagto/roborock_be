@@ -1,6 +1,8 @@
 import { ordersCheckoutPorts } from "@/modules/orders/ports/orders-checkout.ports.js";
 import * as repository from "@/modules/orders/repository/orders-storefront.repository.js";
 
+const VAT_RATE = 0.1;
+
 function toNumber(value) {
   return value == null ? 0 : Number(value);
 }
@@ -64,7 +66,8 @@ async function createOrder(customerId, payload) {
     shipping: payload.shipping,
     subtotal,
   });
-  const totalAmount = subtotal + shippingFee;
+  const vat = Math.round(subtotal * VAT_RATE);
+  const totalAmount = subtotal + vat + shippingFee;
   const shippingAddress = [
     payload.shipping.name,
     payload.shipping.phone,
