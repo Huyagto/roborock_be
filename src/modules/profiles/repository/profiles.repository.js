@@ -19,12 +19,12 @@ async function findDefaultByUser(userId) {
   });
 }
 
-async function create(data) {
-  return prisma.profile.create({ data });
+async function create(data, db = prisma) {
+  return db.profile.create({ data });
 }
 
-async function update(id, data) {
-  return prisma.profile.update({
+async function update(id, data, db = prisma) {
+  return db.profile.update({
     where: { id: Number(id) },
     data,
   });
@@ -36,11 +36,15 @@ async function remove(id) {
   });
 }
 
-async function clearDefault(userId) {
-  return prisma.profile.updateMany({
+async function clearDefault(userId, db = prisma) {
+  return db.profile.updateMany({
     where: { userId: Number(userId) },
     data: { isDefault: false },
   });
+}
+
+function runTransaction(callback) {
+  return prisma.$transaction(callback);
 }
 
 async function countByUser(userId) {
@@ -58,4 +62,5 @@ export {
   remove,
   clearDefault,
   countByUser,
+  runTransaction,
 };

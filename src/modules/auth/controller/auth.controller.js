@@ -245,6 +245,19 @@ async function requestChangePasswordOtp(req, res, next) {
     next(err);
   }
 }
+async function requestAccountPhoneOtp(req, res, next) {
+  try {
+    const result = await service.requestAccountPhoneOtp(req.user.id, req.validated);
+    return success(res, 200, "Mã OTP xác thực số điện thoại đã được gửi.", result);
+  } catch (err) { next(err); }
+}
+
+async function confirmAccountPhone(req, res, next) {
+  try {
+    const result = await service.confirmAccountPhone(req.user.id, req.validated);
+    return success(res, 200, "Số điện thoại tài khoản đã được cập nhật.", result);
+  } catch (err) { next(err); }
+}
 async function googleLogin(req, res, next) {
   try {
    
@@ -289,6 +302,8 @@ export {
   events,
   changePassword,
   requestChangePasswordOtp,
+  requestAccountPhoneOtp,
+  confirmAccountPhone,
   googleLogin,
   forgotPassword,
   resetPassword,

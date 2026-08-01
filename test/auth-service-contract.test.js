@@ -38,6 +38,7 @@ async function loadAuthService({ bcrypt = {}, repo = {} } = {}) {
     "@/modules/auth/repository/auth.repository.js": repo,
     "@/shared/cache/memory-cache.js": {
       remember: async (_key, compute) => compute(),
+      invalidate: () => undefined,
     },
     "google-auth-library": {
       OAuth2Client: class OAuth2Client {
@@ -110,6 +111,7 @@ test("login issues a scoped session and returns deduplicated permissions", async
       id: 7,
       fullName: "Customer One",
       email: "customer@example.com",
+      phone: null,
       role: ROLES.CUSTOMER,
       permissions: ["order.read", "profile.write"],
     },

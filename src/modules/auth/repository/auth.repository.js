@@ -23,10 +23,7 @@ async function findUserById(id) {
 }
 
 async function findUserByPhone(phone) {
-  return prisma.user.findFirst({
-    where: { profiles: { some: { phone } } },
-    include: userWithAccess,
-  });
+  return prisma.user.findUnique({ where: { phone }, include: userWithAccess });
 }
 
 async function findRoleByName(name) {

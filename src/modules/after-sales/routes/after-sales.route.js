@@ -7,6 +7,7 @@ const router = Router();
 router.use(authMiddleware);
 router.get("/my-cases", validate(validation.listSchema, "query"), controller.listSelf);
 router.get("/my-warranty-items", controller.listWarrantyItems);
+router.get("/devices/:serialNumber/history", validate(validation.productSerialParamsSchema, "params"), controller.getProductSerialHistory);
 router.post("/my-cases", validate(validation.selfCreateSchema), controller.createSelf);
 router.get("/my-cases/:id", controller.getSelf);
 router.post("/my-cases/:id/supplier-consent", validate(validation.supplierConsentSchema), controller.supplierConsent);

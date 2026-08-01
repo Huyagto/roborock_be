@@ -5,7 +5,7 @@ import { listDeviceUnits } from "@/shared/domain/device-code.js";
 import { buildWarrantyCoverage } from "../domain/warranty-coverage.js";
 import { EXTERNAL_REPAIR_VISIBLE_STATUSES } from "../domain/external-repair.policy.js";
 
-const detail = { history: { orderBy: { createdAt: "asc" } }, refunds: { orderBy: { createdAt: "desc" } }, evidence: { orderBy: { createdAt: "desc" } }, replacement: true, faultyProduct: true, externalRepair: true };;
+const detail = { history: { orderBy: { createdAt: "asc" } }, refunds: { orderBy: { createdAt: "desc" } }, evidence: { orderBy: { createdAt: "desc" } }, replacement: true, faultyProduct: true, externalRepair: true, productSerial: { include: { serviceHistory: { orderBy: { occurredAt: "desc" } } } } };;
 const historyDetail = { history: { orderBy: { createdAt: "asc" } } };
 async function attachProducts(rows) {
   const list = Array.isArray(rows) ? rows : [rows];

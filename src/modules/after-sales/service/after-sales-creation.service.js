@@ -10,6 +10,7 @@ import {
   detail,
   get,
 } from "./after-sales-query.service.js";
+import { resolveProductSerial } from "./product-serial-history.service.js";
 
 const terminalStatuses = ["COMPLETED", "REJECTED", "CANCELLED"];;
 
@@ -86,6 +87,7 @@ async function create(userId, payload) {
       if (activeSerial) throw { status: 409, code: "DEVICE_ALREADY_IN_ACTIVE_CASE", message: "Thiết bị này đang thuộc một yêu cầu hậu mãi chưa hoàn tất" };
     }
     const assignedTech = isWalkIn ? { id: Number(payload.__assignedTechId) } : payload.type === "WARRANTY" ? await tx.user.findFirst({ where: { status: "ACTIVE", role: { name: "TECHNICAL_STAFF" }, branchStaffs: { some: { branchId } } }, select: { id: true }, orderBy: { id: "asc" } }) : null;
+    const productSerial = await resolveProductSerial(tx, { productId: payload.productId, serialNumber: deviceCode });
     const initialStatus = isWalkIn ? "PRODUCT_RECEIVED" : payload.type === "WARRANTY" ? "WAITING_FOR_PRODUCT" : "SUBMITTED";
     const created = await tx.afterSalesCase.create({ data: {
       code: `AS-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -104,6 +106,7 @@ async function create(userId, payload) {
       acceptedQuantity: isWalkIn ? payload.requestedQuantity : 0,
       serialNumber: deviceCode || null,
       actualSerialNumber: isWalkIn ? deviceCode : null,
+      productSerialId: productSerial?.id,
       serialVerification: isWalkIn ? "MATCHED" : "PENDING",
       issueCategory: payload.issueCategory,
       deliveryMethod: isWalkIn ? "SELF_DROPOFF" : payload.deliveryMethod,
@@ -144,6 +147,9 @@ async function create(userId, payload) {
       },
       history: { create: { toStatus: initialStatus, changedBy: Number(userId), note: isWalkIn ? "Technical tiếp nhận sản phẩm trực tiếp tại chi nhánh" : payload.reason } },
     }, include: detail });
+    if (productSerial) {
+      await tx.productSerialServiceHistory.create({ data: { productSerialId: productSerial.id, afterSalesCaseId: created.id, eventType: "CASE_CREATED", status: initialStatus, performedBy: Number(userId), description: payload.reason, metadata: { source: isWalkIn ? "TECHNICAL_WALK_IN" : "CUSTOMER_ONLINE" } } });
+    }
     if (assignedTech) {
       await tx.notification.create({ data: { userId: assignedTech.id, title: "Yêu cầu bảo hành mới", message: `${created.code} đang chờ tiếp nhận sản phẩm`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff" } });
     } else {

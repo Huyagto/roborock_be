@@ -23,6 +23,7 @@ import {
   get,
   getSelf,
 } from "./after-sales-query.service.js";
+import { recordProductSerialHistory } from "./product-serial-history.service.js";
 
 async function uploadEvidenceImage(userId, id, file) {
   const current = await warrantyActor(userId, id, [ROLES.TECHNICAL_STAFF]);
@@ -130,6 +131,7 @@ async function transitionWarranty(tx, current, actorId, status, note, data = {})
   const changed = await tx.afterSalesCase.updateMany({ where: { id: current.id, status: current.status, version: current.version }, data: { ...data, status, version: { increment: 1 } } });
   if (changed.count !== 1) throw { status: 409, code: "STALE_WORKFLOW_VERSION", message: "Warranty case was changed by another user" };
   await tx.afterSalesHistory.create({ data: { caseId: current.id, fromStatus: current.status, toStatus: status, changedBy: Number(actorId), note } });
+  await recordProductSerialHistory(tx, { current, eventType: "STATUS_CHANGED", status, actorId, description: note, metadata: { fromStatus: current.status, toStatus: status } });
   await tx.auditLog.create({ data: { userId: Number(actorId), module: "warranty", action: "TRANSITION", description: note, oldValue: { status: current.status }, newValue: { status } } });
 }
 

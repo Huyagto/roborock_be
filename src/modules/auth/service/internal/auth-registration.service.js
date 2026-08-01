@@ -33,13 +33,13 @@ async function register({ fullName, email, password, phone, otpCode }) {
     const createdUser = await repo.createUser({
       fullName,
       email,
+      phone,
       password: hashed,
       roleId: customerRole.id,
     }, transaction);
 
     await repo.createProfile({
       userId: createdUser.id,
-      phone,
       address: "",
       isDefault: true,
     }, transaction);

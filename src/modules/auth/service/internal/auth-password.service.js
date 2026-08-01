@@ -53,7 +53,7 @@ async function clearCachedResetCode(userId) {
 async function requestChangePasswordOtp(userId) {
   const user = await repo.findUserById(Number(userId));
   if (!user || user.deletedAt) throw { status: 404, message: "Không tìm thấy tài khoản." };
-  const phone = user.profiles?.find((profile) => profile.isDefault)?.phone || user.profiles?.[0]?.phone;
+  const phone = user.phone;
   if (!phone) throw { status: 400, code: "PHONE_REQUIRED", message: "Tài khoản chưa có số điện thoại để nhận OTP." };
   return requestPhoneOtp({ phone, purpose: "change-password" });
 }
@@ -73,7 +73,7 @@ async function changePassword(userId, { oldPassword, newPassword, otpCode }) {
     throw { status: 400, message: "Current password is incorrect" };
   }
 
-  const phone = user.profiles?.find((profile) => profile.isDefault)?.phone || user.profiles?.[0]?.phone;
+  const phone = user.phone;
   if (!phone) throw { status: 400, code: "PHONE_REQUIRED", message: "Tài khoản chưa có số điện thoại để xác thực OTP." };
   await consumePhoneOtp({ phone, purpose: "change-password", code: otpCode });
 

@@ -8,6 +8,7 @@ export {
 } from "./internal/auth-session.service.js";
 export { loginWithGoogle } from "./internal/auth-google.service.js";
 export { getCurrentUser } from "./internal/auth-user.service.js";
+export { confirmAccountPhone, requestAccountPhoneOtp } from "./internal/auth-phone-management.service.js";
 export {
   changePassword,
   requestChangePasswordOtp,

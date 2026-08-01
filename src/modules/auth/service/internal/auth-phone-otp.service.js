@@ -3,7 +3,7 @@ import env from "@/config/env.js";
 import { executeRedis } from "@/shared/redis/redis-store.js";
 import { sendOtpSms } from "@/shared/services/sms.service.js";
 
-const PURPOSES = new Set(["registration", "change-password"]);
+const PURPOSES = new Set(["registration", "change-password", "set-phone"]);
 const localChallenges = new Map();
 const localCooldowns = new Map();
 

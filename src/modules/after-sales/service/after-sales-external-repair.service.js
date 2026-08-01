@@ -17,6 +17,13 @@ import {
   transitionWarranty,
   warrantyActor,
 } from "./after-sales-warranty.service.js";
+import {
+  MOCK_PROVIDER,
+  completeExternalRepairJob,
+  createExternalRepairJob,
+  requestExternalRepairQuote,
+} from "@/shared/services/external-repair-provider.service.js";
+import { recordProductSerialHistory } from "./product-serial-history.service.js";
 
 async function externalRepairActor(userId, id, roles) {
   const scope = await actor(userId);
@@ -41,11 +48,12 @@ async function requestExternalRepair(userId, id, payload) {
   const eligibleStatus = ["READY_TO_RETURN", "TECHNICAL_REPAIR_REVIEW_REQUIRED"].includes(current.status);
   const outOfWarranty = current.warrantyStatus === "EXPIRED" || ["WARRANTY_REJECTED", "OUT_OF_WARRANTY_PAID_REPAIR"].includes(current.inspectionResult);
   if (!eligibleStatus || !outOfWarranty || !current.inspectedAt) throw { status: 409, code: "EXTERNAL_REPAIR_NOT_ELIGIBLE", message: "Technical must finish an out-of-warranty or rejected-warranty inspection first" };
+  const quote = await requestExternalRepairQuote({ caseId: current.id, productId: current.productId, serialNumber: current.actualSerialNumber || current.serialNumber, description: current.inspectionNote || payload.outOfWarrantyReason });
   return prisma.$transaction(async (tx) => {
     const externalRepair = await tx.externalRepairRecord.upsert({
       where: { caseId: current.id },
-      update: { outOfWarrantyReason: payload.outOfWarrantyReason, customerRepairConsent: true, estimatedRepairCost: null, repairDescription: current.inspectionNote || payload.outOfWarrantyReason, requestNote: payload.note, requestedById: Number(userId), requestedAt: new Date() },
-      create: { caseId: current.id, customerId: current.customerId, orderId: current.orderId, posOrderId: current.posOrderId, productId: current.productId, branchId: current.branchId, technicalInspectionNote: current.inspectionNote, outOfWarrantyReason: payload.outOfWarrantyReason, customerRepairConsent: true, repairDescription: current.inspectionNote || payload.outOfWarrantyReason, requestNote: payload.note, requestedById: Number(userId) },
+      update: { outOfWarrantyReason: payload.outOfWarrantyReason, customerRepairConsent: true, estimatedRepairCost: quote.estimatedCost, repairDescription: current.inspectionNote || payload.outOfWarrantyReason, requestNote: payload.note, requestedById: Number(userId), requestedAt: new Date(), providerCode: quote.providerCode, providerStatus: quote.status, providerPayload: quote, externalRepairUnitName: quote.providerName },
+      create: { caseId: current.id, customerId: current.customerId, orderId: current.orderId, posOrderId: current.posOrderId, productId: current.productId, branchId: current.branchId, technicalInspectionNote: current.inspectionNote, outOfWarrantyReason: payload.outOfWarrantyReason, customerRepairConsent: true, estimatedRepairCost: quote.estimatedCost, repairDescription: current.inspectionNote || payload.outOfWarrantyReason, requestNote: payload.note, requestedById: Number(userId), providerCode: quote.providerCode, providerStatus: quote.status, providerPayload: quote, externalRepairUnitName: quote.providerName },
     });
     await transitionWarranty(tx, current, userId, "WAITING_SUPERVISOR_REPAIR_APPROVAL", payload.note || payload.outOfWarrantyReason);
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.requested", current, nextStatus: "WAITING_SUPERVISOR_REPAIR_APPROVAL", reason: payload.outOfWarrantyReason, data: { externalRepairId: externalRepair.id } });
@@ -65,9 +73,8 @@ async function decideExternalRepair(userId, id, payload, stage) {
     let supplier = null;
     if (stage === "bod" && payload.approved) {
       supplier = await findProductSupplier(tx, current.productId);
-      if (!supplier) throw { status: 409, code: "PRODUCT_SUPPLIER_NOT_FOUND", message: "No active supplier history was found for this product" };
     }
-    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { ...decisionData, ...(supplier ? { supplierId: supplier.id, externalRepairUnitName: supplier.name } : {}) } });
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { ...decisionData, ...(supplier ? { supplierId: supplier.id, externalRepairUnitName: supplier.name } : { providerCode: MOCK_PROVIDER.code, externalRepairUnitName: current.externalRepair?.externalRepairUnitName || MOCK_PROVIDER.name }) } });
     await transitionWarranty(tx, current, userId, nextStatus, payload.reason);
     await recordExternalRepairAudit(tx, { userId, action: `external_repair.${stage}_${payload.approved ? "approved" : "rejected"}`, current, nextStatus, reason: payload.reason });
     const targetRole = payload.approved ? config.nextRole : config.rejectRole;
@@ -84,8 +91,7 @@ async function handoverExternalRepairToWarehouse(userId, id, payload) {
   const handedOverAt = new Date();
   return prisma.$transaction(async (tx) => {
     const supplier = current.externalRepair?.supplierId ? null : await findProductSupplier(tx, current.productId);
-    if (!current.externalRepair?.supplierId && !supplier) throw { status: 409, code: "PRODUCT_SUPPLIER_NOT_FOUND", message: "No active supplier history was found for this product" };
-    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { technicalHandedOverAt: handedOverAt, technicalHandedOverById: Number(userId), technicalHandoverNote: payload.note, currentLocationType: "WAREHOUSE_HANDOVER", ...(supplier ? { supplierId: supplier.id, externalRepairUnitName: supplier.name } : {}) } });
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { technicalHandedOverAt: handedOverAt, technicalHandedOverById: Number(userId), technicalHandoverNote: payload.note, currentLocationType: "WAREHOUSE_HANDOVER", ...(supplier ? { supplierId: supplier.id, externalRepairUnitName: supplier.name } : { providerCode: current.externalRepair?.providerCode || MOCK_PROVIDER.code, externalRepairUnitName: current.externalRepair?.externalRepairUnitName || MOCK_PROVIDER.name }) } });
     await transitionWarranty(tx, current, userId, policy.to, payload.note || "Kỹ thuật viên đã bàn giao sản phẩm của khách cho kho.");
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.technical_handed_over", current, nextStatus: policy.to, reason: payload.note, data: { technicalHandedOverAt: handedOverAt } });
     await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ gửi robot đến nhà cung cấp", message: `${current.code} đã được Technical bàn giao, chờ Warehouse gửi robot đến nhà cung cấp sửa chữa.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
@@ -111,13 +117,15 @@ async function sendExternalRepair(userId, id, payload) {
   const actionPolicy = resolveWarehouseExternalRepairAction("send", current);
   if (actionPolicy.retry) return current;
   if (current.externalRepair?.bodDecision !== "APPROVED") throw { status: 409, code: "EXTERNAL_REPAIR_SEND_NOT_ALLOWED", message: "External repair is not approved by BOD" };
-  if (!current.externalRepair?.supplierId || !current.externalRepair?.externalRepairUnitName) throw { status: 409, code: "EXTERNAL_REPAIR_SUPPLIER_MISSING", message: "Product supplier is missing" };
+  if (!current.externalRepair?.externalRepairUnitName) throw { status: 409, code: "EXTERNAL_REPAIR_PROVIDER_MISSING", message: "External repair provider is missing" };
   const sentAt = payload.sentExternalAt || new Date();
+  const providerJob = await createExternalRepairJob({ caseId: current.id, caseCode: current.code, serialNumber: current.actualSerialNumber || current.serialNumber, description: current.externalRepair.repairDescription });
   return prisma.$transaction(async (tx) => {
-    const referenceCode = `EXT-${current.id}-${Date.now()}`;
-    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { externalRepairReferenceCode: referenceCode, sentExternalAt: sentAt, sentExternalById: Number(userId), sentExternalNote: payload.note, currentLocationType: "PRODUCT_SUPPLIER" } });
+    const referenceCode = providerJob.jobId;
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { externalRepairReferenceCode: referenceCode, providerCode: providerJob.providerCode, providerJobId: providerJob.jobId, providerStatus: providerJob.status, providerPayload: providerJob, sentExternalAt: sentAt, sentExternalById: Number(userId), sentExternalNote: payload.note, currentLocationType: "EXTERNAL_REPAIR_PROVIDER" } });
     await transitionWarranty(tx, current, userId, "WAITING_EXTERNAL_REPAIR", payload.note || `Đã gửi sản phẩm đến ${current.externalRepair.externalRepairUnitName} để sửa chữa.`);
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.sent", current, nextStatus: "WAITING_EXTERNAL_REPAIR", reason: payload.note, data: { supplierId: current.externalRepair.supplierId, externalRepairUnitName: current.externalRepair.externalRepairUnitName, referenceCode, sentExternalAt: sentAt } });
+    await recordProductSerialHistory(tx, { current, eventType: "SENT_TO_EXTERNAL_REPAIR", status: "WAITING_EXTERNAL_REPAIR", actorId: userId, description: payload.note, serviceProvider: current.externalRepair.externalRepairUnitName, metadata: providerJob });
     if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Robot đã được gửi sửa ngoài", message: `Robot của ticket ${current.code} đã được gửi ra đơn vị sửa ngoài.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=quality" });
     await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Robot đã được gửi sửa ngoài", message: `Robot của ticket ${current.code} đã được gửi ra đơn vị sửa ngoài.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor?section=tickets" });
     await notifyCustomer(tx, current, "Robot đã được gửi sửa ngoài", `Robot của ticket ${current.code} đã được gửi ra đơn vị sửa ngoài.`);
@@ -131,10 +139,12 @@ async function returnExternalRepair(userId, id, payload) {
   if (actionPolicy.retry) return current;
   if (!current.externalRepair?.sentExternalAt) throw { status: 409, code: "EXTERNAL_REPAIR_RETURN_NOT_ALLOWED", message: "Robot was not sent" };
   const returnedAt = payload.returnedFromExternalAt || new Date();
+  const providerResult = await completeExternalRepairJob({ jobId: current.externalRepair.providerJobId || current.externalRepair.externalRepairReferenceCode, result: payload.externalRepairResult, actualRepairCost: payload.actualRepairCost });
   return prisma.$transaction(async (tx) => {
-    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { returnedFromExternalAt: returnedAt, returnedFromExternalById: Number(userId), externalRepairResult: payload.externalRepairResult, actualRepairCost: payload.actualRepairCost, returnNote: payload.note, pickupReadyAt: returnedAt, currentLocationType: "CUSTOMER_PICKUP_AREA" } });
+    await tx.externalRepairRecord.update({ where: { caseId: current.id }, data: { returnedFromExternalAt: returnedAt, returnedFromExternalById: Number(userId), externalRepairResult: payload.externalRepairResult, actualRepairCost: payload.actualRepairCost, providerStatus: providerResult.status, providerPayload: providerResult, returnNote: payload.note, pickupReadyAt: returnedAt, currentLocationType: "CUSTOMER_PICKUP_AREA" } });
     await transitionWarranty(tx, current, userId, "WAITING_CUSTOMER_PICKUP", payload.note || payload.externalRepairResult);
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.returned", current, nextStatus: "WAITING_CUSTOMER_PICKUP", reason: payload.note, data: { supplierId: current.externalRepair.supplierId, externalRepairUnitName: current.externalRepair.externalRepairUnitName, returnedFromExternalAt: returnedAt } });
+    await recordProductSerialHistory(tx, { current, eventType: "EXTERNAL_REPAIR_COMPLETED", status: "WAITING_CUSTOMER_PICKUP", actorId: userId, description: payload.externalRepairResult, serviceProvider: current.externalRepair.externalRepairUnitName, repairCost: payload.actualRepairCost, metadata: providerResult });
     await notifyCustomer(tx, current, "Robot đã sửa xong", `Robot của bạn đã sửa xong và đang chờ nhận tại ${current.branch?.name || "chi nhánh tiếp nhận"}.`);
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   }, { isolationLevel: "Serializable", timeout: 15000 });

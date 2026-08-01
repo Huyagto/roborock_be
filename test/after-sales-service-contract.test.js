@@ -107,6 +107,16 @@ async function loadAfterSalesService({
     "@/modules/inventory/repository/inventory-reservation.repository.js": {
       reservePosInventory: async () => null,
     },
+    "@/shared/services/external-repair-provider.service.js": {
+      MOCK_PROVIDER: { code: "ROBOCARE_MOCK", name: "RoboCare Mock" },
+      requestExternalRepairQuote: async () => ({ providerCode: "ROBOCARE_MOCK", providerName: "RoboCare Mock", estimatedCost: 350000, status: "QUOTED" }),
+      createExternalRepairJob: async () => ({ providerCode: "ROBOCARE_MOCK", providerName: "RoboCare Mock", jobId: "REPAIR-1", status: "ACCEPTED" }),
+      completeExternalRepairJob: async () => ({ providerCode: "ROBOCARE_MOCK", jobId: "REPAIR-1", status: "COMPLETED" }),
+    },
+    "./product-serial-history.service.js": {
+      recordProductSerialHistory: async () => null,
+      resolveProductSerial: async () => null,
+    },
     "../domain/after-sales.workflow.js": { default: {} },
     "../domain/warranty-coverage.js": {
       buildWarrantyCoverage: () => ({

@@ -12,6 +12,12 @@ const registrationOtpSchema = z.object({
   email: z.string().email(),
   phone: z.string().regex(/^0\d{9}$/, "Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0"),
 });
+const accountPhoneOtpSchema = z.object({
+  phone: z.string().regex(/^0\d{9}$/, "Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0"),
+});
+const accountPhoneConfirmSchema = accountPhoneOtpSchema.extend({
+  otpCode: z.string().regex(/^\d{6}$/, "Mã OTP phải gồm đúng 6 chữ số"),
+});
 
 // Dùng chung cho cả 3 endpoint login/customer, /staff, /admin
 const loginSchema = z.object({
@@ -56,4 +62,6 @@ export {
   googleLoginSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  accountPhoneOtpSchema,
+  accountPhoneConfirmSchema,
 };

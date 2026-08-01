@@ -49,7 +49,6 @@ async function loginWithGoogle({ token }, meta = {}) {
       await repo.createProfile(
         {
           userId: createdUser.id,
-          phone: "",
           address: "",
           isDefault: true,
         },

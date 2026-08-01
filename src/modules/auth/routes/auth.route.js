@@ -35,6 +35,8 @@ router.patch(
   controller.changePassword
 );
 router.post('/change-password/request-otp', authMiddleware, otpLimiter, controller.requestChangePasswordOtp);
+router.post('/phone/request-otp', authMiddleware, otpLimiter, validate(validation.accountPhoneOtpSchema), controller.requestAccountPhoneOtp);
+router.patch('/phone', authMiddleware, otpLimiter, validate(validation.accountPhoneConfirmSchema), controller.confirmAccountPhone);
 router.post("/google", loginLimiter, validate(validation.googleLoginSchema), controller.googleLogin);
 router.post('/forgot-password', recoveryLimiter, validate(validation.forgotPasswordSchema), controller.forgotPassword);
 router.post('/reset-password', recoveryLimiter, validate(validation.resetPasswordSchema), controller.resetPassword);

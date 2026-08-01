@@ -23,7 +23,10 @@ async function createProfile(userId, data) {
   const isDefault = count === 0 ? true : data.isDefault ?? false;
 
   if (isDefault) {
-    await repo.clearDefault(userId);
+    return repo.runTransaction(async (tx) => {
+      await repo.clearDefault(userId, tx);
+      return repo.create({ ...data, userId: Number(userId), isDefault }, tx);
+    });
   }
 
   return repo.create({
@@ -37,7 +40,10 @@ async function updateProfile(id, userId, data) {
   await getProfileById(id, userId);
 
   if (data.isDefault) {
-    await repo.clearDefault(userId);
+    return repo.runTransaction(async (tx) => {
+      await repo.clearDefault(userId, tx);
+      return repo.update(id, data, tx);
+    });
   }
 
   return repo.update(id, data);
@@ -66,9 +72,10 @@ async function deleteProfile(id, userId) {
 
 async function setDefaultProfile(id, userId) {
   await getProfileById(id, userId);
-  await repo.clearDefault(userId);
-
-  return repo.update(id, { isDefault: true });
+  return repo.runTransaction(async (tx) => {
+    await repo.clearDefault(userId, tx);
+    return repo.update(id, { isDefault: true }, tx);
+  });
 }
 
 export {

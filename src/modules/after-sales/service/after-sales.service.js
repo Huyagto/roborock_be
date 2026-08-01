@@ -38,3 +38,4 @@ export {
   returnExternalRepair,
   sendExternalRepair,
 } from "./after-sales-external-repair.service.js";
+export { getProductSerialHistory } from "./product-serial-query.service.js";

@@ -6,6 +6,7 @@ function userDto(user) {
     id: user.id,
     fullName: user.fullName,
     email: user.email,
+    phone: user.phone || null,
     role: user.role.name,
     permissions: [...new Set([...rolePermissions, ...userPermissions])].sort(),
   };
