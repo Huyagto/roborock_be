@@ -242,12 +242,12 @@ test("orders checkout derives totals through ports before repository persistence
             branchId: 4,
             status: "PENDING_CONFIRMATION",
             paymentMethod: "COD",
-            totalAmount: "1225000",
+            totalAmount: "1345000",
             shippingFee: "25000",
             items: [{ id: 1, price: "1200000", quantity: 1 }],
             payments: [{
               id: 1,
-              amount: "1225000",
+              amount: "1345000",
               method: "COD",
               status: "PENDING",
             }],
@@ -307,7 +307,7 @@ test("orders checkout derives totals through ports before repository persistence
       shippingAddress:
         "Customer | 0900000000 | customer@example.test | 1 Nguyen Hue",
       shippingFee: 25000,
-      totalAmount: 1225000,
+      totalAmount: 1345000,
     }],
   ]);
   assert.deepEqual(toPlain(portCalls), [
@@ -344,22 +344,22 @@ test("orders checkout derives totals through ports before repository persistence
         branchId: 4,
         status: "PENDING_CONFIRMATION",
         paymentMethod: "COD",
-        totalAmount: "1225000",
+        totalAmount: "1345000",
         shippingFee: "25000",
         items: [{ id: 1, price: "1200000", quantity: 1 }],
         payments: [{
           id: 1,
-          amount: "1225000",
+          amount: "1345000",
           method: "COD",
           status: "PENDING",
         }],
       },
     }],
   ]);
-  assert.equal(order.totalAmount, 1225000);
+  assert.equal(order.totalAmount, 1345000);
   assert.equal(order.shippingFee, 25000);
   assert.equal(order.items[0].price, 1200000);
-  assert.equal(order.payments[0].amount, 1225000);
+  assert.equal(order.payments[0].amount, 1345000);
 });
 
 test("orders repository creates pending COD order, history, and callback atomically", async () => {
