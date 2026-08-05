@@ -18,21 +18,22 @@ test("technical inspection uses controlled checklist and fault catalogs", () => 
 });
 
 test("no fault and rejected warranty return the customer product", () => {
-  assert.equal(resolveInspectionStatus({ result: "NO_FAULT_FOUND", warrantyStatus: "ACTIVE" }), "READY_TO_RETURN");
-  assert.equal(resolveInspectionStatus({ result: "WARRANTY_REJECTED", warrantyStatus: "ACTIVE", selectedFaultCodes: ["CUSTOMER_DAMAGE"] }), "READY_TO_RETURN");
+  assert.equal(resolveInspectionStatus({ result: "NO_FAULT_FOUND", warrantyStatus: "ACTIVE", causeCode: "NO_FAULT_FOUND" }), "READY_TO_RETURN");
+  assert.equal(resolveInspectionStatus({ result: "WARRANTY_REJECTED", warrantyStatus: "ACTIVE", selectedFaultCodes: ["Hư hỏng ngoại quan"], causeCode: "CUSTOMER_DAMAGE" }), "READY_TO_RETURN");
 });
 
 test("valid warranty fault waits for replacement approval", () => {
-  assert.equal(resolveInspectionStatus({ result: "WARRANTY_ELIGIBLE", warrantyStatus: "ACTIVE", selectedFaultCodes: ["POWER_FAILURE"] }), "WAITING_REPLACEMENT_APPROVAL");
-  assert.throws(() => resolveInspectionStatus({ result: "WARRANTY_ELIGIBLE", warrantyStatus: "EXPIRED", selectedFaultCodes: ["POWER_FAILURE"] }));
+  assert.equal(resolveInspectionStatus({ result: "WARRANTY_ELIGIBLE", warrantyStatus: "ACTIVE", selectedFaultCodes: ["Không lên nguồn"], causeCode: "MANUFACTURER_DEFECT" }), "WAITING_REPLACEMENT_APPROVAL");
+  assert.throws(() => resolveInspectionStatus({ result: "WARRANTY_ELIGIBLE", warrantyStatus: "EXPIRED", selectedFaultCodes: ["Không lên nguồn"], causeCode: "MANUFACTURER_DEFECT" }));
+  assert.throws(() => resolveInspectionStatus({ result: "WARRANTY_ELIGIBLE", warrantyStatus: "ACTIVE", selectedFaultCodes: ["Hư hỏng ngoại quan"], causeCode: "CUSTOMER_DAMAGE" }));
 });
 
 test("expired product can only enter customer-consent supplier flow", () => {
-  assert.equal(resolveInspectionStatus({ result: "OUT_OF_WARRANTY_SUPPLIER_RETURN", warrantyStatus: "EXPIRED", selectedFaultCodes: ["MOTOR_FAILURE"] }), "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION");
-  assert.throws(() => resolveInspectionStatus({ result: "OUT_OF_WARRANTY_SUPPLIER_RETURN", warrantyStatus: "ACTIVE", selectedFaultCodes: ["MOTOR_FAILURE"] }));
+  assert.equal(resolveInspectionStatus({ result: "OUT_OF_WARRANTY_SUPPLIER_RETURN", warrantyStatus: "EXPIRED", selectedFaultCodes: ["Motor không hoạt động"], causeCode: "OUT_OF_WARRANTY" }), "WAITING_CUSTOMER_SUPPLIER_CONFIRMATION");
+  assert.throws(() => resolveInspectionStatus({ result: "OUT_OF_WARRANTY_SUPPLIER_RETURN", warrantyStatus: "ACTIVE", selectedFaultCodes: ["Motor không hoạt động"], causeCode: "OUT_OF_WARRANTY" }));
 });
 
 test("expired product can enter paid external repair preparation", () => {
-  assert.equal(resolveInspectionStatus({ result: "OUT_OF_WARRANTY_PAID_REPAIR", warrantyStatus: "EXPIRED", selectedFaultCodes: ["MOTOR_FAILURE"] }), "TECHNICAL_REPAIR_REVIEW_REQUIRED");
-  assert.throws(() => resolveInspectionStatus({ result: "OUT_OF_WARRANTY_PAID_REPAIR", warrantyStatus: "ACTIVE", selectedFaultCodes: ["MOTOR_FAILURE"] }));
+  assert.equal(resolveInspectionStatus({ result: "OUT_OF_WARRANTY_PAID_REPAIR", warrantyStatus: "EXPIRED", selectedFaultCodes: ["Motor không hoạt động"], causeCode: "OUT_OF_WARRANTY" }), "TECHNICAL_REPAIR_REVIEW_REQUIRED");
+  assert.throws(() => resolveInspectionStatus({ result: "OUT_OF_WARRANTY_PAID_REPAIR", warrantyStatus: "ACTIVE", selectedFaultCodes: ["Motor không hoạt động"], causeCode: "OUT_OF_WARRANTY" }));
 });

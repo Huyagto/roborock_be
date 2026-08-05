@@ -11,10 +11,11 @@ test("chat messages require an explicit session and accept an anonymous access t
 });
 
 test("inspection rejects fault and checklist values outside the controlled catalogs", () => {
-  const base = { inspectionChecklist: ["Nguồn điện"], selectedFaultCodes: ["Không lên nguồn"], result: "WARRANTY_ELIGIBLE", inspectionNote: "Không thể khởi động" };
+  const base = { inspectionChecklist: ["Nguồn điện"], selectedFaultCodes: ["Không lên nguồn"], causeCode: "MANUFACTURER_DEFECT", result: "WARRANTY_ELIGIBLE", inspectionNote: "Không thể khởi động" };
   assert.equal(inspectionSchema.safeParse(base).success, true);
   assert.equal(inspectionSchema.safeParse({ ...base, selectedFaultCodes: ["CUSTOM_ARBITRARY_FAULT"] }).success, false);
   assert.equal(inspectionSchema.safeParse({ ...base, inspectionChecklist: ["CUSTOM_ARBITRARY_CHECK"] }).success, false);
+  assert.equal(inspectionSchema.safeParse({ ...base, causeCode: "CUSTOM_ARBITRARY_CAUSE" }).success, false);
 });
 
 test("replacement inventory issue only requires the approved branch warehouse", () => {

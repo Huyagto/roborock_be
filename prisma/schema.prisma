@@ -1079,6 +1079,7 @@ model AfterSalesCase {
   handoverImages          Json?                         @map("handover_images")
   inspectionChecklist     Json?                         @map("inspection_checklist")
   selectedFaultCodes      Json?                         @map("selected_fault_codes")
+  warrantyCauseCode       String?                       @map("warranty_cause_code") @db.VarChar(50)
   inspectionResult        WarrantyInspectionResult?     @map("inspection_result")
   inspectionNote          String?                       @map("inspection_note")
   inspectedAt             DateTime?                     @map("inspected_at")

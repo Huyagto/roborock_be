@@ -175,10 +175,10 @@ async function submitWarrantyInspection(userId, id, payload) {
   if (!["TECH_INSPECTING", "INSPECTING"].includes(current.status)) throw { status: 409, code: "INSPECTION_NOT_STARTED", message: "Start technical inspection first" };
   if (!current.evidence?.some((item) => item.type === "RECEIPT_PHOTO")) throw { status: 400, code: "RECEIPT_EVIDENCE_REQUIRED", message: "Vui lòng tải và lưu ảnh tiếp nhận trước khi ghi kết luận kiểm tra" };
   let next;
-  try { next = resolveInspectionStatus({ result: payload.result, warrantyStatus: current.warrantyStatus, selectedFaultCodes: payload.selectedFaultCodes }); }
+  try { next = resolveInspectionStatus({ result: payload.result, warrantyStatus: current.warrantyStatus, selectedFaultCodes: payload.selectedFaultCodes, causeCode: payload.causeCode }); }
   catch (error) { throw { status: 409, code: "INVALID_INSPECTION_RESULT", message: error.message }; }
   return prisma.$transaction(async (tx) => {
-    await transitionWarranty(tx, current, userId, next, payload.inspectionNote, { inspectionChecklist: payload.inspectionChecklist, selectedFaultCodes: payload.selectedFaultCodes, inspectionResult: payload.result, inspectionNote: payload.inspectionNote, inspectedAt: new Date() });
+    await transitionWarranty(tx, current, userId, next, payload.inspectionNote, { inspectionChecklist: payload.inspectionChecklist, selectedFaultCodes: payload.selectedFaultCodes, warrantyCauseCode: payload.causeCode, inspectionResult: payload.result, inspectionNote: payload.inspectionNote, inspectedAt: new Date() });
     if (next === "WAITING_REPLACEMENT_APPROVAL") {
       const technical = await tx.user.findUnique({ where: { id: Number(userId) }, select: { fullName: true } });
       await notifyRole(tx, {

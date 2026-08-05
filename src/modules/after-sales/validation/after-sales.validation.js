@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { WARRANTY_FAULT_CODES, WARRANTY_INSPECTION_CHECKS } from "../domain/warranty-workflow.policy.js";
+import { WARRANTY_CAUSE_CODES, WARRANTY_FAULT_CODES, WARRANTY_INSPECTION_CHECKS } from "../domain/warranty-workflow.policy.js";
 export const listSchema = z.object({ status: z.string().optional(), type: z.string().optional(), flow: z.enum(["externalRepair", "warrantyReplacement"]).optional(), view: z.enum(["queue", "history"]).optional(), limit: z.coerce.number().int().min(1).max(200).default(100) });
 export const walkInLookupSchema = z.object({ q: z.string().trim().min(3).max(120) });
 export const walkInOrdersSchema = z.object({ customerId: z.coerce.number().int().positive() });
@@ -14,7 +14,7 @@ export const refundSchema = z.object({ amount: z.coerce.number().positive(), pay
 export const evidenceSchema = z.object({ type: z.enum(["CUSTOMER_PROOF", "SERIAL_PHOTO", "RECEIPT_PHOTO", "TECH_DIAGNOSIS", "HANDOVER", "REFUND_PROOF"]), url: z.string().trim().url().max(1000) });
 export const replacementSchema = z.object({ priceDifference: z.coerce.number().min(0).default(0), note: z.string().trim().max(500).optional() });
 export const receiveProductSchema = z.object({ deviceCode: z.string().trim().min(1).max(120), productConfirmed: z.literal(true), receivedCondition: z.string().trim().min(3).max(2000), receivedAccessories: z.array(z.string().trim().max(100)).max(30).default([]), handoverImages: z.array(z.string().url()).max(10).default([]) });
-export const inspectionSchema = z.object({ inspectionChecklist: z.array(z.enum(WARRANTY_INSPECTION_CHECKS)).min(1).max(WARRANTY_INSPECTION_CHECKS.length), selectedFaultCodes: z.array(z.enum(WARRANTY_FAULT_CODES)).max(WARRANTY_FAULT_CODES.length).default([]), result: z.enum(["NO_FAULT_FOUND", "WARRANTY_ELIGIBLE", "WARRANTY_REJECTED", "OUT_OF_WARRANTY_SUPPLIER_RETURN", "OUT_OF_WARRANTY_PAID_REPAIR"]), inspectionNote: z.string().trim().min(3).max(3000) });
+export const inspectionSchema = z.object({ inspectionChecklist: z.array(z.enum(WARRANTY_INSPECTION_CHECKS)).min(1).max(WARRANTY_INSPECTION_CHECKS.length), selectedFaultCodes: z.array(z.enum(WARRANTY_FAULT_CODES)).max(WARRANTY_FAULT_CODES.length).default([]), causeCode: z.enum(WARRANTY_CAUSE_CODES), result: z.enum(["NO_FAULT_FOUND", "WARRANTY_ELIGIBLE", "WARRANTY_REJECTED", "OUT_OF_WARRANTY_SUPPLIER_RETURN", "OUT_OF_WARRANTY_PAID_REPAIR"]), inspectionNote: z.string().trim().min(3).max(3000) });
 export const replacementApprovalSchema = z.object({ approved: z.boolean(), note: z.string().trim().min(3).max(2000) });
 export const supplierConsentSchema = z.object({ approved: z.boolean() });
 export const replacementIssueSchema = z.object({ warehouseId: z.coerce.number().int().positive() });
