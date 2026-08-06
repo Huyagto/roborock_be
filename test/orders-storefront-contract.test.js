@@ -150,6 +150,8 @@ test("orders service preserves customer filters and money normalization", async 
       id: 17,
       totalAmount: 1450000,
       shippingFee: 30000,
+      depositAmount: 0,
+      codAmountDue: 0,
       items: [{ id: 2, price: 1420000 }],
     }],
     total: 1,
@@ -256,6 +258,9 @@ test("orders checkout derives totals through ports before repository persistence
           return order;
         },
       },
+      "@/modules/orders/domain/cod-deposit.policy.js": {
+        calculateCodDeposit: () => ({ depositAmount: 200000, codAmountDue: 1145000 }),
+      },
       "@/modules/orders/ports/orders-checkout.ports.js": {
         ordersCheckoutPorts: {
           routeOrderToBranch: async (input) => {
@@ -294,6 +299,7 @@ test("orders checkout derives totals through ports before repository persistence
       wardCode: "0101",
     },
     paymentMethod: "COD",
+    codDepositProvider: "VNPAY",
   });
 
   assert.deepEqual(toPlain(repositoryCalls), [
@@ -304,6 +310,9 @@ test("orders checkout derives totals through ports before repository persistence
       items: [{ productId: 3, quantity: 1, price: 1200000, warrantyMonthsAtPurchase: 24 }],
       note: null,
       paymentMethod: "COD",
+      codDepositProvider: "VNPAY",
+      depositAmount: 200000,
+      codAmountDue: 1145000,
       shippingAddress:
         "Customer | 0900000000 | customer@example.test | 1 Nguyen Hue",
       shippingFee: 25000,
@@ -415,6 +424,9 @@ test("orders repository creates pending COD order, history, and callback atomica
       shippingAddress: "Customer | 0900000000 | 1 Nguyen Hue",
       shippingFee: 25000,
       totalAmount: 1225000,
+      codDepositProvider: "VNPAY",
+      depositAmount: 200000,
+      codAmountDue: 1025000,
     },
     {
       afterCreate: async ({ db, order }) => {
@@ -433,8 +445,9 @@ test("orders repository creates pending COD order, history, and callback atomica
   assert.match(calls[1][1].data.code, /^TMP-7-/);
   assert.deepEqual(toPlain(calls[1][1].data.payments), {
     create: {
-      method: "COD",
-      amount: 1225000,
+      method: "VNPAY",
+      purpose: "COD_DEPOSIT",
+      amount: 200000,
       status: "PENDING",
     },
   });
@@ -448,7 +461,7 @@ test("orders repository creates pending COD order, history, and callback atomica
       data: {
         orderId: 51,
         oldStatus: null,
-        newStatus: "PENDING_CONFIRMATION",
+        newStatus: "AWAITING_DEPOSIT",
         changedBy: 7,
       },
     },
@@ -493,6 +506,7 @@ test("orders controller preserves the customer response contract", async () => {
       user: { id: 8 },
       validated: {
         paymentMethod: "COD",
+        codDepositProvider: "VNPAY",
         shipping: { name: "Customer" },
         items: [{ productId: 3, quantity: 1 }],
       },
@@ -514,6 +528,7 @@ test("orders controller preserves the customer response contract", async () => {
   assert.deepEqual(toPlain(serviceCalls), [
     ["create", 8, {
       paymentMethod: "COD",
+      codDepositProvider: "VNPAY",
       shipping: { name: "Customer" },
       items: [{ productId: 3, quantity: 1 }],
     }],
@@ -590,6 +605,7 @@ test("orders response schemas characterize list and detail payloads", () => {
   assert.equal(
     ordersStorefrontCreateBodySchema.parse({
       paymentMethod: "COD",
+      codDepositProvider: "VNPAY",
       shipping: {
         name: "Customer",
         phone: "0900000000",

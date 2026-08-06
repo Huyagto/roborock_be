@@ -69,6 +69,7 @@ test("customers can authorize payment only for their own payable order and exact
     orderId: "ORD-51",
     orderReferenceId: 51,
     amount: 1_250_000,
+    purpose: "SALE",
     description: "Checkout",
   });
 });

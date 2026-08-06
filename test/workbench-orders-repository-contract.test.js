@@ -59,7 +59,11 @@ async function loadOrdersRepository({
       ONLINE_ORDER_WORKBENCH_SELECT: { id: true },
     },
     "@/modules/inventory/repository/inventory-order-allocation.repository.js": {
+      releaseOrderAllocationsForBranchChange: async () => undefined,
       settleOrderAllocations: async () => undefined,
+    },
+    "@/modules/payment/service/cod-payment.service.js": {
+      settleCodPaymentOnDelivery: async () => undefined,
     },
     "@/modules/inventory/repository/inventory-reservation.repository.js": {
       applyBranchInventoryConsumption: async () => [],
@@ -107,6 +111,9 @@ test("online shipping status records tracking data, status history, and customer
   const customerNotifications = [];
   const repository = await loadOrdersRepository({
     prisma: {
+      order: {
+        findUnique: async () => ({ id: 51 }),
+      },
       $transaction: async (callback) =>
         callback({
           order: {

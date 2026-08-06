@@ -1,5 +1,6 @@
 import { ordersCheckoutPorts } from "@/modules/orders/ports/orders-checkout.ports.js";
 import * as repository from "@/modules/orders/repository/orders-storefront.repository.js";
+import { calculateCodDeposit } from "@/modules/orders/domain/cod-deposit.policy.js";
 
 const VAT_RATE = 0.1;
 
@@ -12,6 +13,8 @@ function normalizeCreatedOrder(order) {
     ...order,
     totalAmount: toNumber(order.totalAmount),
     shippingFee: toNumber(order.shippingFee),
+    depositAmount: toNumber(order.depositAmount),
+    codAmountDue: toNumber(order.codAmountDue),
     items: order.items.map((item) => ({
       ...item,
       price: toNumber(item.price),
@@ -68,6 +71,9 @@ async function createOrder(customerId, payload) {
   });
   const vat = Math.round(subtotal * VAT_RATE);
   const totalAmount = subtotal + vat + shippingFee;
+  const codAmounts = payload.paymentMethod === "COD"
+    ? calculateCodDeposit(totalAmount)
+    : { depositAmount: 0, codAmountDue: 0 };
   const shippingAddress = [
     payload.shipping.name,
     payload.shipping.phone,
@@ -84,6 +90,8 @@ async function createOrder(customerId, payload) {
       items: orderItems,
       note: payload.note || null,
       paymentMethod: payload.paymentMethod,
+      codDepositProvider: payload.codDepositProvider,
+      ...codAmounts,
       shippingAddress,
       shippingFee,
       totalAmount,

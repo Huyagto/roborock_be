@@ -125,9 +125,10 @@ async function get(userId, id) { const scope = await actor(userId); const row = 
 
 async function listSelf(userId, query = {}) { const rows = await prisma.afterSalesCase.findMany({ where: { customerId: Number(userId), ...(query.status ? { status: query.status } : {}), ...(query.type ? { type: query.type } : {}) }, include: detail, orderBy: { requestedAt: "desc" }, take: Number(query.limit) || 100 }); return attachProducts(rows); }
 async function listWarrantyItems(userId) {
+  const paidStatuses = ["SUCCEEDED", "PARTIALLY_REFUNDED"];
   const [onlineOrders, posOrders, cases] = await Promise.all([
-    prisma.order.findMany({ where: { customerId: Number(userId), status: "DELIVERED" }, select: { id: true, code: true, deliveredAt: true, createdAt: true, items: { select: { id: true, quantity: true, productId: true, warrantyMonthsAtPurchase: true, product: { select: { name: true, sku: true, thumbnail: true, warrantyMonths: true } }, serials: { select: { serialNumber: true } } } } }, orderBy: { deliveredAt: "desc" } }),
-    prisma.posOrder.findMany({ where: { customerId: Number(userId), status: "COMPLETED" }, select: { id: true, createdAt: true, items: { select: { id: true, quantity: true, productId: true, warrantyMonthsAtPurchase: true, product: { select: { name: true, sku: true, thumbnail: true, warrantyMonths: true } }, serials: { select: { serialNumber: true } } } } }, orderBy: { createdAt: "desc" } }),
+    prisma.order.findMany({ where: { customerId: Number(userId), status: "DELIVERED", payments: { some: { status: { in: paidStatuses } } } }, select: { id: true, code: true, deliveredAt: true, createdAt: true, items: { select: { id: true, quantity: true, productId: true, warrantyMonthsAtPurchase: true, product: { select: { name: true, sku: true, thumbnail: true, warrantyMonths: true } }, serials: { select: { serialNumber: true } } } } }, orderBy: { deliveredAt: "desc" } }),
+    prisma.posOrder.findMany({ where: { customerId: Number(userId), status: "COMPLETED", payments: { some: { status: { in: paidStatuses } } } }, select: { id: true, createdAt: true, items: { select: { id: true, quantity: true, productId: true, warrantyMonthsAtPurchase: true, product: { select: { name: true, sku: true, thumbnail: true, warrantyMonths: true } }, serials: { select: { serialNumber: true } } } } }, orderBy: { createdAt: "desc" } }),
     prisma.afterSalesCase.findMany({ where: { customerId: Number(userId) }, select: { id: true, code: true, type: true, status: true, orderItemId: true, posOrderItemId: true, serialNumber: true, componentType: true, requestedAt: true }, orderBy: { requestedAt: "desc" } }),
   ]);
   const rows = [];
@@ -149,6 +150,7 @@ async function listWarrantyItems(userId) {
         product: item.product,
         deviceCode,
         serialNumber: deviceCode,
+        hasRecordedSerial: item.serials?.some((serial) => serial.serialNumber === deviceCode) || false,
         purchaseAt,
         coverage: buildWarrantyCoverage(purchaseAt, item.warrantyMonthsAtPurchase ?? item.product.warrantyMonths ?? 24),
         cases: [

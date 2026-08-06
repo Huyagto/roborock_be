@@ -18,13 +18,15 @@ async function reconcilePendingAttemptsCore({ limit = 50 } = {}) {
   let providerErrors = 0;
   for (const attempt of attempts) {
     if (attempt.expiresAt && attempt.expiresAt <= now) {
-      await prisma.$transaction([
-        prisma.paymentAttempt.update({
+      await prisma.$transaction(async (tx) => {
+        await tx.paymentAttempt.update({
           where: { id: attempt.id },
           data: { status: "EXPIRED", completedAt: now, lastReconciledAt: now, failureCode: "PAYMENT_EXPIRED" },
-        }),
-        ...(attempt.paymentId ? [prisma.payment.update({ where: { id: attempt.paymentId }, data: { status: "FAILED" } })] : []),
-      ]);
+        });
+        if (attempt.paymentId) {
+          await tx.payment.update({ where: { id: attempt.paymentId }, data: { status: "FAILED" } });
+        }
+      });
       expired += 1;
     } else {
       try {

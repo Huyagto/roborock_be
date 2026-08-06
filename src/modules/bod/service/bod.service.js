@@ -40,7 +40,13 @@ async function getPerformanceSummary() {
   const [customers, leads, revenueAggregate, cancelled, latestOrders] = await Promise.all([
     prisma.user.count({ where: { role: { name: "CUSTOMER" } } }),
     prisma.lead.count({ where: { status: "NEW" } }),
-    prisma.order.aggregate({ _sum: { totalAmount: true }, where: { status: "DELIVERED" } }),
+    prisma.order.aggregate({
+      _sum: { totalAmount: true },
+      where: {
+        status: "DELIVERED",
+        payments: { some: { status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] } } },
+      },
+    }),
     prisma.order.count({ where: { status: "CANCELLED" } }),
     prisma.order.findMany({
       take: 5,

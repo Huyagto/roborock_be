@@ -189,20 +189,18 @@ async function findBranchesByIds(branchIds) {
 async function replaceUserBranches(userId, branchIds) {
   const numericUserId = Number(userId);
 
-  await prisma.$transaction([
-    prisma.branchStaff.deleteMany({ where: { staffId: numericUserId } }),
-    ...(branchIds.length
-      ? [
-          prisma.branchStaff.createMany({
-            skipDuplicates: true,
-            data: branchIds.map((branchId) => ({
-              staffId: numericUserId,
-              branchId: Number(branchId),
-            })),
-          }),
-        ]
-      : []),
-  ]);
+  await prisma.$transaction(async (tx) => {
+    await tx.branchStaff.deleteMany({ where: { staffId: numericUserId } });
+    if (branchIds.length) {
+      await tx.branchStaff.createMany({
+        skipDuplicates: true,
+        data: branchIds.map((branchId) => ({
+          staffId: numericUserId,
+          branchId: Number(branchId),
+        })),
+      });
+    }
+  });
 
   return getUserWithRole(numericUserId);
 }

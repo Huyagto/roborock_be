@@ -223,7 +223,8 @@ async function events(req, res, next) {
     if (!res.writableEnded) res.end();
   }, env.SSE_MAX_CONNECTION_MS);
 
-  req.once("close", cleanup);
+  req.once("aborted", cleanup);
+  res.once("close", cleanup);
   res.once("error", cleanup);
   return undefined;
 }

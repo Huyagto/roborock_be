@@ -42,6 +42,7 @@ const POS_PAYMENT_SELECT = {
   method: true,
   amount: true,
   status: true,
+  purpose: true,
   paidAt: true,
 };
 
@@ -75,6 +76,15 @@ const ONLINE_ORDER_WORKBENCH_SELECT = {
   paymentMethod: true,
   totalAmount: true,
   shippingFee: true,
+  depositAmount: true,
+  codAmountDue: true,
+  depositStatus: true,
+  codDepositProvider: true,
+  deliveryFailureReason: true,
+  outboundShippingCost: true,
+  returnShippingCost: true,
+  depositForfeitedAmount: true,
+  depositRefundedAmount: true,
   shippingProvider: true,
   shippingOrderCode: true,
   trackingUrl: true,

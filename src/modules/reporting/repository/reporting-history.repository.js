@@ -59,7 +59,14 @@ async function getBodSummary({ branchIds }) {
   const [customers, leads, revenue, cancelled, latestOrders] = await Promise.all([
     prisma.user.count({ where: { role: { name: "CUSTOMER" }, deletedAt: null } }),
     prisma.order.count({ where: { ...orderWhere, status: "PENDING_CONFIRMATION" } }),
-    prisma.order.aggregate({ where: { ...orderWhere, status: { not: "CANCELLED" } }, _sum: { totalAmount: true } }),
+    prisma.order.aggregate({
+      where: {
+        ...orderWhere,
+        status: { not: "CANCELLED" },
+        payments: { some: { status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] } } },
+      },
+      _sum: { totalAmount: true },
+    }),
     prisma.order.count({ where: { ...orderWhere, status: "CANCELLED" } }),
     prisma.order.findMany({
       where: orderWhere,

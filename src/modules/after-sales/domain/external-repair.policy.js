@@ -1,19 +1,25 @@
 import { ROLES } from "@/shared/constants/roles.js";
 
 const EXTERNAL_REPAIR_DECISIONS = Object.freeze({
-  supervisor: { role: ROLES.STORE_SUPERVISOR, statuses: ["WAITING_SUPERVISOR_REPAIR_APPROVAL", "SUPERVISOR_REPAIR_REVIEW_REQUIRED"], approvedStatus: "WAITING_OPERATIONS_REPAIR_APPROVAL", rejectedStatus: "TECHNICAL_REPAIR_REVIEW_REQUIRED", prefix: "supervisor", nextRole: ROLES.OPERATIONS_MANAGER, rejectRole: ROLES.TECHNICAL_STAFF, nextUrl: "/admin/operations?section=faultyOps" },
-  operations: { role: ROLES.OPERATIONS_MANAGER, statuses: ["WAITING_OPERATIONS_REPAIR_APPROVAL", "OPERATIONS_REPAIR_REVIEW_REQUIRED"], approvedStatus: "WAITING_BOD_REPAIR_APPROVAL", rejectedStatus: "SUPERVISOR_REPAIR_REVIEW_REQUIRED", prefix: "operations", nextRole: ROLES.BOD, rejectRole: ROLES.STORE_SUPERVISOR, nextUrl: "/admin/bod?section=bodFaulty" },
-  bod: { role: ROLES.BOD, statuses: ["WAITING_BOD_REPAIR_APPROVAL"], approvedStatus: "WAITING_TECH_HANDOVER_TO_WAREHOUSE", rejectedStatus: "OPERATIONS_REPAIR_REVIEW_REQUIRED", prefix: "bod", nextRole: ROLES.TECHNICAL_STAFF, rejectRole: ROLES.OPERATIONS_MANAGER, nextUrl: "/staff/tech-staff?section=quality" },
+  supervisor: { role: ROLES.STORE_SUPERVISOR, statuses: ["WAITING_SUPERVISOR_REPAIR_APPROVAL", "SUPERVISOR_REPAIR_REVIEW_REQUIRED"], approvedStatus: "WAITING_TECH_HANDOVER_TO_WAREHOUSE", rejectedStatus: "TECHNICAL_REPAIR_REVIEW_REQUIRED", prefix: "supervisor", nextRole: ROLES.TECHNICAL_STAFF, rejectRole: ROLES.TECHNICAL_STAFF, nextUrl: "/staff/tech-staff?section=quality" },
 });
 
 const EXTERNAL_REPAIR_VISIBLE_STATUSES = Object.freeze({
   [ROLES.STORE_SUPERVISOR]: ["WAITING_SUPERVISOR_REPAIR_APPROVAL", "SUPERVISOR_REPAIR_REVIEW_REQUIRED"],
-  [ROLES.OPERATIONS_MANAGER]: ["WAITING_OPERATIONS_REPAIR_APPROVAL", "OPERATIONS_REPAIR_REVIEW_REQUIRED"],
-  [ROLES.BOD]: ["WAITING_BOD_REPAIR_APPROVAL"],
+  [ROLES.OPERATIONS_MANAGER]: [],
+  [ROLES.BOD]: [],
   [ROLES.WAREHOUSE_STAFF]: ["WAITING_WAREHOUSE_EXTERNAL_RECEIPT", "WAITING_WAREHOUSE_EXTERNAL_SEND"],
 });
 
 const EXTERNAL_REPAIR_DATA_MODELS = Object.freeze(["AfterSalesCase", "ExternalRepairRecord", "AfterSalesHistory", "AuditLog", "Notification"]);
+
+function assertExternalRepairSerial({ expectedSerialNumber, receivedSerialNumber }) {
+  const expected = String(expectedSerialNumber || "").trim();
+  const received = String(receivedSerialNumber || "").trim();
+  if (!expected) throw { status: 409, code: "PRODUCT_SERIAL_MISSING", message: "Hồ sơ chưa có serial sản phẩm để đối chiếu" };
+  if (received !== expected) throw { status: 409, code: "PRODUCT_SERIAL_MISMATCH", message: `Serial không khớp. Sản phẩm cần xử lý có serial ${expected}` };
+  return expected;
+}
 
 function getExternalRepairDecisionConfig(stage) {
   const config = EXTERNAL_REPAIR_DECISIONS[stage];
@@ -54,4 +60,4 @@ function resolveExternalRepairCustodyAction(action, current) {
   return { ...rule, retry: false };
 }
 
-export { EXTERNAL_REPAIR_DATA_MODELS, EXTERNAL_REPAIR_VISIBLE_STATUSES, getExternalRepairDecisionConfig, resolveExternalRepairCustodyAction, resolveExternalRepairDecision, resolveWarehouseExternalRepairAction };
+export { EXTERNAL_REPAIR_DATA_MODELS, EXTERNAL_REPAIR_VISIBLE_STATUSES, assertExternalRepairSerial, getExternalRepairDecisionConfig, resolveExternalRepairCustodyAction, resolveExternalRepairDecision, resolveWarehouseExternalRepairAction };

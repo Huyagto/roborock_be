@@ -41,8 +41,25 @@ const customerCareOnlineOrderStatusBodySchema = z.object({
     "READY_TO_SHIP",
     "SHIPPING",
     "DELIVERED",
+    "DELIVERY_FAILED",
+    "RETURNING_TO_WAREHOUSE",
+    "RETURNED_TO_WAREHOUSE",
+    "DEPOSIT_REVIEW",
     "CANCELLED",
   ]),
+  failureReason: z.string().trim().min(3).max(500).optional(),
+  outboundShippingCost: z.coerce.number().min(0).optional(),
+  returnShippingCost: z.coerce.number().min(0).optional(),
+  depositForfeitedAmount: z.coerce.number().min(0).optional(),
+  depositRefundedAmount: z.coerce.number().min(0).optional(),
+  decisionNote: z.string().trim().min(3).max(500).optional(),
+}).superRefine((payload, context) => {
+  if (payload.status === "DELIVERY_FAILED" && !payload.failureReason) {
+    context.addIssue({ code: "custom", path: ["failureReason"], message: "Delivery failure reason is required" });
+  }
+  if (payload.status === "CANCELLED" && (payload.depositForfeitedAmount !== undefined || payload.depositRefundedAmount !== undefined) && !payload.decisionNote) {
+    context.addIssue({ code: "custom", path: ["decisionNote"], message: "Deposit decision note is required" });
+  }
 }).meta({ id: "CustomerCareOnlineOrderStatusBody" });
 
 const customerCareOnlineOrderDetailsBodySchema = z.object({

@@ -1,15 +1,16 @@
 import prisma from "@/config/prisma.js";
 import {
+  DEFAULT_DESCRIPTION,
   PAYABLE_ORDER_STATUSES,
   TERMINAL_ATTEMPT_STATUSES,
   normalizeIdempotencyKey,
 } from "./payment.shared.js";
 
-async function beginPaymentAttempt({ provider, orderReferenceId, amount, description, idempotencyKey }) {
+async function beginPaymentAttempt({ provider, orderReferenceId, amount, purpose = "SALE", description, idempotencyKey }) {
   const key = normalizeIdempotencyKey(idempotencyKey, provider, orderReferenceId);
   const existing = await prisma.paymentAttempt.findUnique({ where: { idempotencyKey: key } });
   if (existing) {
-    if (Number(existing.orderId) !== Number(orderReferenceId) || Number(existing.amount) !== Number(amount) || existing.provider !== provider) {
+    if (Number(existing.orderId) !== Number(orderReferenceId) || Number(existing.amount) !== Number(amount) || existing.provider !== provider || (existing.purpose || "SALE") !== purpose) {
       throw { status: 409, code: "IDEMPOTENCY_KEY_CONFLICT", message: "Idempotency key was already used for another payment" };
     }
     return { attempt: existing, reused: true };
@@ -19,31 +20,26 @@ async function beginPaymentAttempt({ provider, orderReferenceId, amount, descrip
     return await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({
       where: { id: Number(orderReferenceId) },
-      select: { status: true, payments: { select: { status: true } } },
+      select: { status: true, payments: { select: { status: true, purpose: true } } },
     });
     if (!order || !PAYABLE_ORDER_STATUSES.has(String(order.status))) {
       throw { status: 409, code: "ORDER_NOT_PAYABLE", message: "Order is no longer payable" };
     }
-    if (order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED", "REFUNDED"].includes(payment.status))) {
+    if (order.payments.some((payment) => (payment.purpose || "SALE") === purpose && ["SUCCEEDED", "PARTIALLY_REFUNDED", "REFUNDED"].includes(payment.status))) {
       throw { status: 409, code: "ORDER_ALREADY_PAID", message: "Order already has a successful payment" };
     }
-    await tx.payment.updateMany({
-      where: { orderId: Number(orderReferenceId), method: "COD", status: "PENDING" },
-      data: { status: "CANCELLED" },
-    });
-    const payment = await tx.payment.create({
-      data: {
-        orderId: Number(orderReferenceId),
-        method: provider,
-        amount: Number(amount),
-        status: "PROCESSING",
-      },
-    });
+    const payment = purpose === "COD_DEPOSIT"
+      ? await tx.payment.findFirst({ where: { orderId: Number(orderReferenceId), purpose: "COD_DEPOSIT", status: { in: ["PENDING", "PROCESSING", "FAILED"] } }, orderBy: { id: "desc" } })
+      : null;
+    const activePayment = payment
+      ? await tx.payment.update({ where: { id: payment.id }, data: { method: provider, amount: Number(amount), status: "PROCESSING" } })
+      : await tx.payment.create({ data: { orderId: Number(orderReferenceId), method: provider, purpose, amount: Number(amount), status: "PROCESSING" } });
     const attempt = await tx.paymentAttempt.create({
       data: {
         orderId: Number(orderReferenceId),
-        paymentId: payment.id,
+        paymentId: activePayment.id,
         provider,
+        purpose,
         amount: Number(amount),
         status: "CREATED",
         idempotencyKey: key,
@@ -53,14 +49,14 @@ async function beginPaymentAttempt({ provider, orderReferenceId, amount, descrip
     });
     await tx.order.update({
       where: { id: Number(orderReferenceId) },
-      data: { paymentMethod: provider },
+      data: purpose === "COD_DEPOSIT" ? {} : { paymentMethod: provider },
     });
     return { attempt, reused: false };
     }, { isolationLevel: "Serializable" });
   } catch (error) {
     if (error?.code === "P2002") {
       const raced = await prisma.paymentAttempt.findUnique({ where: { idempotencyKey: key } });
-      if (raced && Number(raced.orderId) === Number(orderReferenceId) && Number(raced.amount) === Number(amount) && raced.provider === provider) {
+      if (raced && Number(raced.orderId) === Number(orderReferenceId) && Number(raced.amount) === Number(amount) && raced.provider === provider && (raced.purpose || "SALE") === purpose) {
         return { attempt: raced, reused: true };
       }
     }
@@ -151,6 +147,17 @@ async function processVerifiedCallback({ provider, eventKey, providerReference, 
           paidAt: succeeded ? completedAt : null,
         },
       });
+    }
+    if (succeeded && attempt.purpose === "COD_DEPOSIT") {
+      const transitioned = await tx.order.updateMany({
+        where: { id: attempt.orderId, status: "AWAITING_DEPOSIT", depositStatus: "AWAITING_PAYMENT" },
+        data: { status: "PENDING_CONFIRMATION", depositStatus: "PAID" },
+      });
+      if (transitioned.count === 1) {
+        await tx.orderStatusHistory.create({
+          data: { orderId: attempt.orderId, oldStatus: "AWAITING_DEPOSIT", newStatus: "PENDING_CONFIRMATION", changedBy: attempt.order.customerId },
+        });
+      }
     }
     await tx.paymentCallbackEvent.update({
       where: { id: event.id },

@@ -3764,6 +3764,32 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "decisionNote": {
+          "maxLength": 500,
+          "minLength": 3,
+          "type": "string"
+        },
+        "depositForfeitedAmount": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "depositRefundedAmount": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "failureReason": {
+          "maxLength": 500,
+          "minLength": 3,
+          "type": "string"
+        },
+        "outboundShippingCost": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "returnShippingCost": {
+          "minimum": 0,
+          "type": "number"
+        },
         "status": {
           "enum": [
             "CONFIRMED",
@@ -3771,6 +3797,10 @@
             "READY_TO_SHIP",
             "SHIPPING",
             "DELIVERED",
+            "DELIVERY_FAILED",
+            "RETURNING_TO_WAREHOUSE",
+            "RETURNED_TO_WAREHOUSE",
+            "DEPOSIT_REVIEW",
             "CANCELLED"
           ],
           "type": "string"
@@ -4998,6 +5028,13 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "codDepositProvider": {
+          "enum": [
+            "ZALOPAY",
+            "VNPAY"
+          ],
+          "type": "string"
+        },
         "items": {
           "items": {
             "additionalProperties": false,
@@ -5153,6 +5190,20 @@
           "maximum": 9007199254740991,
           "type": "integer"
         },
+        "codAmountDue": {
+          "default": 0,
+          "type": "number"
+        },
+        "codDepositProvider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "code": {
           "type": "string"
         },
@@ -5190,6 +5241,14 @@
             "id"
           ],
           "type": "object"
+        },
+        "depositAmount": {
+          "default": 0,
+          "type": "number"
+        },
+        "depositStatus": {
+          "default": "NOT_REQUIRED",
+          "type": "string"
         },
         "id": {
           "exclusiveMinimum": 0,
@@ -5299,6 +5358,9 @@
               "method": {
                 "type": "string"
               },
+              "purpose": {
+                "type": "string"
+              },
               "status": {
                 "type": "string"
               }
@@ -5363,6 +5425,9 @@
         "paymentMethod",
         "totalAmount",
         "shippingFee",
+        "depositAmount",
+        "codAmountDue",
+        "depositStatus",
         "shippingAddress",
         "createdAt",
         "items",
@@ -5401,10 +5466,32 @@
             }
           ]
         },
+        "codAmountDue": {
+          "default": 0,
+          "type": "number"
+        },
+        "codDepositProvider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "code": {
           "type": "string"
         },
         "createdAt": {},
+        "depositAmount": {
+          "default": 0,
+          "type": "number"
+        },
+        "depositStatus": {
+          "default": "NOT_REQUIRED",
+          "type": "string"
+        },
         "id": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
@@ -5503,6 +5590,9 @@
               "method": {
                 "type": "string"
               },
+              "purpose": {
+                "type": "string"
+              },
               "status": {
                 "type": "string"
               }
@@ -5567,6 +5657,9 @@
         "paymentMethod",
         "totalAmount",
         "shippingFee",
+        "depositAmount",
+        "codAmountDue",
+        "depositStatus",
         "shippingAddress",
         "createdAt",
         "items",
@@ -5622,10 +5715,32 @@
                   }
                 ]
               },
+              "codAmountDue": {
+                "default": 0,
+                "type": "number"
+              },
+              "codDepositProvider": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "type": "string"
               },
               "createdAt": {},
+              "depositAmount": {
+                "default": 0,
+                "type": "number"
+              },
+              "depositStatus": {
+                "default": "NOT_REQUIRED",
+                "type": "string"
+              },
               "id": {
                 "exclusiveMinimum": 0,
                 "maximum": 9007199254740991,
@@ -5729,6 +5844,9 @@
               "paymentMethod",
               "totalAmount",
               "shippingFee",
+              "depositAmount",
+              "codAmountDue",
+              "depositStatus",
               "shippingAddress",
               "createdAt",
               "items"
@@ -5811,11 +5929,20 @@
               "type": "integer"
             }
           ]
+        },
+        "purpose": {
+          "default": "SALE",
+          "enum": [
+            "SALE",
+            "COD_DEPOSIT"
+          ],
+          "type": "string"
         }
       },
       "required": [
         "orderId",
-        "amount"
+        "amount",
+        "purpose"
       ],
       "type": "object"
     },
@@ -8647,5 +8774,5 @@
     }
   },
   "schemaVersion": 1,
-  "sourceHash": "sha256:6b003efb57c01513a4d24c679ba3240e5a0f3b35ab0f3500d49b8d5e3abad8fc"
+  "sourceHash": "sha256:bb9515960cbcb7738b5cb5bd4bd0d12a48378948c476a41afa37954e679b97b1"
 }

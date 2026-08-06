@@ -12,9 +12,15 @@ function buildDeviceCode(sourceType, itemId, unitIndex) {
 
 function listDeviceUnits(sourceType, item) {
   const quantity = Math.max(0, Number(item?.quantity || 0));
+  const assignedSerials = Array.isArray(item?.serials)
+    ? item.serials
+      .map((serial) => String(serial?.serialNumber || serial || "").trim())
+      .filter(Boolean)
+      .slice(0, quantity)
+    : [];
   return Array.from({ length: quantity }, (_, unitIndex) => ({
     unitIndex: unitIndex + 1,
-    deviceCode: buildDeviceCode(sourceType, item.id, unitIndex),
+    deviceCode: assignedSerials[unitIndex] || buildDeviceCode(sourceType, item.id, unitIndex),
   }));
 }
 

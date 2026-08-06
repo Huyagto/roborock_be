@@ -3,6 +3,7 @@ import env from "@/config/env.js";
 import { calculateFee as calculateGhnFee } from "./ghn.service.js";
 import { createMockShippingOrder } from "./mock-shipping.service.js";
 import { resolveAdministrativeAddressToGhn } from "./admin-address-mapper.service.js";
+import { settleCodPaymentOnDelivery } from "@/modules/payment/service/cod-payment.service.js";
 
 function getGhnShopId(branch) {
   let shopMap;
@@ -119,10 +120,12 @@ async function completeMockShippingOrder(orderId, actorId) {
       throw { status: 400, code: "ORDER_NOT_SHIPPING", message: "Chỉ có thể hoàn thành đơn đang giao" };
     }
 
+    const deliveredAt = new Date();
     await tx.order.update({
       where: { id: order.id },
-      data: { status: "DELIVERED", deliveredAt: new Date() },
+      data: { status: "DELIVERED", deliveredAt },
     });
+    await settleCodPaymentOnDelivery(tx, order.id, deliveredAt);
     await tx.orderStatusHistory.create({
       data: {
         orderId: order.id,
@@ -175,7 +178,9 @@ async function handleMockWebhook({ shippingOrderCode, status }, actorId) {
   }
   const changedBy = Number(actorId || order.assignedStaffId || order.customerId);
   return prisma.$transaction(async (tx) => {
-    await tx.order.update({ where: { id: order.id }, data: { status: "DELIVERED", deliveredAt: new Date() } });
+    const deliveredAt = new Date();
+    await tx.order.update({ where: { id: order.id }, data: { status: "DELIVERED", deliveredAt } });
+    await settleCodPaymentOnDelivery(tx, order.id, deliveredAt);
     if (order.status !== status) await tx.orderStatusHistory.create({ data: { orderId: order.id, oldStatus: order.status, newStatus: status, changedBy } });
     return normalizeOrderCustomer(await tx.order.findUnique({ where: { id: order.id }, select: orderSelect }));
   });

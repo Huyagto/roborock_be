@@ -2,6 +2,7 @@ import { BACKOFFICE_ROLE_VALUES } from "@/shared/constants/roles.js";
 
 const DEFAULT_DESCRIPTION = "Thanh toan don hang Roborock";
 const PAYABLE_ORDER_STATUSES = new Set([
+  "AWAITING_DEPOSIT",
   "PENDING_CONFIRMATION",
 ]);
 const TERMINAL_ATTEMPT_STATUSES = new Set(["SUCCEEDED", "FAILED", "EXPIRED", "CANCELLED"]);

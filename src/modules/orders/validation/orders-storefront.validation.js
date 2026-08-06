@@ -16,6 +16,7 @@ const ordersStorefrontIdParamsSchema = z.object({
 
 const ordersStorefrontCreateBodySchema = z.object({
   paymentMethod: z.enum(["COD", "ZALOPAY", "VNPAY"]),
+  codDepositProvider: z.enum(["ZALOPAY", "VNPAY"]).optional(),
   shipping: z.object({
     name: z.string().trim().min(2).max(100),
     phone: z.string().trim().min(8).max(20),
@@ -45,6 +46,10 @@ const ordersStorefrontCreateBodySchema = z.object({
       }),
     )
     .min(1),
+}).superRefine((payload, context) => {
+  if (payload.paymentMethod === "COD" && !payload.codDepositProvider) {
+    context.addIssue({ code: "custom", path: ["codDepositProvider"], message: "COD orders require an online deposit provider" });
+  }
 }).meta({ id: "OrdersStorefrontCreateBody" });
 
 const nullableStringSchema = z.string().nullable().optional();
@@ -78,6 +83,7 @@ const ordersStorefrontPaymentSchema = z.object({
   method: z.string(),
   amount: z.number(),
   status: z.string(),
+  purpose: z.string().optional(),
 }).passthrough();
 
 const ordersStorefrontSummarySchema = z.object({
@@ -87,6 +93,10 @@ const ordersStorefrontSummarySchema = z.object({
   paymentMethod: z.string(),
   totalAmount: z.number(),
   shippingFee: z.number(),
+  depositAmount: z.number().default(0),
+  codAmountDue: z.number().default(0),
+  depositStatus: z.string().default("NOT_REQUIRED"),
+  codDepositProvider: z.string().nullable().optional(),
   shippingAddress: z.string(),
   createdAt: z.any(),
   branch: ordersStorefrontBranchSchema.nullable().optional(),

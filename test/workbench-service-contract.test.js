@@ -327,7 +327,7 @@ test("shipping an online order passes the shipping result to the repository", as
 
   assert.deepEqual(toPlainData(calls), [{
     id: 22,
-    payload: { status: "SHIPPING", actorId: 18, shipping: { trackingNumber: "GHN-22" } },
+    payload: { status: "SHIPPING", actorId: 18, shipping: { trackingNumber: "GHN-22" }, payload: { status: "SHIPPING" } },
   }]);
   assert.equal(result.totalAmount, 450000);
   assert.equal(result.shippingFee, 30000);

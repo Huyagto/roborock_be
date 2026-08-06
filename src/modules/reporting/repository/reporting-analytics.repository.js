@@ -72,7 +72,10 @@ async function getBranchPerformanceReport({ branchIds, limit = 20 }) {
         select: { id: true, totalAmount: true },
       },
       orders: {
-        where: { status: { not: "CANCELLED" } },
+        where: {
+          status: { not: "CANCELLED" },
+          payments: { some: { status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] } } },
+        },
         select: { id: true, totalAmount: true, status: true },
       },
       warehouses: {

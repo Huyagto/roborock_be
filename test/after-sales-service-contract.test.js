@@ -133,6 +133,7 @@ async function loadAfterSalesService({
     },
     "../domain/external-repair.policy.js": {
       EXTERNAL_REPAIR_VISIBLE_STATUSES: externalStatuses,
+      assertExternalRepairSerial: ({ expectedSerialNumber }) => expectedSerialNumber,
       getExternalRepairDecisionConfig: () => ({
         role: ROLES.STORE_SUPERVISOR,
         prefix: "supervisor",

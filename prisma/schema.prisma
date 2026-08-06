@@ -795,6 +795,17 @@ model Order {
   assignedStaffId       Int?                   @map("assigned_staff_id")
   shippingAddress       String                 @map("shipping_address") @db.VarChar(500)
   paymentMethod         OrderPaymentMethod     @map("payment_method")
+  codDepositProvider    PaymentProvider?       @map("cod_deposit_provider")
+  depositAmount         Decimal                @default(0) @map("deposit_amount") @db.Decimal(15, 2)
+  codAmountDue          Decimal                @default(0) @map("cod_amount_due") @db.Decimal(15, 2)
+  depositStatus         CodDepositStatus       @default(NOT_REQUIRED) @map("deposit_status")
+  deliveryFailureReason String?                 @map("delivery_failure_reason") @db.VarChar(500)
+  outboundShippingCost  Decimal                @default(0) @map("outbound_shipping_cost") @db.Decimal(15, 2)
+  returnShippingCost    Decimal                @default(0) @map("return_shipping_cost") @db.Decimal(15, 2)
+  depositForfeitedAmount Decimal               @default(0) @map("deposit_forfeited_amount") @db.Decimal(15, 2)
+  depositRefundedAmount Decimal                @default(0) @map("deposit_refunded_amount") @db.Decimal(15, 2)
+  depositDecisionBy     Int?                   @map("deposit_decision_by")
+  depositDecisionNote   String?                @map("deposit_decision_note") @db.VarChar(500)
   status                OrderStatus            @default(PENDING_CONFIRMATION)
   totalAmount           Decimal                @default(0) @map("total_amount") @db.Decimal(15, 2)
   shippingFee           Decimal                @default(0) @map("shipping_fee") @db.Decimal(15, 2)
@@ -878,6 +889,7 @@ model Payment {
   method          PaymentMethod
   amount          Decimal         @db.Decimal(15, 2)
   status          PaymentStatus   @default(PENDING)
+  purpose         PaymentPurpose  @default(SALE)
   transactionCode String?         @map("transaction_code") @db.VarChar(100)
   paidAt          DateTime?       @map("paid_at")
   order           Order?          @relation(fields: [orderId], references: [id])
@@ -896,6 +908,7 @@ model PaymentAttempt {
   provider               PaymentProvider
   amount                 Decimal                @db.Decimal(15, 2)
   status                 PaymentAttemptStatus   @default(CREATED)
+  purpose                PaymentPurpose          @default(SALE)
   idempotencyKey         String                 @unique @map("idempotency_key") @db.VarChar(120)
   providerReference      String?                @map("provider_reference") @db.VarChar(150)
   providerTransaction    String?                @map("provider_transaction") @db.VarChar(150)
@@ -1970,13 +1983,35 @@ enum OrderPaymentMethod {
 }
 
 enum OrderStatus {
+  AWAITING_DEPOSIT
   PENDING_CONFIRMATION
   CONFIRMED
   PREPARING
   READY_TO_SHIP
   SHIPPING
   DELIVERED
+  DELIVERY_FAILED
+  RETURNING_TO_WAREHOUSE
+  RETURNED_TO_WAREHOUSE
+  DEPOSIT_REVIEW
   CANCELLED
+}
+
+enum CodDepositStatus {
+  NOT_REQUIRED
+  AWAITING_PAYMENT
+  PAID
+  REVIEW_REQUIRED
+  PARTIALLY_REFUNDED
+  REFUNDED
+  FORFEITED
+}
+
+enum PaymentPurpose {
+  SALE
+  COD_DEPOSIT
+  COD_BALANCE
+  DEPOSIT_REFUND
 }
 
 enum PaymentMethod {

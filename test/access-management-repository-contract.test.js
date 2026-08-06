@@ -70,8 +70,18 @@ test("replacing role permissions clears previous mappings before inserting uniqu
         return { type: "createMany" };
       },
     },
-    $transaction: async (steps) => {
-      operations.push({ type: "transaction", steps });
+    $transaction: async (callback) => {
+      await callback({
+        rolePermission: {
+          deleteMany: (query) => {
+            operations.push({ type: "deleteMany", query: toPlain(query) });
+          },
+          createMany: (query) => {
+            operations.push({ type: "createMany", query: toPlain(query) });
+          },
+        },
+      });
+      operations.push({ type: "transaction" });
     },
     role: {
       findFirst: async () => ({ id: 4, name: "STORE_SUPERVISOR", permissions: [] }),

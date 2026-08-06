@@ -10,7 +10,11 @@ import {
   notifyRole,
   notifyUsers,
 } from "@/shared/notifications/operational-notification.repository.js";
-import { settleOrderAllocations } from "@/modules/inventory/repository/inventory-order-allocation.repository.js";
+import {
+  releaseOrderAllocationsForBranchChange,
+  settleOrderAllocations,
+} from "@/modules/inventory/repository/inventory-order-allocation.repository.js";
+import { settleCodPaymentOnDelivery } from "@/modules/payment/service/cod-payment.service.js";
 
 async function listOnlineOrders({ branchIds, status }) {
   return prisma.order.findMany({
@@ -31,6 +35,8 @@ async function updateOnlineOrderDetails(id, payload = {}) {
       select: {
         id: true,
         customerId: true,
+        branchId: true,
+        status: true,
         shippingAddress: true,
         customer: { select: CUSTOMER_CONTACT_SELECT },
       },
@@ -45,45 +51,18 @@ async function updateOnlineOrderDetails(id, payload = {}) {
     const nextAddress = payload.shippingAddressLine ?? currentShipping.address;
     const nextShippingAddress = [nextName, nextPhone, nextEmail, nextAddress].filter(Boolean).join(" | ");
 
-    if (current.customerId && (payload.customerName !== undefined || payload.customerEmail !== undefined)) {
-      await tx.user.update({
-        where: { id: current.customerId },
-        data: {
-          ...(payload.customerName !== undefined ? { fullName: payload.customerName || null } : {}),
-          ...(payload.customerEmail !== undefined ? { email: payload.customerEmail || null } : {}),
-        },
+    if (payload.branchId !== undefined && Number(payload.branchId) !== Number(current.branchId)) {
+      if (!["PENDING_CONFIRMATION", "CONFIRMED"].includes(current.status)) {
+        throw { status: 409, code: "ORDER_BRANCH_CHANGE_TOO_LATE", message: "Cannot change branch after warehouse processing has started" };
+      }
+      const destinationBranch = await tx.branch.findFirst({
+        where: { id: Number(payload.branchId), status: "ACTIVE" },
+        select: { id: true },
       });
-      if (payload.customerPhone !== undefined) {
-        const defaultProfile = current.customer?.profiles?.[0];
-        if (defaultProfile?.id) {
-          await tx.profile.update({
-            where: { id: defaultProfile.id },
-            data: { phone: payload.customerPhone || null },
-          });
-        } else {
-          await tx.profile.create({
-            data: { userId: current.customerId, phone: payload.customerPhone || null, isDefault: true },
-          });
-        }
+      if (!destinationBranch) {
+        throw { status: 400, code: "ORDER_DESTINATION_BRANCH_INVALID", message: "Destination branch is not active" };
       }
-    }
-
-    if (current.customerId && payload.customerPhone !== undefined) {
-      const currentProfileId = current.customer?.profiles?.[0]?.id;
-      if (currentProfileId) {
-        await tx.profile.update({
-          where: { id: currentProfileId },
-          data: { phone: payload.customerPhone || null },
-        });
-      } else {
-        await tx.profile.create({
-          data: {
-            userId: current.customerId,
-            phone: payload.customerPhone || null,
-            isDefault: true,
-          },
-        });
-      }
+      await releaseOrderAllocationsForBranchChange(tx, current.id, `Order moved from branch ${current.branchId} to ${Number(payload.branchId)}`);
     }
 
     await tx.order.update({
@@ -102,7 +81,7 @@ async function updateOnlineOrderDetails(id, payload = {}) {
   });
 }
 
-async function updateOnlineOrderStatus(id, { status, actorId, shipping }) {
+async function updateOnlineOrderStatus(id, { status, actorId, shipping, payload = {} }) {
   const dateFields = {
     CONFIRMED: "confirmedAt",
     READY_TO_SHIP: "packedAt",
@@ -111,7 +90,7 @@ async function updateOnlineOrderStatus(id, { status, actorId, shipping }) {
     CANCELLED: "cancelledAt",
   };
 
-  return prisma.$transaction(async (tx) => {
+  const updatedOrderId = await prisma.$transaction(async (tx) => {
     const current = await tx.order.findUnique({
       where: { id: Number(id) },
       select: {
@@ -126,19 +105,43 @@ async function updateOnlineOrderStatus(id, { status, actorId, shipping }) {
 
     if (status === "CANCELLED") await settleOrderAllocations(tx, current.id, "RELEASE", "Online order cancelled");
 
+    const changedAt = new Date();
     const data = {
       status,
       assignedStaffId: Number(actorId),
-      ...(dateFields[status] ? { [dateFields[status]]: new Date() } : {}),
+      ...(dateFields[status] ? { [dateFields[status]]: changedAt } : {}),
       ...(shipping ? {
         shippingProvider: shipping.shippingProvider,
         shippingOrderCode: shipping.shippingOrderCode,
         trackingUrl: shipping.trackingUrl,
         trackingNumber: shipping.shippingOrderCode,
       } : {}),
+      ...(status === "DELIVERY_FAILED" ? {
+        deliveryFailureReason: payload.failureReason,
+        outboundShippingCost: Number(payload.outboundShippingCost || 0),
+        returnShippingCost: Number(payload.returnShippingCost || 0),
+      } : {}),
+      ...(status === "DEPOSIT_REVIEW" ? { depositStatus: "REVIEW_REQUIRED" } : {}),
+      ...(current.status === "DEPOSIT_REVIEW" && status === "CANCELLED" ? {
+        depositForfeitedAmount: Number(payload.depositForfeitedAmount || 0),
+        depositRefundedAmount: Number(payload.depositRefundedAmount || 0),
+        depositDecisionBy: Number(actorId),
+        depositDecisionNote: payload.decisionNote,
+        depositStatus: Number(payload.depositRefundedAmount || 0) === 0
+          ? "FORFEITED"
+          : Number(payload.depositForfeitedAmount || 0) === 0 ? "REFUNDED" : "PARTIALLY_REFUNDED",
+      } : {}),
     };
 
     await tx.order.update({ where: { id: Number(id) }, data });
+    if (current.status === "DEPOSIT_REVIEW" && status === "CANCELLED") {
+      const refundAmount = Number(payload.depositRefundedAmount || 0);
+      await tx.payment.updateMany({
+        where: { orderId: current.id, purpose: "COD_DEPOSIT", status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] } },
+        data: { status: refundAmount === 0 ? "SUCCEEDED" : Number(payload.depositForfeitedAmount || 0) === 0 ? "REFUNDED" : "PARTIALLY_REFUNDED" },
+      });
+    }
+    if (status === "DELIVERED") await settleCodPaymentOnDelivery(tx, current.id, changedAt);
     await tx.orderStatusHistory.create({
       data: {
         orderId: Number(id),
@@ -146,11 +149,6 @@ async function updateOnlineOrderStatus(id, { status, actorId, shipping }) {
         newStatus: status,
         changedBy: Number(actorId),
       },
-    });
-
-    const updated = await tx.order.findUnique({
-      where: { id: Number(id) },
-      select: ONLINE_ORDER_WORKBENCH_SELECT,
     });
 
     if (status === "PREPARING") {
@@ -184,8 +182,15 @@ async function updateOnlineOrderStatus(id, { status, actorId, shipping }) {
       });
     }
 
-    return normalizeOrderCustomer(updated);
+    return current.id;
   });
+
+  if (!updatedOrderId) return null;
+  const updated = await prisma.order.findUnique({
+    where: { id: updatedOrderId },
+    select: ONLINE_ORDER_WORKBENCH_SELECT,
+  });
+  return normalizeOrderCustomer(updated);
 }
 
 export {

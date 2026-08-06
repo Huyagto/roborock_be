@@ -38,7 +38,8 @@ test("walk-in order lookup uses the selected customer and contains no Technical 
   assert.match(implementation, /customerId: customer\.id, status: "DELIVERED"/);
   assert.match(implementation, /customerId: customer\.id, status: "COMPLETED"/);
   assert.doesNotMatch(implementation, /branchId:/);
-  assert.match(implementation, /paymentMethod: "COD"/);
+  assert.match(implementation, /payments: \{ some: \{ status: \{ in: paidStatuses \} \} \}/);
+  assert.doesNotMatch(implementation, /paymentMethod: "COD"/);
 });
 
 test("creating walk-in repair does not perform an inventory mutation", () => {

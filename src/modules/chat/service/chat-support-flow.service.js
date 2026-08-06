@@ -166,7 +166,7 @@ async function handleStructuredSupportFlow({ user, session, message }) {
     }
     if (session.flowStep === "DEVICE") {
       const selectedUnitIndex = pickId(message, "DEVICE");
-      const order = await prisma.order.findFirst({ where: { id: state.orderId, customerId: user.id, status: "DELIVERED" }, include: { items: { include: { product: true } } } });
+      const order = await prisma.order.findFirst({ where: { id: state.orderId, customerId: user.id, status: "DELIVERED" }, include: { items: { include: { product: true, serials: true } } } });
       const item = order?.items.find((row) => row.id === Number(state.orderItemId));
       const deviceUnits = item ? listDeviceUnits("ONLINE", item) : [];
       const selectedDevice = deviceUnits.find((unit) => unit.unitIndex === selectedUnitIndex);

@@ -17,6 +17,20 @@ test("online and POS device codes cannot collide", () => {
   assert.equal(buildDeviceCode("POS", 7, 0), "DEV-POS-000007-01");
 });
 
+test("assigned serial numbers identify each physical product unit", () => {
+  const item = {
+    id: 42,
+    quantity: 2,
+    serials: [{ serialNumber: "RR-S8-0001" }, { serialNumber: "RR-S8-0002" }],
+  };
+
+  assert.deepEqual(listDeviceUnits("ONLINE", item), [
+    { unitIndex: 1, deviceCode: "RR-S8-0001" },
+    { unitIndex: 2, deviceCode: "RR-S8-0002" },
+  ]);
+  assert.equal(isDeviceCodeForItem("RR-S8-0002", "ONLINE", item), true);
+});
+
 test("device code must belong to the selected order item and quantity", () => {
   const item = { id: 15, quantity: 2 };
 

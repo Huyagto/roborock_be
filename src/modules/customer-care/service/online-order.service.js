@@ -22,6 +22,12 @@ async function listOnlineOrders(userId, query = {}) {
     ...item,
     totalAmount: toNumber(item.totalAmount),
     shippingFee: toNumber(item.shippingFee),
+    depositAmount: toNumber(item.depositAmount),
+    codAmountDue: toNumber(item.codAmountDue),
+    outboundShippingCost: toNumber(item.outboundShippingCost),
+    returnShippingCost: toNumber(item.returnShippingCost),
+    depositForfeitedAmount: toNumber(item.depositForfeitedAmount),
+    depositRefundedAmount: toNumber(item.depositRefundedAmount),
     items: item.items.map((row) => ({ ...row, price: toNumber(row.price) })),
     payments: item.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
   }));
@@ -64,6 +70,8 @@ async function updateOnlineOrderDetails(userId, id, payload) {
     ...updated,
     totalAmount: toNumber(updated.totalAmount),
     shippingFee: toNumber(updated.shippingFee),
+    depositAmount: toNumber(updated.depositAmount),
+    codAmountDue: toNumber(updated.codAmountDue),
     items: updated.items.map((row) => ({ ...row, price: toNumber(row.price) })),
     payments: updated.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
   };
@@ -78,8 +86,20 @@ async function updateOnlineOrderStatus(userId, id, payload) {
 
   if (!existed) throw { status: 404, message: "Order not found", code: "RESOURCE_NOT_FOUND" };
 
-  if (["CONFIRMED", "PREPARING", "SHIPPING", "DELIVERED", "CANCELLED"].includes(payload.status)) {
+  if (["CONFIRMED", "PREPARING", "SHIPPING", "DELIVERED", "DELIVERY_FAILED", "RETURNING_TO_WAREHOUSE"].includes(payload.status)) {
     assertRole(roleName, [ROLES.CUSTOMER_SERVICE_STAFF, ROLES.STORE_SUPERVISOR], "Only service staff or supervisor can update online order service status");
+  }
+
+  if (["RETURNED_TO_WAREHOUSE", "DEPOSIT_REVIEW"].includes(payload.status)) {
+    assertRole(roleName, [ROLES.WAREHOUSE_STAFF, ROLES.STORE_SUPERVISOR], "Only warehouse or supervisor can confirm returned COD goods");
+  }
+
+  if (existed.status === "DEPOSIT_REVIEW" && payload.status === "CANCELLED") {
+    assertRole(roleName, [ROLES.STORE_SUPERVISOR], "Only supervisor can decide a COD deposit");
+    const decided = Number(payload.depositForfeitedAmount || 0) + Number(payload.depositRefundedAmount || 0);
+    if (Math.round(decided) !== Math.round(Number(existed.depositAmount || 0))) {
+      throw { status: 400, code: "COD_DEPOSIT_DECISION_MISMATCH", message: "Refunded and forfeited amounts must equal the paid deposit" };
+    }
   }
 
   if (payload.status === "READY_TO_SHIP") {
@@ -91,13 +111,17 @@ async function updateOnlineOrderStatus(userId, id, payload) {
     CONFIRMED: ["PREPARING", "CANCELLED"],
     PREPARING: ["CANCELLED"],
     READY_TO_SHIP: ["SHIPPING", "CANCELLED"],
-    SHIPPING: ["DELIVERED"],
+    SHIPPING: ["DELIVERED", "DELIVERY_FAILED"],
+    DELIVERY_FAILED: ["RETURNING_TO_WAREHOUSE"],
+    RETURNING_TO_WAREHOUSE: ["RETURNED_TO_WAREHOUSE"],
+    RETURNED_TO_WAREHOUSE: ["DEPOSIT_REVIEW"],
+    DEPOSIT_REVIEW: ["CANCELLED"],
   });
 
   const shipping = payload.status === "SHIPPING"
     ? await createShippingOrder({ order: existed })
     : undefined;
-  const updated = await repo.updateOnlineOrderStatus(id, { status: payload.status, actorId: userId, shipping });
+  const updated = await repo.updateOnlineOrderStatus(id, { status: payload.status, actorId: userId, shipping, payload });
   await recordAudit({
     userId,
     module: "workbench",
@@ -111,6 +135,8 @@ async function updateOnlineOrderStatus(userId, id, payload) {
     ...updated,
     totalAmount: toNumber(updated.totalAmount),
     shippingFee: toNumber(updated.shippingFee),
+    depositAmount: toNumber(updated.depositAmount),
+    codAmountDue: toNumber(updated.codAmountDue),
     items: updated.items.map((row) => ({ ...row, price: toNumber(row.price) })),
     payments: updated.payments.map((payment) => ({ ...payment, amount: toNumber(payment.amount) })),
   };

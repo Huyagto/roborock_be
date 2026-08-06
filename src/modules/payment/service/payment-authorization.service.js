@@ -7,7 +7,7 @@ import {
   normalizeRequestedOrderId,
 } from "./payment.shared.js";
 
-async function authorizeOrderPayment(user, { orderId, amount, description }) {
+async function authorizeOrderPayment(user, { orderId, amount, description, purpose = "SALE" }) {
   if (!user?.id || !user?.role) {
     throw { status: 401, code: "UNAUTHORIZED", message: "Unauthorized" };
   }
@@ -33,8 +33,11 @@ async function authorizeOrderPayment(user, { orderId, amount, description }) {
       code: true,
       customerId: true,
       totalAmount: true,
+      paymentMethod: true,
+      depositAmount: true,
+      depositStatus: true,
       status: true,
-      payments: { select: { status: true } },
+      payments: { select: { status: true, purpose: true } },
     },
   });
 
@@ -51,7 +54,11 @@ async function authorizeOrderPayment(user, { orderId, amount, description }) {
     };
   }
 
-  if (order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED", "REFUNDED"].includes(payment.status))) {
+  const expectedPurpose = order.paymentMethod === "COD" ? "COD_DEPOSIT" : "SALE";
+  if (purpose !== expectedPurpose) {
+    throw { status: 400, code: "PAYMENT_PURPOSE_MISMATCH", message: "Payment purpose does not match this order" };
+  }
+  if (order.payments.some((payment) => payment.purpose === expectedPurpose && ["SUCCEEDED", "PARTIALLY_REFUNDED", "REFUNDED"].includes(payment.status))) {
     throw {
       status: 409,
       code: "ORDER_ALREADY_PAID",
@@ -78,7 +85,8 @@ async function authorizeOrderPayment(user, { orderId, amount, description }) {
   return {
     orderId: order.code,
     orderReferenceId: order.id,
-    amount: assertRequestedAmount(order, amount),
+    amount: assertRequestedAmount({ totalAmount: expectedPurpose === "COD_DEPOSIT" ? order.depositAmount : order.totalAmount }, amount),
+    purpose: expectedPurpose,
     description,
   };
 }

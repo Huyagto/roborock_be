@@ -24,6 +24,8 @@ function normalizeOrder(order, { includePayments = false } = {}) {
     ...order,
     totalAmount: toNumber(order.totalAmount),
     shippingFee: toNumber(order.shippingFee),
+    depositAmount: toNumber(order.depositAmount),
+    codAmountDue: toNumber(order.codAmountDue),
     items: order.items.map(normalizeOrderItem),
     ...(includePayments
       ? {

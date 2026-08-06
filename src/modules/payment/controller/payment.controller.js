@@ -10,6 +10,7 @@ async function createZaloPayOrder(req, res, next) {
       provider: "ZALOPAY",
       orderReferenceId: paymentInput.orderReferenceId,
       amount: paymentInput.amount,
+      purpose: paymentInput.purpose,
       description: paymentInput.description,
       idempotencyKey: req.get("Idempotency-Key"),
     });
@@ -63,6 +64,7 @@ async function createVnpayPayment(req, res, next) {
       provider: "VNPAY",
       orderReferenceId: paymentInput.orderReferenceId,
       amount: paymentInput.amount,
+      purpose: paymentInput.purpose,
       description: paymentInput.description,
       idempotencyKey: req.get("Idempotency-Key"),
     });

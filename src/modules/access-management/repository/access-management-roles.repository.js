@@ -68,13 +68,13 @@ function findPermissionsByKeys(keys) {
 async function replaceRolePermissions(roleId, permissionIds) {
   const numericRoleId = Number(roleId);
 
-  await prisma.$transaction([
-    prisma.rolePermission.deleteMany({ where: { roleId: numericRoleId } }),
-    prisma.rolePermission.createMany({
+  await prisma.$transaction(async (tx) => {
+    await tx.rolePermission.deleteMany({ where: { roleId: numericRoleId } });
+    await tx.rolePermission.createMany({
       skipDuplicates: true,
       data: permissionIds.map((permissionId) => ({ roleId: numericRoleId, permissionId })),
-    }),
-  ]);
+    });
+  });
 
   return getRole(numericRoleId);
 }

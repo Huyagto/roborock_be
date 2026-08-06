@@ -159,16 +159,16 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
         await tx.inventoryTransaction.create({ data: { warehouseId: request.fromWarehouseId, productId: item.productId, type: "TRANSFER_OUT", quantity, transferRequestId: request.id, createdBy: Number(actorId) } });
       }
     }
-    if (["PARTIALLY_RECEIVED", "COMPLETED"].includes(status)) {
+    if (["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(status)) {
       const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "RECEIPT", idempotencyKey: idempotencyKey || `TR-${request.id}-${Date.now()}`, actorId: Number(actorId), note } });
       for (const item of request.items) {
         const input = items.find((row) => Number(row.productId) === item.productId);
         const remaining = Math.max(0, Number(item.dispatchedQuantity) - Number(item.receivedQuantity) - Number(item.missingQuantity));
         const received = Number(input?.quantity ?? remaining);
         const damaged = Number(input?.damagedQuantity || 0);
-        const missing = 0;
+        const missing = Number(input?.missingQuantity || 0);
         if (received < 0 || damaged > received || received + missing > remaining) throw { status: 409, code: "TRANSFER_RECEIPT_EXCEEDS_IN_TRANSIT", message: "Receipt and missing quantities exceed in-transit remaining quantity" };
-        if (status === "COMPLETED" && received !== remaining) throw { status: 409, code: "TRANSFER_REMAINING_NOT_RECEIVED", message: "Use partial receipt or discrepancy before completing transfer" };
+        if (status === "COMPLETED" && received + missing !== remaining) throw { status: 409, code: "TRANSFER_REMAINING_NOT_RECEIVED", message: "Use partial receipt or discrepancy before completing transfer" };
         const accepted = Math.max(0, received - damaged);
         await tx.inventory.upsert({ where: { uq_inventories_wh_prod: { warehouseId: request.toWarehouseId, productId: item.productId } }, update: { availableQuantity: { increment: accepted }, faultyQuantity: { increment: damaged } }, create: { warehouseId: request.toWarehouseId, productId: item.productId, availableQuantity: accepted, faultyQuantity: damaged } });
         await tx.inventory.update({ where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } }, data: { inTransitQuantity: { decrement: received + missing } } });

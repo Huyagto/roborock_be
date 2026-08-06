@@ -46,14 +46,14 @@ async function create(userId, payload) {
   }
   let branchId; let purchaseBranchId; let item; let order; let itemFilter; let warrantyStart; let sourceType;
   if (payload.orderId) {
-    order = await prisma.order.findFirst({ where: { id: Number(payload.orderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true } }, payments: { select: { status: true } } } });
+    order = await prisma.order.findFirst({ where: { id: Number(payload.orderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true, serials: true } }, payments: { select: { status: true } } } });
     if (!order || order.status !== "DELIVERED") throw { status: 400, message: "Online order must be delivered" };
-    if (isWalkIn && order.paymentMethod !== "COD" && !order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(payment.status))) throw { status: 400, code: "ORDER_NOT_PAID", message: "Online order must have a successful payment" };
+    if (!order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(payment.status))) throw { status: 400, code: "ORDER_NOT_PAID", message: "Online order must have a successful payment" };
     item = order.items.find((row) => row.id === Number(payload.orderItemId)); sourceType = "ONLINE"; purchaseBranchId = order.branchId; branchId = isWalkIn ? Number(payload.__assignedBranchId) : order.branchId; itemFilter = { orderItemId: Number(payload.orderItemId) }; warrantyStart = order.deliveredAt || order.updatedAt || order.createdAt;
   } else {
-    order = await prisma.posOrder.findFirst({ where: { id: Number(payload.posOrderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true } }, payments: { select: { status: true } } } });
+    order = await prisma.posOrder.findFirst({ where: { id: Number(payload.posOrderId), customerId: Number(payload.customerId) }, include: { items: { include: { product: true, serials: true } }, payments: { select: { status: true } } } });
     if (!order || order.status !== "COMPLETED") throw { status: 400, message: "POS order must be completed before after-sales" };
-    if (isWalkIn && !order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(payment.status))) throw { status: 400, code: "ORDER_NOT_PAID", message: "POS order must have a successful payment" };
+    if (!order.payments.some((payment) => ["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(payment.status))) throw { status: 400, code: "ORDER_NOT_PAID", message: "POS order must have a successful payment" };
     item = order.items.find((row) => row.id === Number(payload.posOrderItemId)); sourceType = "POS"; purchaseBranchId = order.branchId; branchId = isWalkIn ? Number(payload.__assignedBranchId) : order.branchId; itemFilter = { posOrderItemId: Number(payload.posOrderItemId) }; warrantyStart = order.createdAt;
   }
   if (scope.role !== "CUSTOMER" && scope.branches && !scope.branches.includes(Number(branchId))) {

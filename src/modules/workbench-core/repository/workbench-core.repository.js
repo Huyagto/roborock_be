@@ -74,7 +74,11 @@ async function getOverview({ branchIds }) {
       _sum: { totalAmount: true },
     }),
     prisma.order.aggregate({
-      where: { ...orderWhere, status: { not: "CANCELLED" } },
+      where: {
+        ...orderWhere,
+        status: { not: "CANCELLED" },
+        payments: { some: { status: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] } } },
+      },
       _sum: { totalAmount: true },
     }),
     prisma.faultyProduct.count({ where: { ...faultyWhere, status: { in: ACTIVE_FAULTY_STATUSES } } }),

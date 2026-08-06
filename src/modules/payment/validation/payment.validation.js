@@ -3,6 +3,7 @@ import { z } from "zod";
 const zalopayCreateSchema = z.object({
   orderId: z.union([z.string().trim().min(1).max(100), z.number().int().nonnegative()]),
   amount: z.coerce.number().int().positive(),
+  purpose: z.enum(["SALE", "COD_DEPOSIT"]).default("SALE"),
   description: z.string().trim().min(1).max(255).optional(),
 }).meta({ id: "PaymentCreateBody" });
 

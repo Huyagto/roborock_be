@@ -21,10 +21,11 @@ export const replacementIssueSchema = z.object({ warehouseId: z.coerce.number().
 export const supplierDispatchSchema = z.object({ supplierId: z.coerce.number().int().positive(), note: z.string().trim().max(1000).optional() });
 export const externalRepairRequestSchema = z.object({ customerRepairConsent: z.literal(true), outOfWarrantyReason: z.string().trim().min(3).max(2000), note: z.string().trim().max(2000).optional() });
 export const externalRepairDecisionSchema = z.object({ approved: z.boolean(), reason: z.string().trim().min(3).max(2000) });
-export const externalRepairCustodySchema = z.object({ note: z.string().trim().max(2000).optional() });
-export const externalRepairSendSchema = z.object({ sentExternalAt: z.coerce.date().optional(), note: z.string().trim().max(2000).optional() });
-export const externalRepairReturnSchema = z.object({ returnedFromExternalAt: z.coerce.date().optional(), externalRepairResult: z.string().trim().min(3).max(3000), actualRepairCost: z.coerce.number().nonnegative().optional(), note: z.string().trim().max(2000).optional() });
-export const externalRepairDeliverySchema = z.object({ note: z.string().trim().max(2000).optional() });
+const custodySerialNumber = z.string().trim().min(1).max(160);
+export const externalRepairCustodySchema = z.object({ serialNumber: custodySerialNumber, note: z.string().trim().max(2000).optional() });
+export const externalRepairSendSchema = z.object({ serialNumber: custodySerialNumber, sentExternalAt: z.coerce.date().optional(), note: z.string().trim().max(2000).optional() });
+export const externalRepairReturnSchema = z.object({ serialNumber: custodySerialNumber, returnedFromExternalAt: z.coerce.date().optional(), externalRepairResult: z.string().trim().min(3).max(3000), actualRepairCost: z.coerce.number().nonnegative().optional(), note: z.string().trim().max(2000).optional() });
+export const externalRepairDeliverySchema = z.object({ serialNumber: custodySerialNumber, note: z.string().trim().max(2000).optional() });
 export const walkInCreateSchema = validateSource(z.object({
   customerId: z.coerce.number().int().positive(),
   orderId: z.coerce.number().int().positive().optional(),
