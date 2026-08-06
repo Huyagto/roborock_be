@@ -56,6 +56,7 @@ async function calculateFee(payload) {
 
 const orderSelect = {
   id: true, code: true, status: true, paymentMethod: true, totalAmount: true, shippingFee: true,
+  depositAmount: true, codAmountDue: true, depositStatus: true, codDepositProvider: true,
   shippingProvider: true, shippingOrderCode: true, trackingUrl: true, trackingNumber: true,
   shippingAddress: true, note: true, createdAt: true, deliveredAt: true,
   branch: { select: { id: true, name: true, email: true } },
@@ -69,7 +70,7 @@ const orderSelect = {
   },
   assignedStaff: { select: { id: true, fullName: true } },
   items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-  payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
+  payments: { select: { id: true, method: true, amount: true, status: true, purpose: true, paidAt: true } },
   statusHistories: { select: { id: true, oldStatus: true, newStatus: true, changedAt: true, changer: { select: { id: true, fullName: true } } }, orderBy: { changedAt: "desc" }, take: 12 },
 };
 

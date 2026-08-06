@@ -161,6 +161,10 @@ const completeOnlinePickOrderSelect = {
   paymentMethod: true,
   totalAmount: true,
   shippingFee: true,
+  depositAmount: true,
+  codAmountDue: true,
+  depositStatus: true,
+  codDepositProvider: true,
   shippingProvider: true,
   shippingOrderCode: true,
   trackingUrl: true,
@@ -180,7 +184,7 @@ const completeOnlinePickOrderSelect = {
   customer: { select: CUSTOMER_CONTACT_SELECT },
   assignedStaff: { select: { id: true, fullName: true } },
   items: { select: { id: true, productId: true, quantity: true, price: true, product: { select: { id: true, name: true, sku: true } } } },
-  payments: { select: { id: true, method: true, amount: true, status: true, paidAt: true } },
+  payments: { select: { id: true, method: true, amount: true, status: true, purpose: true, paidAt: true } },
   statusHistories: {
     select: {
       id: true,
