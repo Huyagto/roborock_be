@@ -903,7 +903,8 @@ model Payment {
 
 model PaymentAttempt {
   id                     Int                    @id @default(autoincrement())
-  orderId                Int                    @map("order_id")
+  orderId                Int?                   @map("order_id")
+  customerId             Int?                   @map("customer_id")
   paymentId              Int?                   @unique @map("payment_id")
   provider               PaymentProvider
   amount                 Decimal                @db.Decimal(15, 2)
@@ -917,17 +918,19 @@ model PaymentAttempt {
   failureCode            String?                @map("failure_code") @db.VarChar(100)
   failureMessage         String?                @map("failure_message") @db.VarChar(500)
   providerPayload        Json?                  @map("provider_payload")
+  checkoutPayload        Json?                  @map("checkout_payload")
   expiresAt              DateTime?              @map("expires_at")
   completedAt            DateTime?              @map("completed_at")
   lastReconciledAt       DateTime?              @map("last_reconciled_at")
   reconciliationFailures Int                    @default(0) @map("reconciliation_failures")
   createdAt              DateTime               @default(now()) @map("created_at")
   updatedAt              DateTime               @updatedAt @map("updated_at")
-  order                  Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order                  Order?                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
   payment                Payment?               @relation(fields: [paymentId], references: [id])
   callbackEvents         PaymentCallbackEvent[]
 
   @@index([orderId, createdAt], map: "idx_payment_attempts_order_date")
+  @@index([customerId, createdAt], map: "idx_payment_attempts_customer_date")
   @@index([provider, providerReference], map: "idx_payment_attempts_provider_ref")
   @@index([status, updatedAt], map: "idx_payment_attempts_status_updated")
   @@map("payment_attempts")

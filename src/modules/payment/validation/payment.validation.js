@@ -1,13 +1,27 @@
 import { z } from "zod";
+import { ordersStorefrontCreateBodySchema } from "@/modules/orders/validation/orders-storefront.validation.js";
 
 const zalopayCreateSchema = z.object({
-  orderId: z.union([z.string().trim().min(1).max(100), z.number().int().nonnegative()]),
+  orderId: z.union([
+    z.string().trim().min(1).max(100),
+    z.number().int().nonnegative(),
+  ]),
   amount: z.coerce.number().int().positive(),
   purpose: z.enum(["SALE", "COD_DEPOSIT"]).default("SALE"),
   description: z.string().trim().min(1).max(255).optional(),
 }).meta({ id: "PaymentCreateBody" });
 
 const vnpayCreateSchema = zalopayCreateSchema;
+
+const checkoutPaymentCreateSchema = z.object({
+  checkout: ordersStorefrontCreateBodySchema,
+  description: z.string().trim().min(1).max(255).optional(),
+}).meta({ id: "PaymentCheckoutCreateBody" });
+
+const checkoutAttemptParamsSchema = z.object({
+  id: z.coerce.number().int().positive(),
+}).meta({ id: "PaymentCheckoutAttemptParams" });
+
 const reconciliationSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 }).meta({ id: "PaymentReconciliationBody" });
@@ -42,6 +56,24 @@ const vnpayCreateDataSchema = z.object({
   attemptId: paymentIdentifierSchema,
 }).passthrough().meta({ id: "PaymentVnpayCreateData" });
 
+const checkoutAttemptDataSchema = z.object({
+  id: paymentIdentifierSchema,
+  status: z.enum([
+    "CREATED",
+    "PENDING",
+    "SUCCEEDED",
+    "FAILED",
+    "EXPIRED",
+    "CANCELLED",
+  ]),
+  provider: z.enum(["ZALOPAY", "VNPAY"]),
+  purpose: z.enum(["SALE", "COD_DEPOSIT"]),
+  amount: z.number().positive(),
+  orderId: paymentIdentifierSchema.nullable(),
+  failureCode: z.string().nullable().optional(),
+  failureMessage: z.string().nullable().optional(),
+}).passthrough().meta({ id: "PaymentCheckoutAttemptData" });
+
 const zalopayCallbackResponseSchema = z.object({
   return_code: z.number().int(),
   return_message: z.string(),
@@ -59,6 +91,9 @@ const vnpayReturnDataSchema = z.object({
   transactionReference: z.string().nullable().optional(),
   transactionNumber: z.string().nullable().optional(),
   amount: z.number().nullable().optional(),
+  attemptId: paymentIdentifierSchema.nullable().optional(),
+  attemptStatus: z.string().nullable().optional(),
+  orderId: paymentIdentifierSchema.nullable().optional(),
 }).passthrough().meta({ id: "PaymentVnpayReturnData" });
 
 const reconciliationDataSchema = z.object({
@@ -81,6 +116,9 @@ const reconciliationRunsDataSchema = z.array(reconciliationRunSchema).meta({
 });
 
 export {
+  checkoutAttemptDataSchema,
+  checkoutAttemptParamsSchema,
+  checkoutPaymentCreateSchema,
   reconciliationDataSchema,
   reconciliationRunsDataSchema,
   reconciliationRunsQuerySchema,

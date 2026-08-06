@@ -33,7 +33,7 @@ function listRouterOperations(router) {
     );
 }
 
-test("payment contracts preserve all seven URLs with stable operation IDs", () => {
+test("payment contracts preserve all ten URLs with stable operation IDs", () => {
   assert.deepEqual(
     flattenOperations(paymentOperations).map(
       ({ operationId, owner, audience, auth, method, path }) => ({
@@ -46,6 +46,30 @@ test("payment contracts preserve all seven URLs with stable operation IDs", () =
       }),
     ),
     [
+      {
+        operationId: "payment.storefront.checkout.zalopay.create",
+        owner: "payment",
+        audience: "storefront",
+        auth: "customer",
+        method: "post",
+        path: "/payment/checkout/zalopay/create",
+      },
+      {
+        operationId: "payment.storefront.checkout.vnpay.create",
+        owner: "payment",
+        audience: "storefront",
+        auth: "customer",
+        method: "post",
+        path: "/payment/checkout/vnpay/create",
+      },
+      {
+        operationId: "payment.storefront.checkout.attempts.get",
+        owner: "payment",
+        audience: "storefront",
+        auth: "customer",
+        method: "get",
+        path: "/payment/checkout/attempts/:id",
+      },
       {
         operationId: "payment.storefront.zalopay.create",
         owner: "payment",
@@ -109,7 +133,7 @@ test("payment contracts preserve all seven URLs with stable operation IDs", () =
 test("every payment operation exposes manifest-compatible request and response schemas", () => {
   const operations = flattenOperations(paymentOperations);
 
-  assert.equal(operations.length, 7);
+  assert.equal(operations.length, 10);
   for (const operation of operations) {
     assert.equal(typeof operation.response?.status, "number");
     assert.match(operation.response?.envelope, /^(raw|success)$/);

@@ -1,5 +1,10 @@
 export { authorizeOrderPayment } from "./payment-authorization.service.js";
 export {
+  authorizeCheckoutPayment,
+  getCheckoutPaymentAttempt,
+} from "./checkout-payment.service.js";
+export {
+  beginCheckoutPaymentAttempt,
   beginPaymentAttempt,
   markPaymentAttemptCreationFailed,
   markPaymentAttemptPending,

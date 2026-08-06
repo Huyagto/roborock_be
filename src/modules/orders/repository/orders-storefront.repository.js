@@ -212,7 +212,8 @@ async function findAvailableProducts(productIds) {
   });
 }
 
-async function createStorefrontOrder(
+async function createStorefrontOrderRecord(
+  tx,
   {
     branchId,
     customerId,
@@ -226,78 +227,92 @@ async function createStorefrontOrder(
     shippingFee,
     totalAmount,
   },
-  { afterCreate } = {},
+  {
+    afterCreate,
+    status,
+    depositStatus,
+    createPendingCodPayment,
+  } = {},
 ) {
-  return prisma.$transaction(
-    async (tx) => {
-      const temporaryOrderCode =
-        `TMP-${customerId}-${Date.now()}-${Math.random()
-          .toString(36)
-          .slice(2, 8)
-          .toUpperCase()}`;
-      const createdOrder = await tx.order.create({
-        data: {
-          customerId: Number(customerId),
-          code: temporaryOrderCode,
-          branchId: Number(branchId),
-          shippingAddress,
-          paymentMethod,
-          codDepositProvider: paymentMethod === "COD" ? codDepositProvider : null,
-          depositAmount,
-          codAmountDue,
-          depositStatus: paymentMethod === "COD" ? "AWAITING_PAYMENT" : "NOT_REQUIRED",
-          status: paymentMethod === "COD" ? "AWAITING_DEPOSIT" : "PENDING_CONFIRMATION",
-          totalAmount,
-          shippingFee,
-          note,
-          items: { create: items },
-          ...(paymentMethod === "COD"
-            ? {
-                payments: {
-                  create: {
-                    method: codDepositProvider,
-                    purpose: "COD_DEPOSIT",
-                    amount: depositAmount,
-                    status: "PENDING",
-                  },
-                },
-              }
-            : {}),
-        },
-        select: { id: true, createdAt: true },
-      });
-      const order = await tx.order.update({
-        where: { id: createdOrder.id },
-        data: {
-          code: generateOrderCode(
-            createdOrder.id,
-            createdOrder.createdAt,
-          ),
-        },
-        select: createdOrderSelect,
-      });
-
-      await tx.orderStatusHistory.create({
-        data: {
-          orderId: order.id,
-          oldStatus: null,
-          newStatus: paymentMethod === "COD" ? "AWAITING_DEPOSIT" : "PENDING_CONFIRMATION",
-          changedBy: Number(customerId),
-        },
-      });
-
-      if (afterCreate) {
-        await afterCreate({ db: tx, order });
-      }
-
-      return order;
+  const isCod = paymentMethod === "COD";
+  const initialStatus =
+    status || (isCod ? "AWAITING_DEPOSIT" : "PENDING_CONFIRMATION");
+  const initialDepositStatus =
+    depositStatus || (isCod ? "AWAITING_PAYMENT" : "NOT_REQUIRED");
+  const shouldCreatePendingCodPayment =
+    createPendingCodPayment ?? isCod;
+  const temporaryOrderCode =
+    "TMP-" + customerId + "-" + Date.now() + "-" + Math.random()
+      .toString(36)
+      .slice(2, 8)
+      .toUpperCase();
+  const createdOrder = await tx.order.create({
+    data: {
+      customerId: Number(customerId),
+      code: temporaryOrderCode,
+      branchId: Number(branchId),
+      shippingAddress,
+      paymentMethod,
+      codDepositProvider: isCod ? codDepositProvider : null,
+      depositAmount,
+      codAmountDue,
+      depositStatus: initialDepositStatus,
+      status: initialStatus,
+      totalAmount,
+      shippingFee,
+      note,
+      items: { create: items },
+      ...(shouldCreatePendingCodPayment
+        ? {
+            payments: {
+              create: {
+                method: codDepositProvider,
+                purpose: "COD_DEPOSIT",
+                amount: depositAmount,
+                status: "PENDING",
+              },
+            },
+          }
+        : {}),
     },
+    select: { id: true, createdAt: true },
+  });
+  const order = await tx.order.update({
+    where: { id: createdOrder.id },
+    data: {
+      code: generateOrderCode(
+        createdOrder.id,
+        createdOrder.createdAt,
+      ),
+    },
+    select: createdOrderSelect,
+  });
+
+  await tx.orderStatusHistory.create({
+    data: {
+      orderId: order.id,
+      oldStatus: null,
+      newStatus: initialStatus,
+      changedBy: Number(customerId),
+    },
+  });
+
+  if (afterCreate) {
+    await afterCreate({ db: tx, order });
+  }
+
+  return order;
+}
+
+async function createStorefrontOrder(data, options = {}) {
+  return prisma.$transaction(
+    (tx) => createStorefrontOrderRecord(tx, data, options),
     { timeout: 15000, maxWait: 10000 },
   );
 }
-
 export {
   createStorefrontOrder,
+  createStorefrontOrderRecord,
   findAvailableProducts,
   findCustomerOrderById,
   listCustomerOrders,

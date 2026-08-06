@@ -26,7 +26,7 @@ function normalizeCreatedOrder(order) {
   };
 }
 
-async function createOrder(customerId, payload) {
+async function prepareOrder(customerId, payload) {
   const products = await repository.findAvailableProducts(
     payload.items.map((item) => Number(item.productId)),
   );
@@ -83,19 +83,24 @@ async function createOrder(customerId, payload) {
     .filter(Boolean)
     .join(" | ");
 
+  return {
+    branchId: branch.id,
+    customerId: Number(customerId),
+    items: orderItems,
+    note: payload.note || null,
+    paymentMethod: payload.paymentMethod,
+    codDepositProvider: payload.codDepositProvider,
+    ...codAmounts,
+    shippingAddress,
+    shippingFee,
+    totalAmount,
+  };
+}
+
+async function createOrder(customerId, payload) {
+  const preparedOrder = await prepareOrder(customerId, payload);
   const order = await repository.createStorefrontOrder(
-    {
-      branchId: branch.id,
-      customerId,
-      items: orderItems,
-      note: payload.note || null,
-      paymentMethod: payload.paymentMethod,
-      codDepositProvider: payload.codDepositProvider,
-      ...codAmounts,
-      shippingAddress,
-      shippingFee,
-      totalAmount,
-    },
+    preparedOrder,
     {
       afterCreate: ({ db, order: createdOrder }) =>
         ordersCheckoutPorts.notifyStaffAboutCreatedOrder({
@@ -108,4 +113,4 @@ async function createOrder(customerId, payload) {
   return normalizeCreatedOrder(order);
 }
 
-export { createOrder };
+export { createOrder, prepareOrder };

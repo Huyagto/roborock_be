@@ -1178,6 +1178,69 @@
     },
     {
       "audience": "storefront",
+      "auth": "customer",
+      "method": "GET",
+      "operationId": "payment.storefront.checkout.attempts.get",
+      "owner": "payment",
+      "path": "/payment/checkout/attempts/{id}",
+      "request": {
+        "params": {
+          "$ref": "#/schemas/PaymentCheckoutAttemptParams"
+        }
+      },
+      "response": {
+        "data": {
+          "$ref": "#/schemas/PaymentCheckoutAttemptData"
+        },
+        "envelope": "success",
+        "status": 200
+      },
+      "source": "src/modules/payment/contract/payment.contract.js"
+    },
+    {
+      "audience": "storefront",
+      "auth": "customer",
+      "method": "POST",
+      "operationId": "payment.storefront.checkout.vnpay.create",
+      "owner": "payment",
+      "path": "/payment/checkout/vnpay/create",
+      "request": {
+        "body": {
+          "$ref": "#/schemas/PaymentCheckoutCreateBody"
+        }
+      },
+      "response": {
+        "data": {
+          "$ref": "#/schemas/PaymentVnpayCreateData"
+        },
+        "envelope": "success",
+        "status": 200
+      },
+      "source": "src/modules/payment/contract/payment.contract.js"
+    },
+    {
+      "audience": "storefront",
+      "auth": "customer",
+      "method": "POST",
+      "operationId": "payment.storefront.checkout.zalopay.create",
+      "owner": "payment",
+      "path": "/payment/checkout/zalopay/create",
+      "request": {
+        "body": {
+          "$ref": "#/schemas/PaymentCheckoutCreateBody"
+        }
+      },
+      "response": {
+        "data": {
+          "$ref": "#/schemas/PaymentZaloPayCreateData"
+        },
+        "envelope": "success",
+        "status": 200
+      },
+      "source": "src/modules/payment/contract/payment.contract.js"
+    },
+    {
+      "audience": "storefront",
       "auth": "authenticated",
       "method": "POST",
       "operationId": "payment.storefront.vnpay.create",
@@ -5902,6 +5965,269 @@
       ],
       "type": "object"
     },
+    "PaymentCheckoutAttemptData": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": {},
+      "properties": {
+        "amount": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "failureCode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failureMessage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "orderId": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "enum": [
+            "ZALOPAY",
+            "VNPAY"
+          ],
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "SALE",
+            "COD_DEPOSIT"
+          ],
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "CREATED",
+            "PENDING",
+            "SUCCEEDED",
+            "FAILED",
+            "EXPIRED",
+            "CANCELLED"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "provider",
+        "purpose",
+        "amount",
+        "orderId"
+      ],
+      "type": "object"
+    },
+    "PaymentCheckoutAttemptParams": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "PaymentCheckoutCreateBody": {
+      "$defs": {
+        "OrdersStorefrontCreateBody": {
+          "additionalProperties": false,
+          "properties": {
+            "codDepositProvider": {
+              "enum": [
+                "ZALOPAY",
+                "VNPAY"
+              ],
+              "type": "string"
+            },
+            "items": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "productId": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "quantity": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "productId",
+                  "quantity"
+                ],
+                "type": "object"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "note": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "paymentMethod": {
+              "enum": [
+                "COD",
+                "ZALOPAY",
+                "VNPAY"
+              ],
+              "type": "string"
+            },
+            "shipping": {
+              "additionalProperties": false,
+              "properties": {
+                "address": {
+                  "maxLength": 500,
+                  "minLength": 5,
+                  "type": "string"
+                },
+                "districtId": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                "districtName": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "email": {
+                  "anyOf": [
+                    {
+                      "format": "email",
+                      "maxLength": 100,
+                      "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                      "type": "string"
+                    },
+                    {
+                      "const": "",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "latitude": {
+                  "maximum": 90,
+                  "minimum": -90,
+                  "type": "number"
+                },
+                "longitude": {
+                  "maximum": 180,
+                  "minimum": -180,
+                  "type": "number"
+                },
+                "name": {
+                  "maxLength": 100,
+                  "minLength": 2,
+                  "type": "string"
+                },
+                "phone": {
+                  "maxLength": 20,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                "provinceId": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                "provinceName": {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                "wardCode": {
+                  "maxLength": 20,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "wardName": {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "phone",
+                "address"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "paymentMethod",
+            "shipping",
+            "items"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "checkout": {
+          "$ref": "#/$defs/OrdersStorefrontCreateBody"
+        },
+        "description": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "checkout"
+      ],
+      "type": "object"
+    },
     "PaymentCreateBody": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -6125,6 +6451,56 @@
           "anyOf": [
             {
               "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attemptId": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attemptStatus": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "orderId": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              ]
             },
             {
               "type": "null"
@@ -8774,5 +9150,5 @@
     }
   },
   "schemaVersion": 1,
-  "sourceHash": "sha256:bb9515960cbcb7738b5cb5bd4bd0d12a48378948c476a41afa37954e679b97b1"
+  "sourceHash": "sha256:6f5ecfc79ca3aa1175dee0eaf0a31bc606c037a4d6db76c6c3d1bbe652988c54"
 }

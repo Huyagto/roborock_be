@@ -1,5 +1,8 @@
 import { defineOperation } from "@/shared/contracts/operation.js";
 import {
+  checkoutAttemptDataSchema,
+  checkoutAttemptParamsSchema,
+  checkoutPaymentCreateSchema,
   reconciliationDataSchema,
   reconciliationRunsDataSchema,
   reconciliationRunsQuerySchema,
@@ -35,6 +38,47 @@ function rawResponse(data) {
 
 const paymentOperations = Object.freeze({
   storefront: Object.freeze({
+    checkout: Object.freeze({
+      zalopay: Object.freeze({
+        create: defineOperation({
+          operationId: "payment.storefront.checkout.zalopay.create",
+          owner: "payment",
+          audience: "storefront",
+          auth: "customer",
+          method: "post",
+          path: "/payment/checkout/zalopay/create",
+          request: { body: checkoutPaymentCreateSchema },
+          response: successResponse(zalopayCreateDataSchema),
+          source,
+        }),
+      }),
+      vnpay: Object.freeze({
+        create: defineOperation({
+          operationId: "payment.storefront.checkout.vnpay.create",
+          owner: "payment",
+          audience: "storefront",
+          auth: "customer",
+          method: "post",
+          path: "/payment/checkout/vnpay/create",
+          request: { body: checkoutPaymentCreateSchema },
+          response: successResponse(vnpayCreateDataSchema),
+          source,
+        }),
+      }),
+      attempts: Object.freeze({
+        get: defineOperation({
+          operationId: "payment.storefront.checkout.attempts.get",
+          owner: "payment",
+          audience: "storefront",
+          auth: "customer",
+          method: "get",
+          path: "/payment/checkout/attempts/:id",
+          request: { params: checkoutAttemptParamsSchema },
+          response: successResponse(checkoutAttemptDataSchema),
+          source,
+        }),
+      }),
+    }),
     zalopay: Object.freeze({
       create: defineOperation({
         operationId: "payment.storefront.zalopay.create",
