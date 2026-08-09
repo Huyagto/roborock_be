@@ -9,6 +9,9 @@ import {
   inventoryPickCompleteBodySchema,
   inventoryPickParamsSchema,
   inventoryStocktakingCreateBodySchema,
+  inventoryStocktakingItemsQuerySchema,
+  inventoryStocktakingItemsSaveBodySchema,
+  inventoryStocktakingStatusBodySchema,
 } from "../src/modules/inventory/validation/inventory-operations.validation.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
@@ -25,6 +28,9 @@ function operations() {
     inventoryOperations.importReceipts.list,
     inventoryOperations.stocktakings.list,
     inventoryOperations.stocktakings.create,
+    inventoryOperations.stocktakings.detail,
+    inventoryOperations.stocktakings.items.list,
+    inventoryOperations.stocktakings.items.save,
     inventoryOperations.stocktakings.updateStatus,
     inventoryOperations.faultyProducts.list,
     inventoryOperations.faultyProducts.create,
@@ -39,14 +45,14 @@ function operations() {
   ];
 }
 
-test("inventory contract owns all twenty-one characterized workbench routes", () => {
+test("inventory contract owns all twenty-four characterized workbench routes", () => {
   const list = operations();
-  assert.equal(list.length, 21);
-  assert.equal(new Set(list.map(({ operationId }) => operationId)).size, 21);
+  assert.equal(list.length, 24);
+  assert.equal(new Set(list.map(({ operationId }) => operationId)).size, 24);
   assert.equal(
     new Set(list.map(({ method, path: routePath }) =>
       `${method.toUpperCase()} ${routePath}`)).size,
-    21,
+    24,
   );
   assert.deepEqual(
     list.filter(({ response }) => response.status === 201)
@@ -60,7 +66,7 @@ test("inventory contract owns all twenty-one characterized workbench routes", ()
 });
 
 test("inventory router keeps auth first and one route per contract", () => {
-  assert.equal(inventoryRouter.stack.length, 22);
+  assert.equal(inventoryRouter.stack.length, 25);
   assert.equal(inventoryRouter.stack[0].route, undefined);
   assert.equal(
     inventoryRouter.stack[0].handle.name,
@@ -73,7 +79,7 @@ test("inventory router keeps auth first and one route per contract", () => {
   assert.deepEqual(actual, expected);
 });
 
-test("inventory validation preserves coercion and duplicate safeguards", () => {
+test("inventory validation preserves coercion and stocktaking batch safeguards", () => {
   assert.deepEqual(
     inventoryPickParamsSchema.parse({ type: "pos", id: "8" }),
     { type: "pos", id: 8 },
@@ -88,15 +94,39 @@ test("inventory validation preserves coercion and duplicate safeguards", () => {
     }),
     { evidenceUrl: "https://res.cloudinary.com/demo/evidence.jpg" },
   );
+  assert.deepEqual(
+    inventoryStocktakingCreateBodySchema.parse({
+      warehouseId: "2",
+      items: [{ productId: 4, actualQuantity: 1 }],
+    }),
+    { warehouseId: 2 },
+  );
+  assert.deepEqual(
+    inventoryStocktakingItemsQuerySchema.parse({}),
+    { page: 1, pageSize: 25, filter: "ALL" },
+  );
   assert.equal(
-    inventoryStocktakingCreateBodySchema.safeParse({
-      warehouseId: 2,
+    inventoryStocktakingItemsSaveBodySchema.safeParse({
       items: [
-        { productId: 4, actualQuantity: 1 },
-        { productId: 4, actualQuantity: 2 },
+        { itemId: 4, actualQuantity: 1, version: 1 },
+        { itemId: 4, actualQuantity: 2, version: 1 },
       ],
     }).success,
     false,
+  );
+  assert.equal(
+    inventoryStocktakingStatusBodySchema.safeParse({
+      status: "REJECTED",
+      note: "",
+    }).success,
+    false,
+  );
+  assert.deepEqual(
+    inventoryStocktakingStatusBodySchema.parse({
+      status: "REJECTED",
+      note: "Phiếu demo cũ",
+    }),
+    { status: "REJECTED", note: "Phiếu demo cũ" },
   );
 });
 

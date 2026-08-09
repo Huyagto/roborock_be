@@ -117,6 +117,8 @@ model User {
   profiles                      Profile[]
   stocktakingsConfirmed         Stocktaking[]           @relation("StocktakingConfirmedBy")
   stocktakingsCreated           Stocktaking[]           @relation("StocktakingCreatedBy")
+  stocktakingItemsCounted       StocktakingItem[]       @relation("StocktakingItemCountedBy")
+  stocktakingItemsReviewed      StocktakingItem[]       @relation("StocktakingItemReviewedBy")
   transfersApproved             TransferRequest[]       @relation("TransferApprovedBy")
   transfersAssignedBy           TransferRequest[]       @relation("TransferAssignedBySupervisor")
   transfersReceived             TransferRequest[]       @relation("TransferReceivedBy")
@@ -1458,15 +1460,29 @@ model Stocktaking {
 }
 
 model StocktakingItem {
-  id             Int         @id @default(autoincrement())
-  stocktakingId  Int         @map("stocktaking_id")
-  productId      Int         @map("product_id")
-  systemQuantity Int         @map("system_quantity")
-  actualQuantity Int         @map("actual_quantity")
-  product        Product     @relation(fields: [productId], references: [id])
-  stocktaking    Stocktaking @relation(fields: [stocktakingId], references: [id], onDelete: Cascade)
+  id                         Int                   @id @default(autoincrement())
+  stocktakingId              Int                   @map("stocktaking_id")
+  productId                  Int                   @map("product_id")
+  systemQuantity             Int                   @map("system_quantity")
+  actualQuantity             Int?                  @map("actual_quantity")
+  difference                 Int?
+  note                       String?               @db.VarChar(500)
+  status                     StocktakingItemStatus @default(UNCHECKED)
+  countedBy                  Int?                  @map("counted_by")
+  countedAt                  DateTime?             @map("counted_at")
+  reviewedBy                 Int?                  @map("reviewed_by")
+  reviewedAt                 DateTime?             @map("reviewed_at")
+  reviewNote                 String?               @map("review_note") @db.VarChar(500)
+  inventoryUpdatedAtSnapshot DateTime              @map("inventory_updated_at_snapshot")
+  version                    Int                   @default(1)
+  counter                    User?                 @relation("StocktakingItemCountedBy", fields: [countedBy], references: [id])
+  reviewer                   User?                 @relation("StocktakingItemReviewedBy", fields: [reviewedBy], references: [id])
+  product                    Product               @relation(fields: [productId], references: [id])
+  stocktaking                Stocktaking           @relation(fields: [stocktakingId], references: [id], onDelete: Cascade)
 
   @@unique([stocktakingId, productId], name: "uq_stocktaking_product")
+  @@index([stocktakingId, status], map: "idx_stocktaking_items_status")
+  @@index([stocktakingId, difference], map: "idx_stocktaking_items_difference")
   @@map("stocktaking_items")
 }
 
@@ -2063,6 +2079,14 @@ enum StocktakingStatus {
   CONFIRMED
   POSTED
   REJECTED
+}
+
+enum StocktakingItemStatus {
+  UNCHECKED
+  MATCHED
+  DISCREPANCY
+  RECOUNT_REQUIRED
+  ADJUSTED
 }
 
 enum TicketType {

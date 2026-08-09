@@ -74,8 +74,19 @@ registerOperationRoute(router, inventoryOperations.stocktakings.create,
   canAll("stocktake.create"),
   validate(inventoryOperations.stocktakings.create.request.body),
   controller.createStocktaking);
+registerOperationRoute(router, inventoryOperations.stocktakings.detail,
+  canAny("stocktake.read", "workflow.approve"),
+  controller.getStocktaking);
+registerOperationRoute(router, inventoryOperations.stocktakings.items.list,
+  canAny("stocktake.read", "workflow.approve"),
+  validate(inventoryOperations.stocktakings.items.list.request.query, "query"),
+  controller.listStocktakingItems);
+registerOperationRoute(router, inventoryOperations.stocktakings.items.save,
+  canAny("stocktake.create", "stocktake.update"),
+  validate(inventoryOperations.stocktakings.items.save.request.body),
+  controller.saveStocktakingItems);
 registerOperationRoute(router, inventoryOperations.stocktakings.updateStatus,
-  canAny("stocktake.create", "workflow.approve"),
+  canAny("stocktake.create", "stocktake.update"),
   validate(
     inventoryOperations.stocktakings.updateStatus.request.body,
   ),
@@ -133,7 +144,7 @@ registerOperationRoute(
 registerOperationRoute(
   router,
   inventoryOperations.stocktakingDiscrepancies.review,
-  canAny("workflow.approve", "analytics.read"),
+  canAll("workflow.approve"),
   validate(
     inventoryOperations.stocktakingDiscrepancies.review.request.body,
   ),

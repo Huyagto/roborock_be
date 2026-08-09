@@ -19,6 +19,10 @@ import {
   inventoryStatusQuerySchema,
   inventoryStockQuerySchema,
   inventoryStocktakingCreateBodySchema,
+  inventoryStocktakingItemsDataSchema,
+  inventoryStocktakingItemsQuerySchema,
+  inventoryStocktakingItemsSaveBodySchema,
+  inventoryStocktakingItemsSaveDataSchema,
   inventoryStocktakingStatusBodySchema,
 } from "@/modules/inventory/validation/inventory-operations.validation.js";
 
@@ -148,11 +152,46 @@ const inventoryOperations = Object.freeze({
       request: { body: inventoryStocktakingCreateBodySchema },
       response: response(inventoryRecordDataSchema, 201),
     }),
+    detail: defineOperation({
+      ...common,
+      operationId: "inventory.operations.stocktakings.detail",
+      auth: "permissions:stocktake.read|workflow.approve",
+      method: "get",
+      path: "/workbench/stocktakings/:id",
+      request: { params: inventoryIdParamsSchema },
+      response: response(inventoryRecordDataSchema),
+    }),
+    items: Object.freeze({
+      list: defineOperation({
+        ...common,
+        operationId: "inventory.operations.stocktakings.items.list",
+        auth: "permissions:stocktake.read|workflow.approve",
+        method: "get",
+        path: "/workbench/stocktakings/:id/items",
+        request: {
+          params: inventoryIdParamsSchema,
+          query: inventoryStocktakingItemsQuerySchema,
+        },
+        response: response(inventoryStocktakingItemsDataSchema),
+      }),
+      save: defineOperation({
+        ...common,
+        operationId: "inventory.operations.stocktakings.items.save",
+        auth: "permissions:stocktake.create|stocktake.update",
+        method: "patch",
+        path: "/workbench/stocktakings/:id/items",
+        request: {
+          params: inventoryIdParamsSchema,
+          body: inventoryStocktakingItemsSaveBodySchema,
+        },
+        response: response(inventoryStocktakingItemsSaveDataSchema),
+      }),
+    }),
     updateStatus: defineOperation({
       ...common,
       operationId:
         "inventory.operations.stocktakings.updateStatus",
-      auth: "permissions:stocktake.create|workflow.approve",
+      auth: "permissions:stocktake.create|stocktake.update",
       method: "patch",
       path: "/workbench/stocktakings/:id/status",
       request: {
@@ -236,7 +275,7 @@ const inventoryOperations = Object.freeze({
       ...common,
       operationId:
         "inventory.operations.stocktakingDiscrepancies.review",
-      auth: "permissions:workflow.approve|analytics.read",
+      auth: "permission:workflow.approve",
       method: "patch",
       path: "/workbench/stocktakings/:id/discrepancy-review",
       request: {

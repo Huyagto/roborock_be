@@ -14,9 +14,15 @@ export {
   listSuppliers,
 } from "./inventory-procurement-support.repository.js";
 export {
+  cancelStocktaking,
   createStocktaking,
+  getStocktakingById,
+  listStocktakingItems,
   listStocktakings,
-  updateStocktakingStatus,
+  reviewStocktakingItem,
+  saveStocktakingItems,
+  startLegacyStocktaking,
+  submitStocktaking,
 } from "./inventory-stocktaking.repository.js";
 export {
   createFaultyProduct,
@@ -27,7 +33,6 @@ export {
   listLowStockAlerts,
   listStocktakingDiscrepancies,
   reportStocktakingDiscrepancy,
-  reviewStocktakingDiscrepancy,
 } from "./inventory-stock-report.repository.js";
 export {
   escalateFaultyProductToBod,

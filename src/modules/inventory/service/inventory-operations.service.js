@@ -15,7 +15,11 @@ export {
 } from "./inventory-import-receipt.service.js";
 export {
   createStocktaking,
+  getStocktaking,
+  listStocktakingItems,
   listStocktakings,
+  reviewStocktakingItem,
+  saveStocktakingItems,
   updateStocktakingStatus,
 } from "./inventory-stocktaking.service.js";
 export {
@@ -29,7 +33,6 @@ export {
 export {
   listStocktakingDiscrepancies,
   reportStocktakingDiscrepancy,
-  reviewStocktakingDiscrepancy,
 } from "./inventory-stocktaking-discrepancy.service.js";
 export {
   completeWarehousePickRequest,

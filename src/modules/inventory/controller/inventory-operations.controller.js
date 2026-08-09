@@ -51,9 +51,21 @@ function listStocktakings(req, res, next) {
   return send(res, next, 200, "Stocktakings retrieved successfully", () =>
     service.listStocktakings(req.user.id, req.validated));
 }
+function getStocktaking(req, res, next) {
+  return send(res, next, 200, "Stocktaking retrieved successfully", () =>
+    service.getStocktaking(req.user.id, req.params.id));
+}
+function listStocktakingItems(req, res, next) {
+  return send(res, next, 200, "Stocktaking items retrieved successfully", () =>
+    service.listStocktakingItems(req.user.id, req.params.id, req.validated));
+}
 function createStocktaking(req, res, next) {
   return send(res, next, 201, "Stocktaking created successfully", () =>
     service.createStocktaking(req.user.id, req.validated));
+}
+function saveStocktakingItems(req, res, next) {
+  return send(res, next, 200, "Stocktaking items saved successfully", () =>
+    service.saveStocktakingItems(req.user.id, req.params.id, req.validated));
 }
 function updateStocktakingStatus(req, res, next) {
   return send(res, next, 200, "Stocktaking status updated successfully", () =>
@@ -100,7 +112,7 @@ function reportStocktakingDiscrepancy(req, res, next) {
 }
 function reviewStocktakingDiscrepancy(req, res, next) {
   return send(res, next, 200, "Stocktaking discrepancy reviewed successfully", () =>
-    service.reviewStocktakingDiscrepancy(
+    service.reviewStocktakingItem(
       req.user.id,
       req.params.id,
       req.validated,
@@ -139,6 +151,7 @@ export {
   createFaultyProduct,
   createStocktaking,
   escalateFaultyProductToBod,
+  getStocktaking,
   listFaultyProducts,
   listImportReceipts,
   listInventory,
@@ -146,12 +159,14 @@ export {
   listInventoryHistory,
   listLowStockAlerts,
   listStocktakingDiscrepancies,
+  listStocktakingItems,
   listStocktakings,
   listWarehousePickRequests,
   listWarehouses,
   rejectWarehousePickRequest,
   reportStocktakingDiscrepancy,
   reviewStocktakingDiscrepancy,
+  saveStocktakingItems,
   uploadInventoryEvidenceImage,
   updateFaultyStatus,
   updateStocktakingStatus,

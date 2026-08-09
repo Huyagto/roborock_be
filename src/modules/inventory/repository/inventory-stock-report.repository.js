@@ -1,9 +1,6 @@
 import prisma from "@/config/prisma.js";
 import { ROLES } from "@/shared/constants/roles.js";
-import {
-  notifyRole,
-  notifyUsers,
-} from "@/shared/notifications/operational-notification.repository.js";
+import { notifyRole } from "@/shared/notifications/operational-notification.repository.js";
 
 async function listLowStockAlerts({ branchIds, warehouseId, threshold = 5 }) {
   return prisma.inventory.findMany({
@@ -29,7 +26,7 @@ async function listStocktakingDiscrepancies({ branchIds }) {
   const items = await prisma.stocktaking.findMany({
     where: {
       ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}),
-      status: { in: ["SUBMITTED", "CONFIRMED"] },
+      status: { in: ["SUBMITTED", "STORE_REVIEWING", "RECOUNT_REQUIRED"] },
     },
     select: {
       id: true,
@@ -45,6 +42,8 @@ async function listStocktakingDiscrepancies({ branchIds }) {
           id: true,
           systemQuantity: true,
           actualQuantity: true,
+          difference: true,
+          status: true,
           product: { select: { id: true, name: true, sku: true } },
         },
       },
@@ -56,13 +55,14 @@ async function listStocktakingDiscrepancies({ branchIds }) {
   return items
     .map((stocktaking) => ({
       ...stocktaking,
-      items: stocktaking.items.filter((item) => Number(item.actualQuantity) !== Number(item.systemQuantity)),
+      items: stocktaking.items.filter((item) =>
+        item.actualQuantity != null && Number(item.difference) !== 0),
     }))
     .filter((stocktaking) => stocktaking.items.length > 0)
     .map((stocktaking) => ({
       ...stocktaking,
       discrepancyUnits: stocktaking.items.reduce(
-        (sum, item) => sum + Math.abs(Number(item.actualQuantity) - Number(item.systemQuantity)),
+        (sum, item) => sum + Math.abs(Number(item.difference)),
         0,
       ),
     }));
@@ -89,6 +89,7 @@ async function reportStocktakingDiscrepancy({ stocktakingId, actorId, severity, 
             id: true,
             systemQuantity: true,
             actualQuantity: true,
+            difference: true,
             product: { select: { id: true, name: true, sku: true } },
           },
         },
@@ -98,12 +99,12 @@ async function reportStocktakingDiscrepancy({ stocktakingId, actorId, severity, 
     if (!stocktaking) return null;
 
     const discrepancies = stocktaking.items
-      .filter((item) => Number(item.actualQuantity) !== Number(item.systemQuantity))
+      .filter((item) => item.actualQuantity != null && Number(item.difference) !== 0)
       .map((item) => ({
         product: item.product,
         systemQuantity: Number(item.systemQuantity),
         actualQuantity: Number(item.actualQuantity),
-        discrepancyUnits: Number(item.actualQuantity) - Number(item.systemQuantity),
+        discrepancyUnits: Number(item.difference),
       }));
 
     const summary = discrepancies
@@ -135,53 +136,8 @@ async function reportStocktakingDiscrepancy({ stocktakingId, actorId, severity, 
   });
 }
 
-async function reviewStocktakingDiscrepancy({ stocktakingId, actorId, decision, note }) {
-  return prisma.$transaction(async (tx) => {
-    const stocktaking = await tx.stocktaking.findUnique({
-      where: { id: Number(stocktakingId) },
-      select: {
-        id: true,
-        warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
-        creator: { select: { id: true, fullName: true } },
-      },
-    });
-
-    if (!stocktaking) return null;
-
-    await notifyUsers(tx, [{ id: stocktaking.creator.id }], {
-      title: `Stocktaking discrepancy reviewed #${stocktaking.id}`,
-      message: `Decision: ${decision}. ${note || ""}`.trim(),
-    });
-
-    if (decision === "ESCALATED_TO_OPS") {
-      await notifyRole(tx, {
-        roleName: ROLES.OPERATIONS_MANAGER,
-        title: `Stock discrepancy escalated #${stocktaking.id}`,
-        message: `${stocktaking.warehouse?.branch?.name || "-"} discrepancy needs Ops action. ${note || ""}`.trim(),
-      });
-    }
-
-    if (decision === "ESCALATED_TO_BOD") {
-      await notifyRole(tx, {
-        roleName: ROLES.BOD,
-        title: `Critical stock discrepancy #${stocktaking.id}`,
-        message: `${stocktaking.warehouse?.branch?.name || "-"} escalated discrepancy to BOD. ${note || ""}`.trim(),
-      });
-    }
-
-    return {
-      stocktakingId: stocktaking.id,
-      decision,
-      note,
-      reviewedAt: new Date().toISOString(),
-      reviewedBy: Number(actorId),
-    };
-  });
-}
-
 export {
   listLowStockAlerts,
   listStocktakingDiscrepancies,
   reportStocktakingDiscrepancy,
-  reviewStocktakingDiscrepancy,
 };

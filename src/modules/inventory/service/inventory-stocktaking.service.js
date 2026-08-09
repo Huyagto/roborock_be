@@ -1,72 +1,193 @@
 import * as repo from "@/modules/inventory/repository/inventory.repository.js";
-import { assertInventoryTransition } from "@/modules/inventory-workflows/domain/inventory-workflows.policy.js";
+import { getScope } from "@/modules/inventory/service/inventory-scope.service.js";
 import { recordAudit } from "@/shared/audit/audit.service.js";
-import { ROLES } from "@/shared/constants/roles.js";
-import { getRoleName, getScope } from "@/modules/inventory/service/inventory-scope.service.js";
-import { assertRole } from "@/modules/inventory/domain/inventory.policy.js";
+
+function notFound() {
+  throw {
+    status: 404,
+    message: "Không tìm thấy phiếu kiểm kê",
+    code: "RESOURCE_NOT_FOUND",
+  };
+}
 
 async function listStocktakings(userId, query = {}) {
   const { branchIds } = await getScope(userId);
-  return repo.listStocktakings({
+  return repo.listStocktakings({ branchIds, status: query.status });
+}
+
+async function getStocktaking(userId, id) {
+  const { branchIds } = await getScope(userId);
+  const stocktaking = await repo.getStocktakingById({ id, branchIds });
+  if (!stocktaking) notFound();
+  return stocktaking;
+}
+
+async function listStocktakingItems(userId, id, query = {}) {
+  const { branchIds } = await getScope(userId);
+  const result = await repo.listStocktakingItems({
+    id,
     branchIds,
-    status: query.status,
+    page: query.page,
+    pageSize: query.pageSize,
+    search: query.search,
+    filter: query.filter,
   });
+  if (!result) notFound();
+  return result;
 }
 
 async function createStocktaking(userId, payload) {
   const { branchIds } = await getScope(userId);
   const allowedWarehouses = await repo.listWarehousesByScope({ branchIds });
-  const allowedWarehouseIds = new Set(allowedWarehouses.map((warehouse) => warehouse.id));
-
+  const allowedWarehouseIds = new Set(
+    allowedWarehouses.map((warehouse) => warehouse.id),
+  );
   if (!allowedWarehouseIds.has(Number(payload.warehouseId))) {
-    throw { status: 403, message: "Warehouse is outside your branch scope", code: "PERMISSION_DENIED" };
+    throw {
+      status: 403,
+      message: "Kho không thuộc phạm vi chi nhánh được phân công",
+      code: "PERMISSION_DENIED",
+    };
   }
 
-  return repo.createStocktaking({
+  const created = await repo.createStocktaking({
     warehouseId: payload.warehouseId,
     createdBy: userId,
     note: payload.note,
-    items: payload.items,
   });
+  await recordAudit({
+    userId,
+    module: "inventory",
+    action: "stocktaking.create",
+    description: `Tạo phiếu kiểm kê ${created.code}`,
+    newValue: {
+      stocktakingId: created.id,
+      warehouseId: created.warehouse?.id,
+      totalItems: created.summary?.totalItems,
+    },
+  });
+  return created;
 }
 
-async function updateStocktakingStatus(userId, id, payload) {
-  const scope = await getScope(userId);
-  const { branchIds } = scope;
-  const roleName = getRoleName(scope);
-  const stocktakings = await repo.listStocktakings({ branchIds, status: undefined });
-  const existed = stocktakings.find((item) => Number(item.id) === Number(id));
-
-  if (!existed) throw { status: 404, message: "Stocktaking not found", code: "RESOURCE_NOT_FOUND" };
-  assertInventoryTransition("stocktaking", existed.status, payload.status);
-
-  if (["COUNTING", "SUBMITTED"].includes(payload.status)) {
-    assertRole(roleName, [ROLES.WAREHOUSE_STAFF], "Only warehouse staff can count and submit stocktaking reports");
-  } else if (["STORE_REVIEWING", "CONFIRMED", "RECOUNT_REQUIRED", "REJECTED", "POSTED"].includes(payload.status)) {
-    assertRole(roleName, [ROLES.STORE_SUPERVISOR, ROLES.OPERATIONS_MANAGER], "Only supervisor or operations can review and post stocktaking");
-  }
-
-  const updated = await repo.updateStocktakingStatus(id, {
-    status: payload.status,
+async function saveStocktakingItems(userId, id, payload) {
+  const { branchIds } = await getScope(userId);
+  const result = await repo.saveStocktakingItems({
+    id,
+    branchIds,
     actorId: userId,
-    note: payload.note,
     items: payload.items,
   });
+  if (!result) notFound();
 
   await recordAudit({
     userId,
-    module: "workbench",
-    action: "stocktaking.status.update",
-    description: `Updated stocktaking #${id} from ${existed.status} to ${payload.status}`,
-    oldValue: { status: existed.status },
-    newValue: { status: payload.status },
+    module: "inventory",
+    action: "stocktaking.items.save",
+    description: `Lưu ${result.changes.length} dòng kiểm kê của phiếu #${id}`,
+    oldValue: result.changes.map((change) => ({
+      itemId: change.itemId,
+      productId: change.productId,
+      ...change.oldValue,
+    })),
+    newValue: result.changes.map((change) => ({
+      itemId: change.itemId,
+      productId: change.productId,
+      ...change.newValue,
+    })),
   });
+  return result;
+}
 
+async function updateStocktakingStatus(userId, id, payload) {
+  const { branchIds } = await getScope(userId);
+  const before = await repo.getStocktakingById({ id, branchIds });
+  if (!before) notFound();
+
+  let updated;
+  if (payload.status === "COUNTING") {
+    updated = await repo.startLegacyStocktaking({ id, branchIds });
+  } else if (payload.status === "SUBMITTED") {
+    updated = await repo.submitStocktaking({ id, branchIds, actorId: userId });
+  } else if (payload.status === "REJECTED") {
+    updated = await repo.cancelStocktaking({
+      id,
+      branchIds,
+      actorId: userId,
+      note: payload.note,
+    });
+  } else {
+    throw {
+      status: 400,
+      code: "STOCKTAKING_STATUS_ACTION_INVALID",
+      message: "Hãy xử lý chênh lệch theo từng mặt hàng trong chi tiết phiếu",
+    };
+  }
+  if (!updated) notFound();
+
+  await recordAudit({
+    userId,
+    module: "inventory",
+    action: payload.status === "REJECTED"
+      ? "stocktaking.cancel"
+      : "stocktaking.status.update",
+    description: `Chuyển phiếu kiểm kê #${id} từ ${before.status} sang ${updated.status}`,
+    oldValue: { status: before.status, summary: before.summary },
+    newValue: {
+      status: updated.status,
+      summary: updated.summary,
+      ...(payload.status === "REJECTED" ? { reason: payload.note } : {}),
+    },
+  });
   return updated;
+}
+
+async function reviewStocktakingItem(userId, id, payload) {
+  const { branchIds } = await getScope(userId);
+  const result = await repo.reviewStocktakingItem({
+    id,
+    branchIds,
+    actorId: userId,
+    itemId: payload.itemId,
+    decision: payload.decision,
+    note: payload.note,
+    version: payload.version,
+  });
+  if (!result) notFound();
+
+  await recordAudit({
+    userId,
+    module: "inventory",
+    action: "stocktaking.item.review",
+    description: `${payload.decision === "CONFIRM" ? "Xác nhận" : "Yêu cầu đếm lại"} mặt hàng #${payload.itemId} của phiếu #${id}`,
+    oldValue: {
+      itemId: result.previousItem.id,
+      systemQuantity: result.previousItem.systemQuantity,
+      actualQuantity: result.previousItem.actualQuantity,
+      difference: result.previousItem.difference,
+      status: result.previousItem.status,
+      version: result.previousItem.version,
+    },
+    newValue: {
+      itemId: result.item.id,
+      systemQuantity: result.item.systemQuantity,
+      actualQuantity: result.item.actualQuantity,
+      difference: result.item.difference,
+      status: result.item.status,
+      reviewNote: result.item.reviewNote,
+      version: result.item.version,
+      inventoryChanged: result.inventoryChanged,
+      completed: result.completed,
+    },
+  });
+  return result;
 }
 
 export {
   createStocktaking,
+  getStocktaking,
+  listStocktakingItems,
   listStocktakings,
+  reviewStocktakingItem,
+  saveStocktakingItems,
   updateStocktakingStatus,
 };

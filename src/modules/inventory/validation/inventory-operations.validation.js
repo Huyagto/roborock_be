@@ -42,38 +42,54 @@ const inventoryAllocationActionBodySchema = z.object({
 const inventoryStocktakingCreateBodySchema = z.object({
   warehouseId: z.coerce.number().int().positive(),
   note: z.string().trim().max(500).optional(),
-  items: z.array(z.object({
-    productId: z.coerce.number().int().positive(),
-    systemQuantity: z.coerce.number().int().nonnegative().optional(),
-    actualQuantity: z.coerce.number().int().nonnegative(),
-  })).min(1),
-}).superRefine((payload, context) => {
-  const productIds = payload.items.map((item) => item.productId);
-  if (new Set(productIds).size !== productIds.length) {
-    context.addIssue({
-      code: "custom",
-      path: ["items"],
-      message: "Each product can only appear once in a stocktaking",
-    });
-  }
 }).meta({ id: "InventoryStocktakingCreateBody" });
 
 const inventoryStocktakingStatusBodySchema = z.object({
-  status: z.enum([
-    "COUNTING",
-    "SUBMITTED",
-    "STORE_REVIEWING",
-    "RECOUNT_REQUIRED",
-    "CONFIRMED",
-    "POSTED",
-    "REJECTED",
-  ]),
+  status: z.enum(["COUNTING", "SUBMITTED", "REJECTED"]),
   note: z.string().trim().max(500).optional(),
-  items: z.array(z.object({
-    productId: z.coerce.number().int().positive(),
-    actualQuantity: z.coerce.number().int().nonnegative(),
-  })).optional(),
+}).superRefine((payload, context) => {
+  if (payload.status === "REJECTED" && (!payload.note || payload.note.length < 3)) {
+    context.addIssue({
+      code: "custom",
+      path: ["note"],
+      message: "Vui lòng nhập lý do hủy phiếu kiểm kê ít nhất 3 ký tự",
+    });
+  }
 }).meta({ id: "InventoryStocktakingStatusBody" });
+
+const inventoryStocktakingItemsQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(25),
+  search: z.string().trim().max(120).optional(),
+  filter: z.enum([
+    "ALL",
+    "UNCHECKED",
+    "CHECKED",
+    "MATCHED",
+    "DISCREPANCY",
+    "SHORTAGE",
+    "EXCESS",
+    "RECOUNT_REQUIRED",
+  ]).default("ALL"),
+}).meta({ id: "InventoryStocktakingItemsQuery" });
+
+const inventoryStocktakingItemsSaveBodySchema = z.object({
+  items: z.array(z.object({
+    itemId: z.coerce.number().int().positive(),
+    actualQuantity: z.coerce.number().int().nonnegative(),
+    note: z.string().trim().max(500).optional(),
+    version: z.coerce.number().int().positive(),
+  })).min(1).max(50),
+}).superRefine((payload, context) => {
+  const itemIds = payload.items.map((item) => item.itemId);
+  if (new Set(itemIds).size !== itemIds.length) {
+    context.addIssue({
+      code: "custom",
+      path: ["items"],
+      message: "Mỗi dòng kiểm kê chỉ được gửi một lần trong cùng yêu cầu",
+    });
+  }
+}).meta({ id: "InventoryStocktakingItemsSaveBody" });
 
 const inventoryFaultyCreateBodySchema = z.object({
   warehouseId: z.coerce.number().int().positive(),
@@ -105,13 +121,10 @@ const inventoryDiscrepancyReportBodySchema = z.object({
 }).meta({ id: "InventoryDiscrepancyReportBody" });
 
 const inventoryDiscrepancyReviewBodySchema = z.object({
-  decision: z.enum([
-    "APPROVED",
-    "ADJUSTMENT_REQUIRED",
-    "ESCALATED_TO_OPS",
-    "ESCALATED_TO_BOD",
-  ]),
-  note: z.string().trim().min(3).max(2000),
+  itemId: z.coerce.number().int().positive(),
+  decision: z.enum(["CONFIRM", "RECOUNT"]),
+  note: z.string().trim().min(3).max(500),
+  version: z.coerce.number().int().positive(),
 }).meta({ id: "InventoryDiscrepancyReviewBody" });
 
 const inventoryPickRejectionBodySchema = z.object({
@@ -125,6 +138,20 @@ const inventoryListDataSchema = z.array(inventoryRecordSchema)
   .meta({ id: "InventoryListData" });
 const inventoryRecordDataSchema = inventoryRecordSchema
   .meta({ id: "InventoryRecordData" });
+const inventoryStocktakingItemsDataSchema = z.object({
+  stocktaking: inventoryRecordSchema,
+  items: z.array(inventoryRecordSchema),
+  pagination: z.object({
+    page: z.number().int().positive(),
+    pageSize: z.number().int().positive(),
+    totalItems: z.number().int().nonnegative(),
+    totalPages: z.number().int().positive(),
+  }),
+}).passthrough().meta({ id: "InventoryStocktakingItemsData" });
+const inventoryStocktakingItemsSaveDataSchema = z.object({
+  stocktaking: inventoryRecordSchema,
+  items: z.array(inventoryRecordSchema),
+}).passthrough().meta({ id: "InventoryStocktakingItemsSaveData" });
 const inventoryImportReceiptsDataSchema = z.object({
   items: z.array(inventoryRecordSchema),
   suppliers: z.array(inventoryRecordSchema),
@@ -155,5 +182,9 @@ export {
   inventoryStatusQuerySchema,
   inventoryStockQuerySchema,
   inventoryStocktakingCreateBodySchema,
+  inventoryStocktakingItemsDataSchema,
+  inventoryStocktakingItemsQuerySchema,
+  inventoryStocktakingItemsSaveBodySchema,
+  inventoryStocktakingItemsSaveDataSchema,
   inventoryStocktakingStatusBodySchema,
 };
