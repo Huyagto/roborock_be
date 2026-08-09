@@ -36,6 +36,7 @@ export {
   listWarehousePickRequests,
   rejectWarehousePickRequest,
 } from "./inventory-warehouse-pick.service.js";
+export { uploadInventoryEvidenceImage } from "./inventory-evidence.service.js";
 
 async function listWarehouses(userId) {
   const { branchIds } = await getScope(userId);

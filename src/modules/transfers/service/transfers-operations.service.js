@@ -122,6 +122,24 @@ async function updateTransferStatus(userId, id, payload) {
     throw { status: 404, message: "Transfer not found", code: "RESOURCE_NOT_FOUND" };
   }
   assertInventoryTransition("transfer", existed.status, payload.status);
+  const receivingStatus = [
+    "PARTIALLY_RECEIVED",
+    "DISCREPANCY_REPORTED",
+    "COMPLETED",
+  ].includes(payload.status);
+  const requiresEvidence = receivingStatus ||
+    ["PARTIALLY_DISPATCHED", "DISPATCHED"].includes(payload.status) ||
+    (payload.status === "IN_TRANSIT" &&
+      existed.status === "WAITING_SOURCE_WAREHOUSE");
+  if (requiresEvidence && !payload.evidenceUrl) {
+    throw {
+      status: 400,
+      code: "INVENTORY_EVIDENCE_REQUIRED",
+      message: receivingStatus
+        ? "Vui lòng tải ảnh minh chứng nhận hàng trước khi xác nhận"
+        : "Vui lòng tải ảnh minh chứng xuất kho trước khi xác nhận",
+    };
+  }
 
   if (["APPROVED", "WAITING_SOURCE_WAREHOUSE"].includes(payload.status)) {
     assertRole(roleName, [ROLES.STORE_SUPERVISOR], "Only store supervisor can approve branch transfer requests");
@@ -165,6 +183,7 @@ async function updateTransferStatus(userId, id, payload) {
       ? `[${payload.issueType}] ${payload.note}`
       : payload.note,
     idempotencyKey: payload.idempotencyKey,
+    evidenceUrl: payload.evidenceUrl,
   });
 
   await recordAudit({
@@ -173,7 +192,10 @@ async function updateTransferStatus(userId, id, payload) {
     action: "transfer.status.update",
     description: `Updated transfer #${id} from ${existed.status} to ${payload.status}`,
     oldValue: { status: existed.status },
-    newValue: { status: payload.status },
+    newValue: {
+      status: payload.status,
+      evidenceUrl: payload.evidenceUrl || null,
+    },
   });
 
   return updated;

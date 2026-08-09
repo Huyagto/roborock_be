@@ -58,6 +58,7 @@ const orderSelect = {
   id: true, code: true, status: true, paymentMethod: true, totalAmount: true, shippingFee: true,
   depositAmount: true, codAmountDue: true, depositStatus: true, codDepositProvider: true,
   shippingProvider: true, shippingOrderCode: true, trackingUrl: true, trackingNumber: true,
+  outboundEvidenceUrl: true,
   shippingAddress: true, note: true, createdAt: true, deliveredAt: true,
   branch: { select: { id: true, name: true, email: true } },
   customer: {

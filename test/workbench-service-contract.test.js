@@ -244,6 +244,7 @@ test("transfer dispatch enforces source warehouse scope and records the transiti
     items: [{ productId: 3, quantity: 2 }],
     note: "Sealed",
     idempotencyKey: "dispatch-41",
+    evidenceUrl: "https://example.test/dispatch-41.jpg",
   });
 
   assert.equal(result.status, "DISPATCHED");
@@ -256,6 +257,7 @@ test("transfer dispatch enforces source warehouse scope and records the transiti
       items: [{ productId: 3, quantity: 2 }],
       note: "Sealed",
       idempotencyKey: "dispatch-41",
+      evidenceUrl: "https://example.test/dispatch-41.jpg",
     },
   }]);
   assert.equal(audits[0].action, "transfer.status.update");

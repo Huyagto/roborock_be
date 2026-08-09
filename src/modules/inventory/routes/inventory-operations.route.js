@@ -1,9 +1,12 @@
 import express from "express";
 import {
   authMiddleware,
+  createRateLimiter,
   requireAnyPermission,
   requirePermission,
+  upload,
   validate,
+  validateUploadSignatures,
 } from "@/middleware/index.js";
 import * as controller from "@/modules/inventory/controller/inventory-operations.controller.js";
 import { inventoryOperations } from "@/modules/inventory/contract/inventory-operations.contract.js";
@@ -14,6 +17,23 @@ const canAny = (...permissions) =>
   requireAnyPermission(...permissions);
 const canAll = (...permissions) => requirePermission(...permissions);
 router.use(authMiddleware);
+
+registerOperationRoute(
+  router,
+  inventoryOperations.evidence.uploadImage,
+  canAny(
+    "inventory.outbound.create",
+    "inventory.inbound.create",
+    "transfer.update",
+    "goods_receipt.count",
+    "goods_receipt.qc",
+    "goods_receipt.post",
+  ),
+  createRateLimiter({ windowMs: 60_000, max: 20 }),
+  upload.single("image"),
+  validateUploadSignatures,
+  controller.uploadInventoryEvidenceImage,
+);
 
 registerOperationRoute(router, inventoryOperations.allocations.list,
   canAll("inventory.read"), controller.listInventoryAllocations);
@@ -89,6 +109,7 @@ registerOperationRoute(router, inventoryOperations.pickRequests.list,
   controller.listWarehousePickRequests);
 registerOperationRoute(router, inventoryOperations.pickRequests.complete,
   canAll("inventory.outbound.create"),
+  validate(inventoryOperations.pickRequests.complete.request.body),
   controller.completeWarehousePickRequest);
 registerOperationRoute(router, inventoryOperations.pickRequests.reject,
   canAll("inventory.outbound.create"),

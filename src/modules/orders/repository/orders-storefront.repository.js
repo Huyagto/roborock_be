@@ -31,6 +31,7 @@ const orderListSelect = {
   codAmountDue: true,
   depositStatus: true,
   codDepositProvider: true,
+  outboundEvidenceUrl: true,
   shippingAddress: true,
   createdAt: true,
   branch: { select: { id: true, name: true } },

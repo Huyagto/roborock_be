@@ -32,10 +32,13 @@ test("warehouse cannot complete an in-transit transfer before supervisor assignm
   );
 });
 
-test("transfer rejection and receipt issue require a non-blank reason", () => {
+test("transfer rejection, receipt issue, and physical movements require evidence", () => {
   assert.equal(transferStatusUpdateSchema.safeParse({ status: "REJECTED", note: "   " }).success, false);
   assert.equal(transferStatusUpdateSchema.safeParse({ status: "DISCREPANCY_REPORTED", issueType: "MISSING_ITEMS", note: "" }).success, false);
   assert.equal(transferStatusUpdateSchema.safeParse({ status: "REJECTED", note: "Không đủ tồn thực tế" }).success, true);
-  assert.equal(transferStatusUpdateSchema.safeParse({ status: "DISCREPANCY_REPORTED", issueType: "DAMAGED_ITEMS", note: "Thùng hàng bị móp" }).success, true);
+  assert.equal(transferStatusUpdateSchema.safeParse({ status: "DISCREPANCY_REPORTED", issueType: "DAMAGED_ITEMS", note: "Thùng hàng bị móp" }).success, false);
+  assert.equal(transferStatusUpdateSchema.safeParse({ status: "DISCREPANCY_REPORTED", issueType: "DAMAGED_ITEMS", note: "Thùng hàng bị móp", evidenceUrl: "https://example.test/receipt.jpg" }).success, true);
+  assert.equal(transferStatusUpdateSchema.safeParse({ status: "DISPATCHED" }).success, false);
+  assert.equal(transferStatusUpdateSchema.safeParse({ status: "DISPATCHED", evidenceUrl: "https://example.test/dispatch.jpg" }).success, true);
 });
 

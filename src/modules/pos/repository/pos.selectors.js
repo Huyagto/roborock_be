@@ -68,6 +68,7 @@ const POS_ORDER_WORKBENCH_SELECT = {
   paymentMethod: true,
   status: true,
   note: true,
+  outboundEvidenceUrl: true,
   createdAt: true,
   branch: { select: BRANCH_BASIC_SELECT },
   customer: { select: CUSTOMER_CONTACT_SELECT },

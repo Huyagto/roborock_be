@@ -684,6 +684,7 @@ model TransferMovement {
   idempotencyKey    String                 @unique @map("idempotency_key") @db.VarChar(120)
   actorId           Int                    @map("actor_id")
   note              String?
+  evidenceUrl       String?                @map("evidence_url") @db.VarChar(1000)
   createdAt         DateTime               @default(now()) @map("created_at")
   transfer          TransferRequest        @relation(fields: [transferRequestId], references: [id], onDelete: Cascade)
   items             TransferMovementItem[]
@@ -727,6 +728,7 @@ model PosOrder {
   paymentMethod         PosPaymentMethod       @map("payment_method")
   status                PosOrderStatus         @default(DRAFT)
   note                  String?                @db.VarChar(500)
+  outboundEvidenceUrl   String?                @map("outbound_evidence_url") @db.VarChar(1000)
   createdAt             DateTime               @default(now()) @map("created_at")
   inventoryTransactions InventoryTransaction[]
   payments              Payment[]
@@ -779,48 +781,49 @@ model CartItem {
 }
 
 model Order {
-  id                    Int                    @id @default(autoincrement())
-  code                  String                 @unique(map: "uq_orders_code") @map("order_code") @db.VarChar(32)
-  customerId            Int                    @map("customer_id")
-  branchId              Int                    @map("branch_id")
-  assignedStaffId       Int?                   @map("assigned_staff_id")
-  shippingAddress       String                 @map("shipping_address") @db.VarChar(500)
-  paymentMethod         OrderPaymentMethod     @map("payment_method")
-  codDepositProvider    PaymentProvider?       @map("cod_deposit_provider")
-  depositAmount         Decimal                @default(0) @map("deposit_amount") @db.Decimal(15, 2)
-  codAmountDue          Decimal                @default(0) @map("cod_amount_due") @db.Decimal(15, 2)
-  depositStatus         CodDepositStatus       @default(NOT_REQUIRED) @map("deposit_status")
-  deliveryFailureReason String?                 @map("delivery_failure_reason") @db.VarChar(500)
-  outboundShippingCost  Decimal                @default(0) @map("outbound_shipping_cost") @db.Decimal(15, 2)
-  returnShippingCost    Decimal                @default(0) @map("return_shipping_cost") @db.Decimal(15, 2)
-  depositForfeitedAmount Decimal               @default(0) @map("deposit_forfeited_amount") @db.Decimal(15, 2)
-  depositRefundedAmount Decimal                @default(0) @map("deposit_refunded_amount") @db.Decimal(15, 2)
-  depositDecisionBy     Int?                   @map("deposit_decision_by")
-  depositDecisionNote   String?                @map("deposit_decision_note") @db.VarChar(500)
-  status                OrderStatus            @default(PENDING_CONFIRMATION)
-  totalAmount           Decimal                @default(0) @map("total_amount") @db.Decimal(15, 2)
-  shippingFee           Decimal                @default(0) @map("shipping_fee") @db.Decimal(15, 2)
-  shippingProvider      String?                @map("shipping_provider") @db.VarChar(50)
-  shippingOrderCode     String?                @map("shipping_order_code") @db.VarChar(100)
-  trackingUrl           String?                @map("tracking_url") @db.VarChar(500)
-  trackingNumber        String?                @map("tracking_number") @db.VarChar(100)
-  note                  String?                @db.VarChar(500)
-  confirmedAt           DateTime?              @map("confirmed_at")
-  packedAt              DateTime?              @map("packed_at")
-  shippedAt             DateTime?              @map("shipped_at")
-  deliveredAt           DateTime?              @map("delivered_at")
-  cancelledAt           DateTime?              @map("cancelled_at")
-  createdAt             DateTime               @default(now()) @map("created_at")
-  updatedAt             DateTime               @updatedAt @map("updated_at")
-  inventoryTransactions InventoryTransaction[]
-  items                 OrderItem[]
-  statusHistories       OrderStatusHistory[]
-  assignedStaff         User?                  @relation("OrderAssignedStaff", fields: [assignedStaffId], references: [id])
-  branch                Branch                 @relation(fields: [branchId], references: [id])
-  customer              User                   @relation("OrderCustomer", fields: [customerId], references: [id])
-  payments              Payment[]
-  paymentAttempts       PaymentAttempt[]
-  customerTickets       CustomerTicket[]
+  id                     Int                    @id @default(autoincrement())
+  code                   String                 @unique(map: "uq_orders_code") @map("order_code") @db.VarChar(32)
+  customerId             Int                    @map("customer_id")
+  branchId               Int                    @map("branch_id")
+  assignedStaffId        Int?                   @map("assigned_staff_id")
+  shippingAddress        String                 @map("shipping_address") @db.VarChar(500)
+  paymentMethod          OrderPaymentMethod     @map("payment_method")
+  codDepositProvider     PaymentProvider?       @map("cod_deposit_provider")
+  depositAmount          Decimal                @default(0) @map("deposit_amount") @db.Decimal(15, 2)
+  codAmountDue           Decimal                @default(0) @map("cod_amount_due") @db.Decimal(15, 2)
+  depositStatus          CodDepositStatus       @default(NOT_REQUIRED) @map("deposit_status")
+  deliveryFailureReason  String?                @map("delivery_failure_reason") @db.VarChar(500)
+  outboundShippingCost   Decimal                @default(0) @map("outbound_shipping_cost") @db.Decimal(15, 2)
+  returnShippingCost     Decimal                @default(0) @map("return_shipping_cost") @db.Decimal(15, 2)
+  depositForfeitedAmount Decimal                @default(0) @map("deposit_forfeited_amount") @db.Decimal(15, 2)
+  depositRefundedAmount  Decimal                @default(0) @map("deposit_refunded_amount") @db.Decimal(15, 2)
+  depositDecisionBy      Int?                   @map("deposit_decision_by")
+  depositDecisionNote    String?                @map("deposit_decision_note") @db.VarChar(500)
+  status                 OrderStatus            @default(PENDING_CONFIRMATION)
+  totalAmount            Decimal                @default(0) @map("total_amount") @db.Decimal(15, 2)
+  shippingFee            Decimal                @default(0) @map("shipping_fee") @db.Decimal(15, 2)
+  shippingProvider       String?                @map("shipping_provider") @db.VarChar(50)
+  shippingOrderCode      String?                @map("shipping_order_code") @db.VarChar(100)
+  trackingUrl            String?                @map("tracking_url") @db.VarChar(500)
+  trackingNumber         String?                @map("tracking_number") @db.VarChar(100)
+  note                   String?                @db.VarChar(500)
+  outboundEvidenceUrl    String?                @map("outbound_evidence_url") @db.VarChar(1000)
+  confirmedAt            DateTime?              @map("confirmed_at")
+  packedAt               DateTime?              @map("packed_at")
+  shippedAt              DateTime?              @map("shipped_at")
+  deliveredAt            DateTime?              @map("delivered_at")
+  cancelledAt            DateTime?              @map("cancelled_at")
+  createdAt              DateTime               @default(now()) @map("created_at")
+  updatedAt              DateTime               @updatedAt @map("updated_at")
+  inventoryTransactions  InventoryTransaction[]
+  items                  OrderItem[]
+  statusHistories        OrderStatusHistory[]
+  assignedStaff          User?                  @relation("OrderAssignedStaff", fields: [assignedStaffId], references: [id])
+  branch                 Branch                 @relation(fields: [branchId], references: [id])
+  customer               User                   @relation("OrderCustomer", fields: [customerId], references: [id])
+  payments               Payment[]
+  paymentAttempts        PaymentAttempt[]
+  customerTickets        CustomerTicket[]
 
   @@index([customerId], map: "idx_orders_customer")
   @@index([branchId, status], map: "idx_orders_branch_status")
@@ -900,7 +903,7 @@ model PaymentAttempt {
   provider               PaymentProvider
   amount                 Decimal                @db.Decimal(15, 2)
   status                 PaymentAttemptStatus   @default(CREATED)
-  purpose                PaymentPurpose          @default(SALE)
+  purpose                PaymentPurpose         @default(SALE)
   idempotencyKey         String                 @unique @map("idempotency_key") @db.VarChar(120)
   providerReference      String?                @map("provider_reference") @db.VarChar(150)
   providerTransaction    String?                @map("provider_transaction") @db.VarChar(150)

@@ -9,6 +9,10 @@ const inventoryPickParamsSchema = z.object({
   id: z.coerce.number().int().positive(),
 }).meta({ id: "InventoryPickParams" });
 
+const inventoryPickCompleteBodySchema = z.object({
+  evidenceUrl: z.string().trim().url().max(1000),
+}).meta({ id: "InventoryPickCompleteBody" });
+
 const inventoryStatusQuerySchema = z.object({
   status: z.string().trim().optional(),
   type: z.string().trim().optional(),
@@ -125,11 +129,17 @@ const inventoryImportReceiptsDataSchema = z.object({
   items: z.array(inventoryRecordSchema),
   suppliers: z.array(inventoryRecordSchema),
 }).passthrough().meta({ id: "InventoryImportReceiptsData" });
+const inventoryEvidenceUploadDataSchema = z.object({
+  url: z.string().url(),
+  fileName: z.string(),
+  uploadedBy: z.number().int().positive(),
+}).meta({ id: "InventoryEvidenceUploadData" });
 
 export {
   inventoryAllocationActionBodySchema,
   inventoryDiscrepancyReportBodySchema,
   inventoryDiscrepancyReviewBodySchema,
+  inventoryEvidenceUploadDataSchema,
   inventoryFaultyCreateBodySchema,
   inventoryFaultyEscalationBodySchema,
   inventoryFaultyStatusBodySchema,
@@ -138,6 +148,7 @@ export {
   inventoryImportReceiptsDataSchema,
   inventoryListDataSchema,
   inventoryLowStockQuerySchema,
+  inventoryPickCompleteBodySchema,
   inventoryPickParamsSchema,
   inventoryPickRejectionBodySchema,
   inventoryRecordDataSchema,

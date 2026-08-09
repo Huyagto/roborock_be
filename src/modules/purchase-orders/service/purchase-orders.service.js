@@ -34,6 +34,16 @@ function listReceiptSelect(userId, warehouseStaffOnly, includeItems) {
       note: true,
       assignedWarehouseStaffId: true,
       assignedWarehouseStaff: { select: { id: true, fullName: true } },
+      evidence: {
+        select: {
+          id: true,
+          type: true,
+          url: true,
+          uploadedBy: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+      },
       ...(includeItems ? { items: {
         select: {
           id: true,
@@ -250,7 +260,10 @@ async function receiptAction(userId, poId, receiptId, name, payload = {}) {
   const userRole = await role(userId);
   if (["count", "submitQc", "cancel", "post", "accept", "reject"].includes(name) && userRole !== "WAREHOUSE_STAFF") throw { status: 403, message: "Only destination warehouse can process this receipt" };
   await get(userId, poId);
-  const receipt = await prisma.importReceipt.findFirst({ where: { id: Number(receiptId), purchaseOrderId: Number(poId) }, include: { items: true } });
+  const receipt = await prisma.importReceipt.findFirst({
+    where: { id: Number(receiptId), purchaseOrderId: Number(poId) },
+    include: { items: true, evidence: true },
+  });
   if (!receipt) throw { status: 404, message: "Goods receipt not found" };
   if (userRole === "WAREHOUSE_STAFF" && Number(receipt.assignedWarehouseStaffId) !== Number(userId)) throw { status: 403, code: "GOODS_RECEIPT_ASSIGNEE_MISMATCH", message: "Only the assigned warehouse staff can process this receipt" };
   if (name === "reject") {
@@ -267,6 +280,16 @@ async function receiptAction(userId, poId, receiptId, name, payload = {}) {
       await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: "goods_receipt.rejected", description: `Warehouse rejected goods receipt #${receipt.id}`, oldValue: { status: receipt.status }, newValue: { status: "REJECTED", reason } } });
       return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true } });
     }, PURCHASE_ORDER_TRANSACTION_OPTIONS);
+  }
+  if (
+    ["post", "accept"].includes(name) &&
+    !receipt.evidence.some((item) => item.type === "RECEIPT_PHOTO")
+  ) {
+    throw {
+      status: 400,
+      code: "INVENTORY_EVIDENCE_REQUIRED",
+      message: "Vui lòng tải ảnh minh chứng nhận hàng trước khi xác nhận nhập kho",
+    };
   }
   const transitions = { count: ["DRAFT", "COUNTED"], submitQc: ["COUNTED", "QC_PENDING"], cancel: ["DRAFT", "CANCELLED"] };
   if (!["post", "accept"].includes(name)) {
@@ -286,7 +309,7 @@ async function receiptAction(userId, poId, receiptId, name, payload = {}) {
   if (receipt.status !== expectedStatus) throw { status: 400, message: name === "accept" ? "Receipt is no longer waiting for Warehouse confirmation" : "Receipt must pass counting and QC before posting" };
   return prisma.$transaction(async (tx) => {
     const locked = await tx.importReceipt.updateMany({ where: { id: receipt.id, status: expectedStatus }, data: { status: "POSTED", receivedAt: new Date(), postedAt: new Date() } });
-    if (locked.count !== 1) return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true } });
+    if (locked.count !== 1) return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true, evidence: true } });
     for (const item of receipt.items) {
       const accepted = Number(item.acceptedQuantity || 0);
       await tx.purchaseOrderItem.update({ where: { uq_purchase_order_product: { purchaseOrderId: Number(poId), productId: item.productId } }, data: { receivedQuantity: { increment: accepted }, rejectedQuantity: { increment: item.rejectedQuantity } } });
@@ -304,7 +327,7 @@ async function receiptAction(userId, poId, receiptId, name, payload = {}) {
     const recipients = await tx.user.findMany({ where: { status: "ACTIVE", role: { name: { in: ["BOD", "OPERATIONS_MANAGER"] } } }, select: { id: true, role: { select: { name: true } } } });
     if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `Warehouse đã xác nhận nhập ${purchaseOrder.code}`, message: `Phiếu nhận #${receipt.id} đã được ghi sổ tồn kho và hoàn tất.`, entityType: "PURCHASE_ORDER", entityId: Number(poId), actionUrl: `/${user.role.name === "BOD" ? "admin/bod?section=bodProcurement" : "admin/operations?section=transferHub"}`, metadata: { receiptId: receipt.id, status: "POSTED" } })) });
     await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: "goods_receipt.posted", description: `Posted goods receipt #${receipt.id}`, newValue: { status: "POSTED", purchaseOrderId: Number(poId) } } });
-    return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true } });
+    return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true, evidence: true } });
   }, PURCHASE_ORDER_TRANSACTION_OPTIONS);
 }
 async function addReceiptEvidence(userId, poId, receiptId, payload) { await get(userId, poId); const receipt = await prisma.importReceipt.findFirst({ where: { id: Number(receiptId), purchaseOrderId: Number(poId) } }); if (!receipt) throw { status: 404, message: "Goods receipt not found" }; return prisma.importReceiptEvidence.create({ data: { receiptId: receipt.id, type: payload.type, url: payload.url, uploadedBy: Number(userId) } }); }

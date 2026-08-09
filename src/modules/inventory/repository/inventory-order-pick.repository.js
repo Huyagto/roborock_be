@@ -58,7 +58,7 @@ async function listWarehousePickRequests({ branchIds }) {
   ];
 }
 
-async function completePosPickRequest(id, { actorId, branchIds }) {
+async function completePosPickRequest(id, { actorId, branchIds, evidenceUrl }) {
   const result = await prisma.$transaction(async (tx) => {
     const order = await tx.posOrder.findUnique({
       where: { id: Number(id) },
@@ -89,7 +89,7 @@ async function completePosPickRequest(id, { actorId, branchIds }) {
 
     const claimed = await tx.posOrder.updateMany({
       where: { id: order.id, status: "PAID" },
-      data: { status: "COMPLETED" },
+      data: { status: "COMPLETED", outboundEvidenceUrl: evidenceUrl },
     });
     if (claimed.count !== 1) {
       const latest = await tx.posOrder.findUnique({ where: { id: order.id }, select: { status: true } });
@@ -132,7 +132,10 @@ async function completePosPickRequest(id, { actorId, branchIds }) {
         action: "pos-order.dispatch",
         description: `Dispatched POS order #${order.id}`,
         oldValue: { status: "PAID" },
-        newValue: { status: "COMPLETED" },
+        newValue: {
+          status: "COMPLETED",
+          outboundEvidenceUrl: evidenceUrl,
+        },
       },
     });
 
@@ -158,6 +161,7 @@ const completeOnlinePickOrderSelect = {
   id: true,
   code: true,
   status: true,
+  outboundEvidenceUrl: true,
   paymentMethod: true,
   totalAmount: true,
   shippingFee: true,
@@ -198,7 +202,7 @@ const completeOnlinePickOrderSelect = {
   },
 };
 
-async function completeOnlinePickRequest(id, { actorId }) {
+async function completeOnlinePickRequest(id, { actorId, evidenceUrl }) {
   const result = await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({
       where: { id: Number(id) },
@@ -247,6 +251,7 @@ async function completeOnlinePickRequest(id, { actorId }) {
         shippingOrderCode,
         trackingUrl,
         trackingNumber: shippingOrderCode,
+        outboundEvidenceUrl: evidenceUrl,
       },
       select: completeOnlinePickOrderSelect,
     });

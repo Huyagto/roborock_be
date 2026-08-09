@@ -43,6 +43,7 @@ const transferStatusBodySchema = z.object({
   ]),
   idempotencyKey: z.string().trim().min(8).max(120).optional(),
   note: z.string().trim().max(1000).optional(),
+  evidenceUrl: z.string().trim().url().max(1000).optional(),
   issueType: z.enum([
     "MISSING_ITEMS",
     "WRONG_ITEMS",
@@ -75,6 +76,22 @@ const transferStatusBodySchema = z.object({
       code: "custom",
       path: ["note"],
       message: "Issue reason must contain at least 3 characters",
+    });
+  }
+  if (
+    [
+      "PARTIALLY_DISPATCHED",
+      "DISPATCHED",
+      "PARTIALLY_RECEIVED",
+      "DISCREPANCY_REPORTED",
+      "COMPLETED",
+    ].includes(payload.status) &&
+    !payload.evidenceUrl
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["evidenceUrl"],
+      message: "Ảnh minh chứng giao nhận là bắt buộc",
     });
   }
 }).meta({ id: "TransfersStatusBody" });

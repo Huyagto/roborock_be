@@ -75,3 +75,30 @@ test("inventory listing clamps negative values and keeps reserved stock out of s
   });
 });
 
+test("inventory history exposes linked source details and movement evidence", async () => {
+  let query;
+  const repository = await createRepository({
+    inventoryTransaction: {
+      findMany: async (input) => {
+        query = input;
+        return [];
+      },
+    },
+  });
+
+  await repository.listInventoryTransactions({ branchIds: [4] });
+
+  assert.equal(query.select.creator.select.email, true);
+  assert.equal(query.select.creator.select.role.select.name, true);
+  assert.equal(query.select.importReceipt.select.evidence.select.url, true);
+  assert.equal(query.select.posOrder.select.outboundEvidenceUrl, true);
+  assert.equal(query.select.onlineOrder.select.outboundEvidenceUrl, true);
+  assert.deepEqual(toPlainData(query.select.transferRequest.select.movements.where), {
+    evidenceUrl: { not: null },
+  });
+  assert.equal(
+    query.select.transferRequest.select.movements.select.items.select.productId,
+    true,
+  );
+});
+

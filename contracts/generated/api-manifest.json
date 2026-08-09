@@ -555,6 +555,22 @@
     },
     {
       "audience": "operations",
+      "auth": "permissions:inventory.outbound.create|inventory.inbound.create|transfer.update|goods_receipt.count|goods_receipt.qc|goods_receipt.post",
+      "method": "POST",
+      "operationId": "inventory.operations.evidence.uploadImage",
+      "owner": "inventory",
+      "path": "/workbench/inventory-evidence/image",
+      "response": {
+        "data": {
+          "$ref": "#/schemas/InventoryEvidenceUploadData"
+        },
+        "envelope": "success",
+        "status": 201
+      },
+      "source": "src/modules/inventory/contract/inventory-operations.contract.js"
+    },
+    {
+      "audience": "operations",
       "auth": "permission:repair.create",
       "method": "POST",
       "operationId": "inventory.operations.faultyProducts.create",
@@ -664,6 +680,9 @@
       "owner": "inventory",
       "path": "/workbench/warehouse-pick-requests/{type}/{id}/complete",
       "request": {
+        "body": {
+          "$ref": "#/schemas/InventoryPickCompleteBody"
+        },
         "params": {
           "$ref": "#/schemas/InventoryPickParams"
         }
@@ -4090,6 +4109,30 @@
       ],
       "type": "object"
     },
+    "InventoryEvidenceUploadData": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "fileName": {
+          "type": "string"
+        },
+        "uploadedBy": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "url": {
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "fileName",
+        "uploadedBy"
+      ],
+      "type": "object"
+    },
     "InventoryFaultyCreateBody": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -4277,6 +4320,21 @@
       },
       "required": [
         "threshold"
+      ],
+      "type": "object"
+    },
+    "InventoryPickCompleteBody": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "evidenceUrl": {
+          "format": "uri",
+          "maxLength": 1000,
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidenceUrl"
       ],
       "type": "object"
     },
@@ -8920,6 +8978,11 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "evidenceUrl": {
+          "format": "uri",
+          "maxLength": 1000,
+          "type": "string"
+        },
         "idempotencyKey": {
           "maxLength": 120,
           "minLength": 8,
@@ -9150,5 +9213,5 @@
     }
   },
   "schemaVersion": 1,
-  "sourceHash": "sha256:6f5ecfc79ca3aa1175dee0eaf0a31bc606c037a4d6db76c6c3d1bbe652988c54"
+  "sourceHash": "sha256:8a32d98d056c7f8af6eea0e055fdf4007d31fce20b569a6b3fd136be6aaf0fdd"
 }

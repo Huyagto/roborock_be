@@ -53,7 +53,10 @@ async function createTransferRequest({ requestedBy, fromWarehouseId, toWarehouse
   return result;
 }
 
-async function updateTransferRequestStatus(id, { status, actorId, items = [], note, idempotencyKey }) {
+async function updateTransferRequestStatus(
+  id,
+  { status, actorId, items = [], note, idempotencyKey, evidenceUrl },
+) {
   const result = await prisma.$transaction(async (tx) => {
     const request = await tx.transferRequest.findUnique({
       where: { id: Number(id) },
@@ -129,7 +132,7 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
       }
     }
     if (status === "IN_TRANSIT" && request.status === "WAITING_SOURCE_WAREHOUSE") {
-      const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "DISPATCH", idempotencyKey: idempotencyKey || `TD-${request.id}-${Date.now()}`, actorId: Number(actorId), note } });
+      const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "DISPATCH", idempotencyKey: idempotencyKey || `TD-${request.id}-${Date.now()}`, actorId: Number(actorId), note, evidenceUrl } });
       for (const item of request.items) {
         const inventory = await tx.inventory.findUnique({ where: { uq_inventories_wh_prod: { warehouseId: request.fromWarehouseId, productId: item.productId } } });
         const quantity = Number(item.approvedQuantity || item.quantity);
@@ -146,7 +149,7 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
       data.dispatchedAt = new Date();
     }
     if (["PARTIALLY_DISPATCHED", "DISPATCHED"].includes(status)) {
-      const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "DISPATCH", idempotencyKey: idempotencyKey || `TD-${request.id}-${Date.now()}`, actorId: Number(actorId), note } });
+      const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "DISPATCH", idempotencyKey: idempotencyKey || `TD-${request.id}-${Date.now()}`, actorId: Number(actorId), note, evidenceUrl } });
       for (const item of request.items) {
         const remaining = Math.max(0, Number(item.approvedQuantity || item.quantity) - Number(item.dispatchedQuantity));
         const quantity = Number(items.find((row) => Number(row.productId) === item.productId)?.quantity ?? remaining);
@@ -160,7 +163,7 @@ async function updateTransferRequestStatus(id, { status, actorId, items = [], no
       }
     }
     if (["PARTIALLY_RECEIVED", "DISCREPANCY_REPORTED", "COMPLETED"].includes(status)) {
-      const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "RECEIPT", idempotencyKey: idempotencyKey || `TR-${request.id}-${Date.now()}`, actorId: Number(actorId), note } });
+      const movement = await tx.transferMovement.create({ data: { transferRequestId: request.id, type: "RECEIPT", idempotencyKey: idempotencyKey || `TR-${request.id}-${Date.now()}`, actorId: Number(actorId), note, evidenceUrl } });
       for (const item of request.items) {
         const input = items.find((row) => Number(row.productId) === item.productId);
         const remaining = Math.max(0, Number(item.dispatchedQuantity) - Number(item.receivedQuantity) - Number(item.missingQuantity));

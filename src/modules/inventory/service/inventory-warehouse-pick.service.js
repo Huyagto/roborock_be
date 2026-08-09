@@ -36,7 +36,7 @@ async function listWarehousePickRequests(userId) {
   }));
 }
 
-async function completeWarehousePickRequest(userId, type, id) {
+async function completeWarehousePickRequest(userId, type, id, payload = {}) {
   const scope = await getScope(userId);
   const { branchIds } = scope;
   assertRole(
@@ -44,11 +44,20 @@ async function completeWarehousePickRequest(userId, type, id) {
     [ROLES.WAREHOUSE_STAFF],
     "Only warehouse staff can complete pick requests",
   );
+  const evidenceUrl = String(payload.evidenceUrl || "").trim();
+  if (!evidenceUrl) {
+    throw {
+      status: 400,
+      code: "INVENTORY_EVIDENCE_REQUIRED",
+      message: "Vui lòng tải ảnh minh chứng xuất kho trước khi xác nhận",
+    };
+  }
 
   if (type === "pos") {
     const updated = await repository.completePosPickRequest(id, {
       actorId: userId,
       branchIds,
+      evidenceUrl,
     });
     if (!updated) {
       throw {
@@ -85,6 +94,7 @@ async function completeWarehousePickRequest(userId, type, id) {
     }
     const updated = await repository.completeOnlinePickRequest(id, {
       actorId: userId,
+      evidenceUrl,
     });
     return {
       type: "online",

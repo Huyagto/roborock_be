@@ -116,7 +116,12 @@ function completeWarehousePickRequest(req, res, next) {
       req.user.id,
       req.params.type,
       req.params.id,
+      req.validated,
     ));
+}
+function uploadInventoryEvidenceImage(req, res, next) {
+  return send(res, next, 201, "Inventory evidence image uploaded successfully", () =>
+    service.uploadInventoryEvidenceImage(req.user.id, req.file));
 }
 function rejectWarehousePickRequest(req, res, next) {
   return send(res, next, 200, "Warehouse pick request rejected successfully", () =>
@@ -147,6 +152,7 @@ export {
   rejectWarehousePickRequest,
   reportStocktakingDiscrepancy,
   reviewStocktakingDiscrepancy,
+  uploadInventoryEvidenceImage,
   updateFaultyStatus,
   updateStocktakingStatus,
 };

@@ -3,6 +3,7 @@ import {
   inventoryAllocationActionBodySchema,
   inventoryDiscrepancyReportBodySchema,
   inventoryDiscrepancyReviewBodySchema,
+  inventoryEvidenceUploadDataSchema,
   inventoryFaultyCreateBodySchema,
   inventoryFaultyEscalationBodySchema,
   inventoryFaultyStatusBodySchema,
@@ -11,6 +12,7 @@ import {
   inventoryImportReceiptsDataSchema,
   inventoryListDataSchema,
   inventoryLowStockQuerySchema,
+  inventoryPickCompleteBodySchema,
   inventoryPickParamsSchema,
   inventoryPickRejectionBodySchema,
   inventoryRecordDataSchema,
@@ -33,6 +35,17 @@ const response = (data, status = 200) => ({
 });
 
 const inventoryOperations = Object.freeze({
+  evidence: Object.freeze({
+    uploadImage: defineOperation({
+      ...common,
+      operationId: "inventory.operations.evidence.uploadImage",
+      auth:
+        "permissions:inventory.outbound.create|inventory.inbound.create|transfer.update|goods_receipt.count|goods_receipt.qc|goods_receipt.post",
+      method: "post",
+      path: "/workbench/inventory-evidence/image",
+      response: response(inventoryEvidenceUploadDataSchema, 201),
+    }),
+  }),
   warehouses: Object.freeze({
     list: defineOperation({
       ...common,
@@ -252,7 +265,10 @@ const inventoryOperations = Object.freeze({
       method: "patch",
       path:
         "/workbench/warehouse-pick-requests/:type/:id/complete",
-      request: { params: inventoryPickParamsSchema },
+      request: {
+        params: inventoryPickParamsSchema,
+        body: inventoryPickCompleteBodySchema,
+      },
       response: response(inventoryRecordDataSchema),
     }),
     reject: defineOperation({

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { inventoryOperations } from "../src/modules/inventory/contract/inventory-operations.contract.js";
 import inventoryRouter from "../src/modules/inventory/routes/inventory-operations.route.js";
 import {
+  inventoryPickCompleteBodySchema,
   inventoryPickParamsSchema,
   inventoryStocktakingCreateBodySchema,
 } from "../src/modules/inventory/validation/inventory-operations.validation.js";
@@ -14,6 +15,7 @@ const directory = path.dirname(fileURLToPath(import.meta.url));
 
 function operations() {
   return [
+    inventoryOperations.evidence.uploadImage,
     inventoryOperations.allocations.list,
     inventoryOperations.allocations.act,
     inventoryOperations.warehouses.list,
@@ -37,19 +39,20 @@ function operations() {
   ];
 }
 
-test("inventory contract owns all twenty characterized workbench routes", () => {
+test("inventory contract owns all twenty-one characterized workbench routes", () => {
   const list = operations();
-  assert.equal(list.length, 20);
-  assert.equal(new Set(list.map(({ operationId }) => operationId)).size, 20);
+  assert.equal(list.length, 21);
+  assert.equal(new Set(list.map(({ operationId }) => operationId)).size, 21);
   assert.equal(
     new Set(list.map(({ method, path: routePath }) =>
       `${method.toUpperCase()} ${routePath}`)).size,
-    20,
+    21,
   );
   assert.deepEqual(
     list.filter(({ response }) => response.status === 201)
       .map(({ operationId }) => operationId),
     [
+      "inventory.operations.evidence.uploadImage",
       "inventory.operations.stocktakings.create",
       "inventory.operations.faultyProducts.create",
     ],
@@ -57,7 +60,7 @@ test("inventory contract owns all twenty characterized workbench routes", () => 
 });
 
 test("inventory router keeps auth first and one route per contract", () => {
-  assert.equal(inventoryRouter.stack.length, 21);
+  assert.equal(inventoryRouter.stack.length, 22);
   assert.equal(inventoryRouter.stack[0].route, undefined);
   assert.equal(
     inventoryRouter.stack[0].handle.name,
@@ -74,6 +77,16 @@ test("inventory validation preserves coercion and duplicate safeguards", () => {
   assert.deepEqual(
     inventoryPickParamsSchema.parse({ type: "pos", id: "8" }),
     { type: "pos", id: 8 },
+  );
+  assert.equal(
+    inventoryPickCompleteBodySchema.safeParse({}).success,
+    false,
+  );
+  assert.deepEqual(
+    inventoryPickCompleteBodySchema.parse({
+      evidenceUrl: "https://res.cloudinary.com/demo/evidence.jpg",
+    }),
+    { evidenceUrl: "https://res.cloudinary.com/demo/evidence.jpg" },
   );
   assert.equal(
     inventoryStocktakingCreateBodySchema.safeParse({
