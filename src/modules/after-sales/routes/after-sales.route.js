@@ -26,6 +26,7 @@ router.post("/cases/:id/warranty/receive", requireAnyPermission("warranty.inspec
 router.post("/cases/:id/warranty/start-inspection", requireAnyPermission("warranty.inspect"), controller.startWarrantyInspection);
 router.post("/cases/:id/warranty/inspection", requireAnyPermission("warranty.inspect"), validate(validation.inspectionSchema), controller.submitWarrantyInspection);
 router.post("/cases/:id/warranty/replacement-approval", requireAnyPermission("warranty.replacement_approve"), validate(validation.replacementApprovalSchema), controller.approveWarrantyReplacement);
+router.get("/cases/:id/warranty/replacement-serials", requireAnyPermission("warranty.replacement_issue"), validate(validation.replacementSerialOptionsQuerySchema, "query"), controller.listWarrantyReplacementSerials);
 router.post("/cases/:id/warranty/issue-replacement", requireAnyPermission("warranty.replacement_issue"), validate(validation.replacementIssueSchema), controller.issueWarrantyReplacement);
 router.post("/cases/:id/warranty/dispatch-supplier", requireAnyPermission("warranty.supplier_dispatch"), validate(validation.supplierDispatchSchema), controller.dispatchWarrantySupplier);
 router.post("/cases/:id/external-repair/request", requireAnyPermission("warranty.inspect"), validate(validation.externalRepairRequestSchema), controller.requestExternalRepair);

@@ -256,6 +256,53 @@ async function allocateToShortages(tx, receipt, item, acceptedQuantity, actorId)
   return remaining;
 }
 
+async function syncReceiptSerials(tx, receipt, payloadItems) {
+  const submitted = new Map((payloadItems || []).map((entry) => [
+    Number(entry.itemId),
+    (entry.serialNumbers || []).map((value) => String(value).trim()).filter(Boolean),
+  ]));
+  const normalized = receipt.items.map((item) => ({
+    item,
+    serialNumbers: submitted.has(Number(item.id))
+      ? submitted.get(Number(item.id))
+      : (Array.isArray(item.serialNumbers) ? item.serialNumbers : []).map((value) => String(value).trim()).filter(Boolean),
+  }));
+  const allSerials = normalized.flatMap((entry) => entry.serialNumbers);
+  if (new Set(allSerials).size !== allSerials.length) {
+    throw { status: 409, code: "DUPLICATE_DEVICE_CODE", message: "Phiếu nhập có mã thiết bị bị trùng." };
+  }
+  for (const { item, serialNumbers } of normalized) {
+    if (serialNumbers.length !== Number(item.acceptedQuantity || 0)) {
+      throw { status: 400, code: "DEVICE_CODE_COUNT_MISMATCH", message: `Sản phẩm #${item.productId} phải có đúng ${item.acceptedQuantity || 0} mã thiết bị.` };
+    }
+  }
+  const receiptItemIds = receipt.items.map((item) => Number(item.id));
+  const conflict = allSerials.length
+    ? await tx.productSerial.findFirst({
+        where: { serialNumber: { in: allSerials }, receiptItemId: { notIn: receiptItemIds } },
+        select: { serialNumber: true },
+      })
+    : null;
+  if (conflict) {
+    throw { status: 409, code: "DEVICE_CODE_ALREADY_EXISTS", message: `Mã thiết bị ${conflict.serialNumber} đã tồn tại trong hệ thống.` };
+  }
+  await tx.productSerial.deleteMany({
+    where: { receiptItemId: { in: receiptItemIds }, orderItemId: null, posOrderItemId: null },
+  });
+  for (const { item, serialNumbers } of normalized) {
+    await tx.importReceiptItem.update({ where: { id: item.id }, data: { serialNumbers } });
+    if (serialNumbers.length) {
+      await tx.productSerial.createMany({
+        data: serialNumbers.map((serialNumber) => ({
+          serialNumber,
+          productId: item.productId,
+          receiptItemId: item.id,
+        })),
+      });
+    }
+  }
+  return normalized.map(({ item, serialNumbers }) => ({ itemId: item.id, productId: item.productId, serialNumbers }));
+}
 async function receiptAction(userId, poId, receiptId, name, payload = {}) {
   const userRole = await role(userId);
   if (["count", "submitQc", "cancel", "post", "accept", "reject"].includes(name) && userRole !== "WAREHOUSE_STAFF") throw { status: 403, message: "Only destination warehouse can process this receipt" };
@@ -310,6 +357,7 @@ async function receiptAction(userId, poId, receiptId, name, payload = {}) {
   return prisma.$transaction(async (tx) => {
     const locked = await tx.importReceipt.updateMany({ where: { id: receipt.id, status: expectedStatus }, data: { status: "POSTED", receivedAt: new Date(), postedAt: new Date() } });
     if (locked.count !== 1) return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true, evidence: true } });
+    const confirmedSerials = await syncReceiptSerials(tx, receipt, payload.items);
     for (const item of receipt.items) {
       const accepted = Number(item.acceptedQuantity || 0);
       await tx.purchaseOrderItem.update({ where: { uq_purchase_order_product: { purchaseOrderId: Number(poId), productId: item.productId } }, data: { receivedQuantity: { increment: accepted }, rejectedQuantity: { increment: item.rejectedQuantity } } });
@@ -326,7 +374,7 @@ async function receiptAction(userId, poId, receiptId, name, payload = {}) {
     }
     const recipients = await tx.user.findMany({ where: { status: "ACTIVE", role: { name: { in: ["BOD", "OPERATIONS_MANAGER"] } } }, select: { id: true, role: { select: { name: true } } } });
     if (recipients.length) await tx.notification.createMany({ data: recipients.map((user) => ({ userId: user.id, title: `Warehouse đã xác nhận nhập ${purchaseOrder.code}`, message: `Phiếu nhận #${receipt.id} đã được ghi sổ tồn kho và hoàn tất.`, entityType: "PURCHASE_ORDER", entityId: Number(poId), actionUrl: `/${user.role.name === "BOD" ? "admin/bod?section=bodProcurement" : "admin/operations?section=transferHub"}`, metadata: { receiptId: receipt.id, status: "POSTED" } })) });
-    await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: "goods_receipt.posted", description: `Posted goods receipt #${receipt.id}`, newValue: { status: "POSTED", purchaseOrderId: Number(poId) } } });
+    await tx.auditLog.create({ data: { userId: Number(userId), module: "goods_receipt", action: "goods_receipt.posted", description: `Posted goods receipt #${receipt.id}`, newValue: { status: "POSTED", purchaseOrderId: Number(poId), deviceSerials: confirmedSerials } } });
     return tx.importReceipt.findUnique({ where: { id: receipt.id }, include: { items: true, evidence: true } });
   }, PURCHASE_ORDER_TRANSACTION_OPTIONS);
 }

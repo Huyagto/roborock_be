@@ -18,5 +18,5 @@ export const receiptSchema = z.object({
   }).superRefine((item, ctx) => { if (item.serialNumbers.length > item.acceptedQuantity) ctx.addIssue({ code: "custom", message: "Serial count cannot exceed accepted quantity", path: ["serialNumbers"] }); })).min(1),
 });
 export const evidenceSchema = z.object({ type: z.string().trim().min(2).max(80), url: z.string().trim().url().max(1000) });
-export const receiptActionSchema = z.object({ reason: z.string().trim().max(1000).optional() });
+export const receiptActionSchema = z.object({ reason: z.string().trim().max(1000).optional(), items: z.array(z.object({ itemId: z.coerce.number().int().positive(), serialNumbers: z.array(z.string().trim().min(1).max(160)).max(500) })).max(200).optional() });
 export const receiptAssignmentSchema = z.object({ warehouseStaffId: z.coerce.number().int().positive() });

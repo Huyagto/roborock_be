@@ -355,6 +355,7 @@ model Warehouse {
   shortageRequests      StockShortageRequest[]
   inventoryAlerts       InventoryAlert[]
   inventoryAllocations  InventoryAllocation[]
+  warrantyReplacements  ReplacementOrderLink[]
   branch                Branch                 @relation(fields: [branchId], references: [id])
 
   @@unique([branchId, name], name: "uq_warehouse_branch_name")
@@ -567,6 +568,7 @@ model ProductSerial {
   receiptItemId  Int?                          @map("receipt_item_id")
   orderItemId    Int?                          @map("order_item_id")
   posOrderItemId Int?                          @map("pos_order_item_id")
+  lifecycleStatus String                        @default("ACTIVE") @map("lifecycle_status") @db.VarChar(30)
   createdAt      DateTime                      @default(now()) @map("created_at")
   product        Product                       @relation(fields: [productId], references: [id])
   receiptItem    ImportReceiptItem?            @relation(fields: [receiptItemId], references: [id], onDelete: Cascade)
@@ -574,6 +576,8 @@ model ProductSerial {
   posOrderItem   PosOrderItem?                 @relation(fields: [posOrderItemId], references: [id], onDelete: SetNull)
   serviceCases   AfterSalesCase[]
   serviceHistory ProductSerialServiceHistory[]
+  originalReplacementLinks ReplacementOrderLink[] @relation("ReplacementOriginalSerial")
+  issuedReplacementLinks   ReplacementOrderLink[] @relation("ReplacementIssuedSerial")
 
   @@index([productId], map: "idx_product_serial_product")
   @@index([orderItemId], map: "idx_product_serial_order_item")
@@ -1243,11 +1247,20 @@ model ReplacementOrderLink {
   caseId                Int            @unique @map("case_id")
   replacementOrderId    Int?           @map("replacement_order_id")
   replacementPosOrderId Int?           @map("replacement_pos_order_id")
+  originalProductSerialId Int?          @map("original_product_serial_id")
+  replacementProductSerialId Int?       @map("replacement_product_serial_id")
+  warehouseId           Int?            @map("warehouse_id")
   priceDifference       Decimal        @default(0) @map("price_difference") @db.Decimal(15, 2)
   createdBy             Int            @map("created_by")
   createdAt             DateTime       @default(now()) @map("created_at")
   case                  AfterSalesCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  originalProductSerial ProductSerial? @relation("ReplacementOriginalSerial", fields: [originalProductSerialId], references: [id], onDelete: SetNull)
+  replacementProductSerial ProductSerial? @relation("ReplacementIssuedSerial", fields: [replacementProductSerialId], references: [id], onDelete: SetNull)
+  warehouse             Warehouse?     @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
 
+  @@index([originalProductSerialId], map: "idx_replacement_original_serial")
+  @@index([replacementProductSerialId], map: "idx_replacement_issued_serial")
+  @@index([warehouseId], map: "idx_replacement_warehouse")
   @@map("replacement_order_links")
 }
 

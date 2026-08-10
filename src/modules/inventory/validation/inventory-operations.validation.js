@@ -11,6 +11,10 @@ const inventoryPickParamsSchema = z.object({
 
 const inventoryPickCompleteBodySchema = z.object({
   evidenceUrl: z.string().trim().url().max(1000),
+  items: z.array(z.object({
+    itemId: z.coerce.number().int().positive(),
+    serialNumbers: z.array(z.string().trim().min(1).max(160)).min(1).max(500),
+  })).min(1).max(200),
 }).meta({ id: "InventoryPickCompleteBody" });
 
 const inventoryStatusQuerySchema = z.object({

@@ -580,6 +580,7 @@ async function submitStocktaking({ id, branchIds, actorId }) {
         message: "Toàn bộ kết quả kiểm kê đã được ghi nhận.",
         entityType: "STOCKTAKING",
         entityId: current.id,
+        actionUrl: `/staff/warehouse-staff?section=stocktake&view=list&stocktakingId=${current.id}`,
       });
     } else {
       const notification = {
@@ -592,10 +593,12 @@ async function submitStocktaking({ id, branchIds, actorId }) {
         ...notification,
         roleName: ROLES.STORE_SUPERVISOR,
         branchId: current.warehouse.branch.id,
+        actionUrl: `/admin/supervisor?section=approvals&view=warehouse-approvals&subview=stocktake&stocktakingId=${current.id}`,
       });
       await notifyRole(tx, {
         ...notification,
         roleName: ROLES.OPERATIONS_MANAGER,
+        actionUrl: `/admin/operations?section=approvals&view=stocktake&stocktakingId=${current.id}`,
       });
     }
 
@@ -693,6 +696,7 @@ async function cancelStocktaking({ id, branchIds, actorId, note }) {
         message: reason,
         entityType: "STOCKTAKING",
         entityId: current.id,
+        actionUrl: `/staff/warehouse-staff?section=stocktake&view=list&stocktakingId=${current.id}`,
       });
     }
     return getStocktakingById({ client: tx, id: current.id, branchIds });
@@ -801,6 +805,7 @@ async function reviewStocktakingItem({
           : `${item.product.name}: người duyệt yêu cầu kiểm đếm lại.`,
         entityType: "STOCKTAKING",
         entityId: current.id,
+        actionUrl: `/staff/warehouse-staff?section=stocktake&view=list&stocktakingId=${current.id}`,
       });
       return {
         id: current.id,
@@ -936,6 +941,7 @@ async function reviewStocktakingItem({
         message: "Tất cả chênh lệch đã được xác nhận và tồn kho đã cập nhật.",
         entityType: "STOCKTAKING",
         entityId: current.id,
+        actionUrl: `/staff/warehouse-staff?section=stocktake&view=list&stocktakingId=${current.id}`,
       });
     }
 

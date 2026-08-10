@@ -6,7 +6,7 @@ import {
 } from "@/shared/notifications/operational-notification.repository.js";
 
 async function listFaultyProducts({ branchIds, status, warehouseReplacementOnly = false }) {
-  return prisma.faultyProduct.findMany({
+  const rows = await prisma.faultyProduct.findMany({
     where: {
       ...(branchIds ? { warehouse: { branchId: { in: branchIds } } } : {}),
       ...(status ? { status } : {}),
@@ -28,7 +28,16 @@ async function listFaultyProducts({ branchIds, status, warehouseReplacementOnly 
       product: { select: { id: true, name: true, sku: true, thumbnail: true } },
       reporter: { select: { id: true, fullName: true } },
       resolver: { select: { id: true, fullName: true } },
-      afterSalesCase: { select: { id: true, code: true, status: true, approvedBy: true, approvedAt: true, receivedCondition: true, inspectionChecklist: true, selectedFaultCodes: true, inspectionResult: true, inspectionNote: true, inspectedAt: true } },
+      afterSalesCase: { select: {
+        id: true, code: true, status: true, customerId: true, branchId: true, orderId: true, posOrderId: true, productId: true,
+        type: true, componentType: true, requestedQuantity: true, serialNumber: true, actualSerialNumber: true, serialVerification: true,
+        warrantyStartDate: true, warrantyEndDate: true, warrantyStatus: true, issueCategory: true, deliveryMethod: true,
+        receivedCondition: true, receivedAccessories: true, reason: true, inspectionChecklist: true, selectedFaultCodes: true,
+        warrantyCauseCode: true, inspectionResult: true, inspectionNote: true, inspectedAt: true, assignedTechId: true, approvedBy: true,
+        approvedAt: true, receivedAt: true, requestedAt: true, updatedAt: true,
+        history: { orderBy: { createdAt: "asc" }, select: { id: true, fromStatus: true, toStatus: true, changedBy: true, note: true, createdAt: true } },
+        evidence: { orderBy: { createdAt: "desc" }, select: { id: true, type: true, url: true, createdAt: true } },
+      } },
       diagnostics: {
         orderBy: { createdAt: "desc" },
         take: 1,
@@ -45,6 +54,31 @@ async function listFaultyProducts({ branchIds, status, warehouseReplacementOnly 
     orderBy: { createdAt: "desc" },
     take: 80,
   });
+
+  const cases = rows.map((row) => row.afterSalesCase).filter(Boolean);
+  const userIds = [...new Set(cases.flatMap((row) => [row.customerId, row.assignedTechId, row.approvedBy, ...(row.history || []).map((entry) => entry.changedBy)]).filter(Boolean))];
+  const orderIds = [...new Set(cases.map((row) => row.orderId).filter(Boolean))];
+  const posOrderIds = [...new Set(cases.map((row) => row.posOrderId).filter(Boolean))];
+  const [users, orders, posOrders] = await Promise.all([
+    userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true, email: true, role: { select: { name: true } }, profiles: { select: { phone: true, address: true }, orderBy: { isDefault: "desc" }, take: 1 } } }) : [],
+    orderIds.length ? prisma.order.findMany({ where: { id: { in: orderIds } }, select: { id: true, code: true, createdAt: true } }) : [],
+    posOrderIds.length ? prisma.posOrder.findMany({ where: { id: { in: posOrderIds } }, select: { id: true, createdAt: true } }) : [],
+  ]);
+  const userById = new Map(users.map(({ profiles, ...user }) => [user.id, { ...user, phone: profiles[0]?.phone || null, address: profiles[0]?.address || null }]));
+  const orderById = new Map(orders.map((order) => [order.id, { ...order, source: "ONLINE" }]));
+  const posOrderById = new Map(posOrders.map((order) => [order.id, { ...order, code: `POS-${order.id}`, source: "POS" }]));
+
+  return rows.map((row) => row.afterSalesCase ? {
+    ...row,
+    afterSalesCase: {
+      ...row.afterSalesCase,
+      customer: userById.get(row.afterSalesCase.customerId) || null,
+      assignedTech: userById.get(row.afterSalesCase.assignedTechId) || null,
+      approver: userById.get(row.afterSalesCase.approvedBy) || null,
+      sourceOrder: row.afterSalesCase.orderId ? orderById.get(row.afterSalesCase.orderId) || null : posOrderById.get(row.afterSalesCase.posOrderId) || null,
+      history: (row.afterSalesCase.history || []).map((entry) => ({ ...entry, actor: userById.get(entry.changedBy) || null })),
+    },
+  } : row);
 }
 
 async function updateFaultyProductStatus(id, { status, resolvedBy, receivedByWarehouse = false }) {

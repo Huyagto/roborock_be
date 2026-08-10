@@ -1,4 +1,5 @@
 import prisma from "@/config/prisma.js";
+import { buildDeviceCode } from "@/shared/domain/device-code.js";
 import { ROLES } from "@/shared/constants/roles.js";
 import { normalizeOrderCustomer } from "@/modules/customer-care/repository/customer-care.normalizers.js";
 import {
@@ -23,9 +24,22 @@ import {
   notifyUsers,
 } from "@/shared/notifications/operational-notification.repository.js";
 import {
-  assignAvailableSerials,
+  assignSelectedSerials,
   settleOrderAllocations,
 } from "@/modules/inventory/repository/inventory-order-allocation.repository.js";
+
+async function attachSuggestedSerials(orders, orderType) {
+  return orders.map((order) => ({
+    ...order,
+    items: (order.items || []).map((item) => ({
+      ...item,
+      deviceSerialNumbers: Array.from(
+        { length: Number(item.quantity || 0) },
+        (_, unitIndex) => buildDeviceCode(orderType, item.id, unitIndex),
+      ),
+    })),
+  }));
+}
 
 async function listWarehousePickRequests({ branchIds }) {
   const posWhere = {
@@ -52,13 +66,15 @@ async function listWarehousePickRequests({ branchIds }) {
     }),
   ]);
 
+  const posWithSerials = await attachSuggestedSerials(posOrders, "POS");
+  const onlineWithSerials = await attachSuggestedSerials(onlineOrders, "ONLINE");
   return [
-    ...posOrders.map((order) => ({ type: "pos", ...normalizePosOrder(order) })),
-    ...onlineOrders.map((order) => ({ type: "online", ...normalizeOrderCustomer(order) })),
+    ...posWithSerials.map((order) => ({ type: "pos", ...normalizePosOrder(order) })),
+    ...onlineWithSerials.map((order) => ({ type: "online", ...normalizeOrderCustomer(order) })),
   ];
 }
 
-async function completePosPickRequest(id, { actorId, branchIds, evidenceUrl }) {
+async function completePosPickRequest(id, { actorId, branchIds, evidenceUrl, items: selectedItems }) {
   const result = await prisma.$transaction(async (tx) => {
     const order = await tx.posOrder.findUnique({
       where: { id: Number(id) },
@@ -118,7 +134,7 @@ async function completePosPickRequest(id, { actorId, branchIds, evidenceUrl }) {
         createdBy: Number(actorId),
       })),
     });
-    await assignAvailableSerials(tx, { branchId: order.branchId, items: order.items, orderType: "POS" });
+    await assignSelectedSerials(tx, { branchId: order.branchId, items: order.items, orderType: "POS", selectedItems });
 
     const updated = await tx.posOrder.findUnique({
       where: { id: Number(id) },
@@ -135,6 +151,7 @@ async function completePosPickRequest(id, { actorId, branchIds, evidenceUrl }) {
         newValue: {
           status: "COMPLETED",
           outboundEvidenceUrl: evidenceUrl,
+          deviceSerials: selectedItems,
         },
       },
     });
@@ -202,7 +219,7 @@ const completeOnlinePickOrderSelect = {
   },
 };
 
-async function completeOnlinePickRequest(id, { actorId, evidenceUrl }) {
+async function completeOnlinePickRequest(id, { actorId, evidenceUrl, items: selectedItems }) {
   const result = await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUnique({
       where: { id: Number(id) },
@@ -225,7 +242,7 @@ async function completeOnlinePickRequest(id, { actorId, evidenceUrl }) {
       onlineOrderId: order.id,
     });
     await settleOrderAllocations(tx, order.id, "CONSUME", "Warehouse picked online order");
-    await assignAvailableSerials(tx, { branchId: order.branchId, items: order.items, orderType: "ONLINE" });
+    await assignSelectedSerials(tx, { branchId: order.branchId, items: order.items, orderType: "ONLINE", selectedItems });
 
     const shippingOrderCode = `GHN-MOCK-${order.id}-${Date.now()}`;
     const trackingUrl = `/shipper?code=${encodeURIComponent(shippingOrderCode)}`;
@@ -254,6 +271,17 @@ async function completeOnlinePickRequest(id, { actorId, evidenceUrl }) {
         outboundEvidenceUrl: evidenceUrl,
       },
       select: completeOnlinePickOrderSelect,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        userId: Number(actorId),
+        module: "workbench",
+        action: "online-order.dispatch",
+        description: `Dispatched online order #${order.id}`,
+        oldValue: { status: order.status },
+        newValue: { status: "SHIPPING", outboundEvidenceUrl: evidenceUrl, deviceSerials: selectedItems },
+      },
     });
 
     return {

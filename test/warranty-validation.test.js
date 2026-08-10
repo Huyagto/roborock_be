@@ -18,9 +18,10 @@ test("inspection rejects fault and checklist values outside the controlled catal
   assert.equal(inspectionSchema.safeParse({ ...base, causeCode: "CUSTOM_ARBITRARY_CAUSE" }).success, false);
 });
 
-test("replacement inventory issue only requires the approved branch warehouse", () => {
+test("replacement inventory issue requires the approved warehouse and a new device code", () => {
   assert.equal(replacementIssueSchema.safeParse({}).success, false);
-  assert.equal(replacementIssueSchema.safeParse({ warehouseId: 1 }).success, true);
+  assert.equal(replacementIssueSchema.safeParse({ warehouseId: 1 }).success, false);
+  assert.equal(replacementIssueSchema.safeParse({ warehouseId: 1, replacementSerialNumber: "RR-NEW-001" }).success, true);
 });
 
 test("supplier settlements identify exactly one company or customer-owned source", () => {

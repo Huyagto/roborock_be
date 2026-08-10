@@ -239,31 +239,208 @@ async function supplierConsent(userId, id, payload) {
   });
 }
 
+function buildWarrantyReplacementCode(caseId) {
+  return "DEV-WTY-" + String(Number(caseId)).padStart(6, "0") + "-01";
+}
+
+async function listWarrantyReplacementSerials(userId, id, payload) {
+  const current = await warrantyActor(userId, id, [ROLES.WAREHOUSE_STAFF]);
+  const issuePolicy = assertWarehouseReplacementIssue(current);
+  const suggestedSerialNumber = buildWarrantyReplacementCode(current.id);
+  if (issuePolicy.retry) {
+    return {
+      serials: current.replacement?.replacementProductSerial ? [current.replacement.replacementProductSerial] : [],
+      suggestedSerialNumber: current.replacement?.replacementProductSerial?.serialNumber || suggestedSerialNumber,
+      requiredQuantity: Number(current.requestedQuantity || 1),
+      originalSerialNumber: current.actualSerialNumber || current.serialNumber || null,
+    };
+  }
+  const warehouse = await prisma.warehouse.findFirst({
+    where: { id: payload.warehouseId, branchId: current.branchId },
+    select: { id: true },
+  });
+  if (!warehouse) throw { status: 403, code: "WARRANTY_WAREHOUSE_SCOPE_DENIED", message: "Kho đổi máy phải thuộc đúng chi nhánh của hồ sơ bảo hành." };
+  const serials = await prisma.productSerial.findMany({
+    where: {
+      productId: current.productId,
+      lifecycleStatus: "ACTIVE",
+      orderItemId: null,
+      posOrderItemId: null,
+      receiptItem: { is: { receipt: { is: { warehouseId: warehouse.id, status: "POSTED" } } } },
+    },
+    select: { id: true, serialNumber: true },
+    orderBy: { createdAt: "asc" },
+    take: 200,
+  });
+  return {
+    serials,
+    suggestedSerialNumber: serials[0]?.serialNumber || suggestedSerialNumber,
+    requiredQuantity: Number(current.requestedQuantity || 1),
+    originalSerialNumber: current.actualSerialNumber || current.serialNumber || null,
+  };
+}
+
 async function issueWarrantyReplacement(userId, id, payload) {
-  const current = await warrantyActor(userId, id, ["WAREHOUSE_STAFF"]);
+  const current = await warrantyActor(userId, id, [ROLES.WAREHOUSE_STAFF]);
   const issuePolicy = assertWarehouseReplacementIssue(current);
   if (issuePolicy.retry) return current;
+  if (Number(current.requestedQuantity || 1) !== 1) {
+    throw { status: 409, code: "WARRANTY_REPLACEMENT_QUANTITY_UNSUPPORTED", message: "Mỗi lần đổi bảo hành chỉ xử lý một mã thiết bị." };
+  }
+
   return prisma.$transaction(async (tx) => {
     const warehouse = await tx.warehouse.findFirst({ where: { id: payload.warehouseId, branchId: current.branchId }, select: { id: true } });
-    if (!warehouse) throw { status: 403, code: "WARRANTY_WAREHOUSE_SCOPE_DENIED", message: "Replacement warehouse must belong to the warranty case branch" };
-    const inventory = await tx.inventory.findUnique({ where: { uq_inventories_wh_prod: { warehouseId: payload.warehouseId, productId: current.productId } } });
-    if (!inventory || inventory.availableQuantity < current.requestedQuantity) throw { status: 409, code: "INSUFFICIENT_INVENTORY", message: "Insufficient replacement inventory" };
-    const changed = await tx.inventory.updateMany({ where: { id: inventory.id, availableQuantity: { gte: current.requestedQuantity } }, data: { availableQuantity: { decrement: current.requestedQuantity }, faultyQuantity: { increment: current.requestedQuantity } } });
-    if (changed.count !== 1) throw { status: 409, code: "INVENTORY_CHANGED", message: "Inventory changed while issuing replacement" };
+    if (!warehouse) throw { status: 403, code: "WARRANTY_WAREHOUSE_SCOPE_DENIED", message: "Kho đổi máy phải thuộc đúng chi nhánh của hồ sơ bảo hành." };
+    const inventory = await tx.inventory.findUnique({ where: { uq_inventories_wh_prod: { warehouseId: warehouse.id, productId: current.productId } } });
+    if (!inventory || inventory.availableQuantity < 1) throw { status: 409, code: "INSUFFICIENT_INVENTORY", message: "Kho không đủ sản phẩm để đổi bảo hành." };
+
+    const originalCode = String(current.actualSerialNumber || current.serialNumber || "").trim();
+    const originalSerial = current.productSerialId
+      ? await tx.productSerial.findFirst({ where: { id: Number(current.productSerialId), productId: current.productId } })
+      : await tx.productSerial.findFirst({ where: { serialNumber: originalCode, productId: current.productId } });
+    if (!originalSerial) throw { status: 409, code: "ORIGINAL_DEVICE_CODE_NOT_FOUND", message: "Không tìm thấy mã thiết bị cũ của hồ sơ bảo hành." };
+
+    const replacementCode = String(payload.replacementSerialNumber || "").trim();
+    if (replacementCode === originalSerial.serialNumber) {
+      throw { status: 409, code: "REPLACEMENT_DEVICE_CODE_UNCHANGED", message: "Mã máy mới phải khác mã máy cũ." };
+    }
+    let replacementSerial = await tx.productSerial.findUnique({
+      where: { serialNumber: replacementCode },
+      select: {
+        id: true,
+        serialNumber: true,
+        productId: true,
+        lifecycleStatus: true,
+        orderItemId: true,
+        posOrderItemId: true,
+        receiptItem: {
+          select: {
+            receipt: {
+              select: {
+                warehouseId: true,
+                status: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (replacementSerial) {
+      const receipt = replacementSerial.receiptItem?.receipt;
+      if (
+        Number(replacementSerial.productId) !== Number(current.productId)
+        || replacementSerial.lifecycleStatus !== "ACTIVE"
+        || replacementSerial.orderItemId
+        || replacementSerial.posOrderItemId
+        || (receipt && (Number(receipt.warehouseId) !== Number(warehouse.id) || receipt.status !== "POSTED"))
+      ) {
+        throw { status: 409, code: "REPLACEMENT_DEVICE_CODE_NOT_AVAILABLE", message: "Mã máy mới đã được sử dụng hoặc không thuộc sản phẩm/kho hiện tại." };
+      }
+    }
+
     const faulty = await tx.faultyProduct.findUnique({ where: { afterSalesCaseId: current.id } });
-    if (!faulty || faulty.status !== "PENDING" || faulty.warehouseId !== payload.warehouseId) throw { status: 409, code: "WARRANTY_REPLACEMENT_TASK_INVALID", message: "The approved warehouse replacement task is missing or invalid" };
-    await tx.auditLog.create({ data: { userId: Number(userId), module: "warranty", action: "warranty.replacement_started", description: `Kho đã bắt đầu xuất sản phẩm thay thế cho hồ sơ ${current.code}.`, oldValue: { status: current.status }, newValue: { warehouseId: payload.warehouseId } } });
-    await tx.faultyProduct.update({ where: { id: faulty.id }, data: { serialNumber: current.actualSerialNumber || current.serialNumber, ownership: "COMPANY", status: "WARRANTY" } });
+    if (!faulty || faulty.status !== "PENDING" || faulty.warehouseId !== warehouse.id) throw { status: 409, code: "WARRANTY_REPLACEMENT_TASK_INVALID", message: "Công việc đổi máy tại kho không còn hợp lệ." };
+
+    const changed = await tx.inventory.updateMany({
+      where: { id: inventory.id, availableQuantity: { gte: 1 } },
+      data: { availableQuantity: { decrement: 1 }, faultyQuantity: { increment: 1 } },
+    });
+    if (changed.count !== 1) throw { status: 409, code: "INVENTORY_CHANGED", message: "Tồn kho vừa thay đổi, vui lòng tải lại." };
+
+    await tx.productSerial.update({
+      where: { id: originalSerial.id },
+      data: { lifecycleStatus: "REPLACED_FAULTY", orderItemId: null, posOrderItemId: null },
+    });
+    const replacementRelation = current.orderItemId
+      ? { orderItemId: current.orderItemId }
+      : { posOrderItemId: current.posOrderItemId };
+    if (replacementSerial) {
+      const claimedSerial = await tx.productSerial.updateMany({
+        where: { id: replacementSerial.id, lifecycleStatus: "ACTIVE", orderItemId: null, posOrderItemId: null },
+        data: replacementRelation,
+      });
+      if (claimedSerial.count !== 1) {
+        throw { status: 409, code: "REPLACEMENT_DEVICE_CODE_CHANGED", message: "Mã máy mới vừa được sử dụng, vui lòng nhập mã khác." };
+      }
+    } else {
+      replacementSerial = await tx.productSerial.create({
+        data: {
+          serialNumber: replacementCode,
+          productId: current.productId,
+          lifecycleStatus: "ACTIVE",
+          ...replacementRelation,
+        },
+        select: { id: true, serialNumber: true },
+      });
+    }
+
+    await tx.replacementOrderLink.upsert({
+      where: { caseId: current.id },
+      update: {
+        originalProductSerialId: originalSerial.id,
+        replacementProductSerialId: replacementSerial.id,
+        warehouseId: warehouse.id,
+      },
+      create: {
+        caseId: current.id,
+        priceDifference: 0,
+        createdBy: Number(userId),
+        originalProductSerialId: originalSerial.id,
+        replacementProductSerialId: replacementSerial.id,
+        warehouseId: warehouse.id,
+      },
+    });
+    await tx.faultyProduct.update({
+      where: { id: faulty.id },
+      data: { serialNumber: originalSerial.serialNumber, ownership: "COMPANY", status: "WARRANTY" },
+    });
+    await tx.productSerialServiceHistory.createMany({
+      data: [
+        {
+          productSerialId: originalSerial.id,
+          afterSalesCaseId: current.id,
+          eventType: "WARRANTY_REPLACED_OUT",
+          status: "REPLACED_FAULTY",
+          performedBy: Number(userId),
+          description: `Thiết bị cũ được thu hồi khi đổi bảo hành sang ${replacementSerial.serialNumber}.`,
+          metadata: { replacementProductSerialId: replacementSerial.id, replacementSerialNumber: replacementSerial.serialNumber, warehouseId: warehouse.id },
+        },
+        {
+          productSerialId: replacementSerial.id,
+          afterSalesCaseId: current.id,
+          eventType: "WARRANTY_REPLACEMENT_ISSUED",
+          status: "ACTIVE",
+          performedBy: Number(userId),
+          description: `Thiết bị được cấp thay thế cho ${originalSerial.serialNumber}.`,
+          metadata: { originalProductSerialId: originalSerial.id, originalSerialNumber: originalSerial.serialNumber, warehouseId: warehouse.id },
+        },
+      ],
+    });
     await tx.inventoryTransaction.createMany({ data: [
-      { warehouseId: payload.warehouseId, productId: current.productId, type: "CUSTOMER_RETURN_RECEIPT", quantity: current.requestedQuantity, faultyProductId: faulty.id, createdBy: Number(userId) },
-      { warehouseId: payload.warehouseId, productId: current.productId, type: "WARRANTY_REPLACEMENT_OUT", quantity: current.requestedQuantity, faultyProductId: faulty.id, createdBy: Number(userId) },
+      { warehouseId: warehouse.id, productId: current.productId, type: "CUSTOMER_RETURN_RECEIPT", quantity: 1, faultyProductId: faulty.id, createdBy: Number(userId) },
+      { warehouseId: warehouse.id, productId: current.productId, type: "WARRANTY_REPLACEMENT_OUT", quantity: 1, faultyProductId: faulty.id, createdBy: Number(userId) },
     ] });
-    await transitionWarranty(tx, current, userId, "COMPLETED", "Đã hoàn tất đổi sản phẩm bảo hành.", { resolutionType: "REPLACEMENT", resolutionNote: `Đổi sản phẩm bảo hành tại kho #${payload.warehouseId}`, completedBy: Number(userId), completedAt: new Date() });
-    await tx.auditLog.create({ data: { userId: Number(userId), module: "warranty", action: "warranty.replacement_completed", description: `Đã hoàn tất đổi sản phẩm bảo hành cho hồ sơ ${current.code}.`, oldValue: { status: current.status }, newValue: { status: "COMPLETED", faultyProductId: faulty.id, warehouseId: payload.warehouseId } } });
-    await notifyCustomer(tx, current, "Đã hoàn tất đổi máy bảo hành", `${current.code} đã được đổi máy và hoàn tất.`);
-    if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Kho đã hoàn tất đổi máy bảo hành", message: `${current.code} đã được kho hoàn tất đổi sản phẩm`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=workflowCenter&domain=afterSales" });
-    else await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId: current.branchId, title: "Kho đã hoàn tất đổi máy bảo hành", message: `${current.code} đã được kho hoàn tất đổi sản phẩm`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=workflowCenter&domain=afterSales" });
-    await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Đã hoàn tất đổi máy bảo hành", message: `${current.code} đã được kho hoàn tất`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor?section=tickets" });
+
+    await transitionWarranty(tx, current, userId, "COMPLETED", `Đã đổi máy bảo hành: ${originalSerial.serialNumber} -> ${replacementSerial.serialNumber}.`, {
+      resolutionType: "REPLACEMENT",
+      resolutionNote: `Máy cũ: ${originalSerial.serialNumber}; máy mới: ${replacementSerial.serialNumber}; kho #${warehouse.id}`,
+      completedBy: Number(userId),
+      completedAt: new Date(),
+    });
+    await tx.auditLog.create({
+      data: {
+        userId: Number(userId),
+        module: "warranty",
+        action: "warranty.replacement_completed",
+        description: `Đã hoàn tất đổi máy bảo hành cho hồ sơ ${current.code}.`,
+        oldValue: { status: current.status, serialNumber: originalSerial.serialNumber },
+        newValue: { status: "COMPLETED", originalSerialNumber: originalSerial.serialNumber, replacementSerialNumber: replacementSerial.serialNumber, warehouseId: warehouse.id },
+      },
+    });
+    await notifyCustomer(tx, current, "Đã hoàn tất đổi máy bảo hành", `${current.code} đã được đổi sang máy có mã ${replacementSerial.serialNumber}.`);
+    if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Kho đã hoàn tất đổi máy bảo hành", message: `${current.code}: ${originalSerial.serialNumber} -> ${replacementSerial.serialNumber}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=workflowCenter&domain=afterSales" });
+    else await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId: current.branchId, title: "Kho đã hoàn tất đổi máy bảo hành", message: `${current.code}: ${originalSerial.serialNumber} -> ${replacementSerial.serialNumber}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=workflowCenter&domain=afterSales" });
+    await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Đã hoàn tất đổi máy bảo hành", message: `${current.code}: ${originalSerial.serialNumber} -> ${replacementSerial.serialNumber}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor?section=tickets" });
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   }, { isolationLevel: "Serializable", timeout: 15000 });
 }
@@ -304,6 +481,7 @@ export {
   createReplacement,
   dispatchWarrantySupplier,
   issueWarrantyReplacement,
+  listWarrantyReplacementSerials,
   receiveWarrantyProduct,
   startWarrantyInspection,
   submitWarrantyInspection,

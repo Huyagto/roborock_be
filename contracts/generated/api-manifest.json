@@ -4410,10 +4410,41 @@
           "format": "uri",
           "maxLength": 1000,
           "type": "string"
+        },
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "itemId": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer"
+              },
+              "serialNumbers": {
+                "items": {
+                  "maxLength": 160,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "itemId",
+              "serialNumbers"
+            ],
+            "type": "object"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array"
         }
       },
       "required": [
-        "evidenceUrl"
+        "evidenceUrl",
+        "items"
       ],
       "type": "object"
     },
@@ -9439,5 +9470,5 @@
     }
   },
   "schemaVersion": 1,
-  "sourceHash": "sha256:1095432a26a8a8ab470e9d7fe01bd546e29951b4b3d218007e70bbc9a137a3ec"
+  "sourceHash": "sha256:3694f84213b0b6d4dda93301cce95cf466f54efc71d364f1b92be663f1235a3a"
 }

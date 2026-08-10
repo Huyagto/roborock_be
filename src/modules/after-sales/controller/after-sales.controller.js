@@ -18,6 +18,7 @@ export const startWarrantyInspection = wrap("Warranty inspection started", (req)
 export const submitWarrantyInspection = wrap("Warranty inspection submitted", (req) => service.submitWarrantyInspection(req.user.id, req.params.id, req.validated));
 export const approveWarrantyReplacement = wrap("Warranty replacement decision recorded", (req) => service.approveWarrantyReplacement(req.user.id, req.params.id, req.validated));
 export const supplierConsent = wrap("Supplier consent recorded", (req) => service.supplierConsent(req.user.id, req.params.id, req.validated));
+export const listWarrantyReplacementSerials = wrap("Warranty replacement serials retrieved", (req) => service.listWarrantyReplacementSerials(req.user.id, req.params.id, req.validated));
 export const issueWarrantyReplacement = wrap("Warranty replacement issued", (req) => service.issueWarrantyReplacement(req.user.id, req.params.id, req.validated));
 export const dispatchWarrantySupplier = wrap("Product dispatched to supplier", (req) => service.dispatchWarrantySupplier(req.user.id, req.params.id, req.validated));
 export const confirmWarrantyHandover = wrap("Warranty handover confirmed", (req) => service.confirmWarrantyHandover(req.user.id, req.params.id));

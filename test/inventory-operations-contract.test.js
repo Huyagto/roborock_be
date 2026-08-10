@@ -91,8 +91,12 @@ test("inventory validation preserves coercion and stocktaking batch safeguards",
   assert.deepEqual(
     inventoryPickCompleteBodySchema.parse({
       evidenceUrl: "https://res.cloudinary.com/demo/evidence.jpg",
+      items: [{ itemId: "12", serialNumbers: ["RR-SERIAL-001"] }],
     }),
-    { evidenceUrl: "https://res.cloudinary.com/demo/evidence.jpg" },
+    {
+      evidenceUrl: "https://res.cloudinary.com/demo/evidence.jpg",
+      items: [{ itemId: 12, serialNumbers: ["RR-SERIAL-001"] }],
+    },
   );
   assert.deepEqual(
     inventoryStocktakingCreateBodySchema.parse({

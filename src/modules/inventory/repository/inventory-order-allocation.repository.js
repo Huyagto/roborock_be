@@ -1,7 +1,3 @@
-
-
-import { buildDeviceCode } from "@/shared/domain/device-code.js";
-
 async function settleOrderAllocations(tx, orderId, mode, reason) {
   const allocations = await tx.inventoryAllocation.findMany({ where: { status: "CONFIRMED", orderItem: { orderId: Number(orderId) } } });
   for (const allocation of allocations) {
@@ -14,27 +10,88 @@ async function settleOrderAllocations(tx, orderId, mode, reason) {
   }
 }
 
-async function assignAvailableSerials(tx, { branchId, items, orderType }) {
+async function assignSelectedSerials(tx, { branchId, items, orderType, selectedItems }) {
+  const selectedByItem = new Map((selectedItems || []).map((entry) => [
+    Number(entry.itemId),
+    (entry.serialNumbers || []).map((value) => String(value).trim()).filter(Boolean),
+  ]));
+  const allSerials = [...selectedByItem.values()].flat();
+  if (new Set(allSerials).size !== allSerials.length) {
+    throw { status: 409, code: "DUPLICATE_DEVICE_CODE", message: "Danh sách xuất kho có mã thiết bị bị trùng." };
+  }
+
   for (const item of items) {
-    const serials = await tx.productSerial.findMany({ where: { productId: item.productId, orderItemId: null, posOrderItemId: null, receiptItem: { receipt: { warehouse: { branchId: Number(branchId) } } } }, orderBy: { createdAt: "asc" }, take: Number(item.quantity) });
-    const relationData = orderType === "ONLINE" ? { orderItemId: item.id } : { posOrderItemId: item.id };
-    if (serials.length) {
-      await tx.productSerial.updateMany({ where: { id: { in: serials.map((serial) => serial.id) } }, data: relationData });
+    const serialNumbers = selectedByItem.get(Number(item.id)) || [];
+    if (serialNumbers.length !== Number(item.quantity)) {
+      throw { status: 400, code: "DEVICE_CODE_COUNT_MISMATCH", message: "Sản phẩm #" + item.productId + " phải có đúng " + item.quantity + " mã thiết bị." };
     }
-    const missingCount = Math.max(0, Number(item.quantity) - serials.length);
-    if (missingCount) {
+
+    const existingSerials = await tx.productSerial.findMany({
+      where: { serialNumber: { in: serialNumbers } },
+      select: {
+        id: true,
+        serialNumber: true,
+        productId: true,
+        orderItemId: true,
+        posOrderItemId: true,
+        receiptItem: {
+          select: {
+            receipt: {
+              select: {
+                status: true,
+                warehouse: { select: { branchId: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const existingByCode = new Map(existingSerials.map((serial) => [serial.serialNumber, serial]));
+    for (const serial of existingSerials) {
+      const receipt = serial.receiptItem?.receipt;
+      const belongsToAnotherBranch = receipt && Number(receipt.warehouse?.branchId) !== Number(branchId);
+      if (
+        Number(serial.productId) !== Number(item.productId)
+        || serial.orderItemId
+        || serial.posOrderItemId
+        || (receipt && receipt.status !== "POSTED")
+        || belongsToAnotherBranch
+      ) {
+        throw {
+          status: 409,
+          code: "DEVICE_CODE_NOT_AVAILABLE",
+          message: "Mã thiết bị " + serial.serialNumber + " đã được sử dụng hoặc không thuộc sản phẩm/kho hiện tại.",
+        };
+      }
+    }
+
+    const relationData = orderType === "ONLINE" ? { orderItemId: item.id } : { posOrderItemId: item.id };
+    const newSerialNumbers = serialNumbers.filter((serialNumber) => !existingByCode.has(serialNumber));
+    if (newSerialNumbers.length) {
       await tx.productSerial.createMany({
-        data: Array.from({ length: missingCount }, (_, offset) => ({
-          serialNumber: buildDeviceCode(orderType, item.id, serials.length + offset),
+        data: newSerialNumbers.map((serialNumber) => ({
+          serialNumber,
           productId: item.productId,
           ...relationData,
         })),
-        skipDuplicates: true,
       });
+    }
+
+    if (existingSerials.length) {
+      const changed = await tx.productSerial.updateMany({
+        where: {
+          id: { in: existingSerials.map((entry) => entry.id) },
+          orderItemId: null,
+          posOrderItemId: null,
+        },
+        data: relationData,
+      });
+      if (changed.count !== existingSerials.length) {
+        throw { status: 409, code: "DEVICE_CODE_CHANGED", message: "Danh sách mã thiết bị vừa thay đổi. Vui lòng tải lại và nhập lại." };
+      }
     }
   }
 }
-
 async function releaseOrderAllocationsForBranchChange(tx, orderId, reason) {
   const allocations = await tx.inventoryAllocation.findMany({
     where: {
@@ -84,4 +141,4 @@ async function releaseOrderAllocationsForBranchChange(tx, orderId, reason) {
   }
 }
 
-export { assignAvailableSerials, releaseOrderAllocationsForBranchChange, settleOrderAllocations };
+export { assignSelectedSerials, releaseOrderAllocationsForBranchChange, settleOrderAllocations };

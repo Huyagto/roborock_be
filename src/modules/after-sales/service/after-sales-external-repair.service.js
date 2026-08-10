@@ -85,7 +85,7 @@ async function handoverExternalRepairToWarehouse(userId, id, payload) {
     await transitionWarranty(tx, current, userId, policy.to, payload.note || "Kỹ thuật viên đã bàn giao sản phẩm của khách cho kho.");
     await recordExternalRepairAudit(tx, { userId, action: "external_repair.technical_handed_over", current, nextStatus: policy.to, reason: payload.note, data: { technicalHandedOverAt: handedOverAt, serialNumber } });
     await recordProductSerialHistory(tx, { current, eventType: "TECHNICAL_HANDOVER", status: policy.to, actorId: userId, description: payload.note || "Technical bàn giao sản phẩm cho Warehouse", metadata: { serialNumber, from: "TECHNICAL", to: "WAREHOUSE_HANDOVER" } });
-    await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ gửi robot đến đơn vị sửa chữa", message: `${current.code} đã được Technical bàn giao, chờ Warehouse gửi robot đến dịch vụ sửa chữa mock.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
+    await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Chờ gửi robot đến đơn vị sửa chữa", message: `${current.code} đã được Technical bàn giao, chờ Warehouse gửi robot đến dịch vụ sửa chữa mock.`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs&view=externalRepairs" });
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   }, { isolationLevel: "Serializable", timeout: 15000 });
 }

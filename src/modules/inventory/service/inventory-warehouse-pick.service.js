@@ -58,6 +58,7 @@ async function completeWarehousePickRequest(userId, type, id, payload = {}) {
       actorId: userId,
       branchIds,
       evidenceUrl,
+      items: payload.items,
     });
     if (!updated) {
       throw {
@@ -95,6 +96,7 @@ async function completeWarehousePickRequest(userId, type, id, payload = {}) {
     const updated = await repository.completeOnlinePickRequest(id, {
       actorId: userId,
       evidenceUrl,
+      items: payload.items,
     });
     return {
       type: "online",

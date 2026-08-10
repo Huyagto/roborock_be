@@ -23,6 +23,7 @@ export {
   createReplacement,
   dispatchWarrantySupplier,
   issueWarrantyReplacement,
+  listWarrantyReplacementSerials,
   receiveWarrantyProduct,
   startWarrantyInspection,
   submitWarrantyInspection,
