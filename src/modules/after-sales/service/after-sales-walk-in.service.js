@@ -49,6 +49,87 @@ async function listWalkInCustomerOrders(userId, customerId) {
   return [...onlineOrders.map((order) => mapOrder("ONLINE", order)), ...posOrders.map((order) => mapOrder("POS", order))].sort((left, right) => new Date(right.completedAt) - new Date(left.completedAt));
 }
 
+async function listTechnicalCustomerDevices(userId, customerId) {
+  await technicalWalkInActor(userId);
+  const customer = await prisma.user.findFirst({
+    where: { id: Number(customerId), deletedAt: null, role: { name: "CUSTOMER" } },
+    select: { id: true },
+  });
+  if (!customer) throw { status: 404, code: "CUSTOMER_NOT_FOUND", message: "Không tìm thấy khách hàng." };
+
+  const serials = await prisma.productSerial.findMany({
+    where: {
+      OR: [
+        { orderItem: { is: { order: { is: { customerId: customer.id } } } } },
+        { posOrderItem: { is: { posOrder: { is: { customerId: customer.id } } } } },
+        { serviceCases: { some: { customerId: customer.id } } },
+        { originalReplacementLinks: { some: { case: { customerId: customer.id } } } },
+        { issuedReplacementLinks: { some: { case: { customerId: customer.id } } } },
+      ],
+    },
+    select: {
+      id: true,
+      serialNumber: true,
+      product: { select: { id: true, name: true, sku: true, thumbnail: true, warrantyMonths: true } },
+      orderItem: {
+        select: {
+          warrantyMonthsAtPurchase: true,
+          order: {
+            select: {
+              id: true,
+              code: true,
+              createdAt: true,
+              deliveredAt: true,
+              branch: { select: { id: true, name: true } },
+            },
+          },
+        },
+      },
+      posOrderItem: {
+        select: {
+          warrantyMonthsAtPurchase: true,
+          posOrder: {
+            select: {
+              id: true,
+              createdAt: true,
+              branch: { select: { id: true, name: true } },
+            },
+          },
+        },
+      },
+      serviceCases: {
+        where: { customerId: customer.id },
+        select: { id: true, code: true, status: true, requestedAt: true },
+        orderBy: { requestedAt: "desc" },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return serials.map((serial) => {
+    const onlineOrder = serial.orderItem?.order;
+    const posOrder = serial.posOrderItem?.posOrder;
+    const completedAt = onlineOrder?.deliveredAt || onlineOrder?.createdAt || posOrder?.createdAt || null;
+    const warrantyMonths = serial.orderItem?.warrantyMonthsAtPurchase
+      ?? serial.posOrderItem?.warrantyMonthsAtPurchase
+      ?? serial.product.warrantyMonths
+      ?? 24;
+    const coverage = completedAt ? buildWarrantyCoverage(completedAt, warrantyMonths).mainDevice : null;
+    return {
+      id: serial.id,
+      serialNumber: serial.serialNumber,
+      product: serial.product,
+      order: onlineOrder
+        ? { id: onlineOrder.id, code: onlineOrder.code, sourceType: "ONLINE", completedAt, branch: onlineOrder.branch }
+        : posOrder
+          ? { id: posOrder.id, code: "POS-" + posOrder.id, sourceType: "POS", completedAt, branch: posOrder.branch }
+          : null,
+      coverage,
+      caseCount: serial.serviceCases.length,
+      latestCase: serial.serviceCases[0] || null,
+    };
+  });
+}
 async function createWalkInRepair(userId, payload) {
   const { user, branch } = await technicalWalkInActor(userId);
   return create(userId, {
@@ -77,6 +158,7 @@ async function createWalkInRepair(userId, payload) {
 
 export {
   createWalkInRepair,
+  listTechnicalCustomerDevices,
   listWalkInCustomerOrders,
   lookupWalkInCustomer,
 };

@@ -14,6 +14,7 @@ router.post("/my-cases/:id/supplier-consent", validate(validation.supplierConsen
 router.post("/my-cases/:id/confirm-handover", controller.confirmWarrantyHandover);
 router.get("/walk-in/customers/lookup", requireAnyPermission("warranty.inspect"), validate(validation.walkInLookupSchema, "query"), controller.lookupWalkInCustomer);
 router.get("/walk-in/customers/:customerId/orders", requireAnyPermission("warranty.inspect"), validate(validation.walkInOrdersSchema, "params"), controller.listWalkInCustomerOrders);
+router.get("/walk-in/customers/:customerId/devices", requireAnyPermission("warranty.inspect"), validate(validation.walkInOrdersSchema, "params"), controller.listTechnicalCustomerDevices);
 router.post("/walk-in/cases", requireAnyPermission("warranty.inspect"), validate(validation.walkInCreateSchema), controller.createWalkInRepair);
 router.get("/cases", requireAnyPermission("after_sales.read", "warranty.replacement_approve"), validate(validation.listSchema, "query"), controller.list);
 router.post("/cases", requireAnyPermission("after_sales.create"), validate(validation.createSchema), controller.create);

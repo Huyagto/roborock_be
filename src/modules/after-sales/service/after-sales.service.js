@@ -14,6 +14,7 @@ export {
 } from "./after-sales-creation.service.js";
 export {
   createWalkInRepair,
+  listTechnicalCustomerDevices,
   listWalkInCustomerOrders,
   lookupWalkInCustomer,
 } from "./after-sales-walk-in.service.js";
