@@ -151,9 +151,9 @@ async function create(userId, payload) {
       await tx.productSerialServiceHistory.create({ data: { productSerialId: productSerial.id, afterSalesCaseId: created.id, eventType: "CASE_CREATED", status: initialStatus, performedBy: Number(userId), description: payload.reason, metadata: { source: isWalkIn ? "TECHNICAL_WALK_IN" : "CUSTOMER_ONLINE" } } });
     }
     if (assignedTech) {
-      await tx.notification.create({ data: { userId: assignedTech.id, title: "Yêu cầu bảo hành mới", message: `${created.code} đang chờ tiếp nhận sản phẩm`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff" } });
+      await tx.notification.create({ data: { userId: assignedTech.id, title: "Yêu cầu bảo hành mới", message: `${created.code} đang chờ tiếp nhận sản phẩm`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff?section=quality" } });
     } else {
-      await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId, title: "Yêu cầu bảo hành mới chưa được phân công", message: `${created.code} cần Technical tiếp nhận`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff" });
+      await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId, title: "Yêu cầu bảo hành mới chưa được phân công", message: `${created.code} cần Technical tiếp nhận`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: "/staff/tech-staff?section=quality" });
     }
     await tx.auditLog.create({ data: { userId: Number(userId), module: "after_sales", action: "CREATE", description: `Created ${created.code}`, newValue: { id: created.id, status: initialStatus, type: payload.type, source: isWalkIn ? "TECHNICAL_WALK_IN" : "CUSTOMER_ONLINE" } } });
     if (isWalkIn) await tx.notification.create({ data: { userId: Number(payload.customerId), title: "Chi nhánh đã tiếp nhận sản phẩm", message: `Chi nhánh ${payload.__assignedBranchName} đã tiếp nhận sản phẩm và tạo phiếu ${created.code}.`, entityType: "AFTER_SALES_CASE", entityId: created.id, actionUrl: `/support/after-sales?id=${created.id}` } });

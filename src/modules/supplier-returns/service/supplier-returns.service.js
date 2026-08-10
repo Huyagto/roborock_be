@@ -266,10 +266,10 @@ async function action(userId, id, name, payload = {}) {
     await tx.supplierReturnHistory.create({ data: { caseId: supplierReturn.id, fromStatus: supplierReturn.status, toStatus: nextStatus, changedBy: Number(userId), note: payload.note } });
     const warehouse = await tx.warehouse.findUnique({ where: { id: supplierReturn.warehouseId }, select: { branchId: true } });
     const notification = {
-      submit: [ROLES.STORE_SUPERVISOR, "Kho đề nghị trả hàng lỗi NCC", `${supplierReturn.code} chờ Supervisor chi nhánh kiểm tra`, "/admin/supervisor"],
-      "supervisor-approve": [ROLES.OPERATIONS_MANAGER, "Supervisor đã duyệt trả hàng lỗi", `${supplierReturn.code} chờ Operations tiếp nhận`, "/admin/operations"],
-      "ops-review": [ROLES.OPERATIONS_MANAGER, "Operations đang kiểm tra hồ sơ trả NCC", `${supplierReturn.code} đã được Operations tiếp nhận`, "/admin/operations"],
-      "submit-bod": [ROLES.BOD, "Operations trình duyệt trả hàng NCC", `${supplierReturn.code} chờ BOD phê duyệt`, "/admin/bod"],
+      submit: [ROLES.STORE_SUPERVISOR, "Kho đề nghị trả hàng lỗi NCC", `${supplierReturn.code} chờ Supervisor chi nhánh kiểm tra`, "/admin/supervisor?section=approvals&approval-view=supplierReturns"],
+      "supervisor-approve": [ROLES.OPERATIONS_MANAGER, "Supervisor đã duyệt trả hàng lỗi", `${supplierReturn.code} chờ Operations tiếp nhận`, "/admin/operations?section=faultyOps"],
+      "ops-review": [ROLES.OPERATIONS_MANAGER, "Operations đang kiểm tra hồ sơ trả NCC", `${supplierReturn.code} đã được Operations tiếp nhận`, "/admin/operations?section=faultyOps"],
+      "submit-bod": [ROLES.BOD, "Operations trình duyệt trả hàng NCC", `${supplierReturn.code} chờ BOD phê duyệt`, "/admin/bod?section=approvals&approval-view=supplierReturns"],
       "bod-approve": [ROLES.WAREHOUSE_STAFF, "BOD đã duyệt trả hàng NCC", `${supplierReturn.code} đã được duyệt, Warehouse chuẩn bị đóng gói`, "/staff/warehouse-staff?section=repairs&view=supplierReturn&supplier-return=tracking"],
       "supervisor-reject": [ROLES.WAREHOUSE_STAFF, "Supervisor trả lại đề nghị trả NCC", `${supplierReturn.code} cần Warehouse chỉnh sửa`, "/staff/warehouse-staff?section=repairs&view=supplierReturn&supplier-return=tracking"],
       "ops-reject": [ROLES.WAREHOUSE_STAFF, "Operations trả lại hồ sơ trả NCC", `${supplierReturn.code} cần Warehouse chỉnh sửa`, "/staff/warehouse-staff?section=repairs&view=supplierReturn&supplier-return=tracking"],

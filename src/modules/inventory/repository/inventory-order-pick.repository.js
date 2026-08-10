@@ -300,6 +300,9 @@ async function completeOnlinePickRequest(id, { actorId, evidenceUrl, items: sele
     branchId: result.branchId,
     title: `??n online #${result.orderId} ?ang giao`,
     message: `Warehouse ?? xu?t h?ng t?i ${result.branchName} v? b?n giao cho shipper mock.`,
+    entityType: "ORDER",
+    entityId: result.orderId,
+    actionUrl: "/staff/service-staff?section=onlineOrders",
   });
 
   await notifyUsers(prisma, [{ id: result.customerId }], {

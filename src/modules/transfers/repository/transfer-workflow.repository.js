@@ -276,7 +276,7 @@ async function updateTransferRequestStatus(
           message: note || "Select another source or send the procurement request to BOD.",
           entityType: "PROCUREMENT_REQUEST",
           entityId: request.procurementRequestId,
-          actionUrl: "/admin/operations?view=transfer-progress",
+          actionUrl: "/admin/operations?section=transferHub",
         });
       }
     }

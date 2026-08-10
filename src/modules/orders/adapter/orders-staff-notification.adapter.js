@@ -38,6 +38,9 @@ async function notifyStaffAboutCreatedOrder({ db, order }) {
         `Chi nhánh: ${order.branch?.name || "Chưa xác định"}`,
         `Tổng tiền: ${new Intl.NumberFormat("vi-VN").format(toNumber(order.totalAmount))} đ`,
       ].join(" • "),
+      entityType: "ORDER",
+      entityId: order.id,
+      actionUrl: "/staff/service-staff?section=onlineOrders",
     })),
   });
 }

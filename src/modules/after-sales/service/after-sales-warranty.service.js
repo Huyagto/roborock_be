@@ -188,7 +188,7 @@ async function submitWarrantyInspection(userId, id, payload) {
         message: `${technical?.fullName || "Technical"} đã kiểm tra ${current.code} và kết luận đủ điều kiện đổi máy. Chờ Giám sát chi nhánh duyệt.`,
         entityType: "AFTER_SALES_CASE",
         entityId: current.id,
-        actionUrl: "/admin/supervisor",
+        actionUrl: "/admin/supervisor?section=tickets",
         metadata: { submittedBy: Number(userId), submittedByRole: ROLES.TECHNICAL_STAFF, fromStatus: current.status, toStatus: next },
       });
       await tx.auditLog.create({ data: { userId: Number(userId), module: "warranty", action: "warranty.replacement_requested", description: `Đã đề xuất đổi sản phẩm cho hồ sơ ${current.code}.`, oldValue: { status: current.status }, newValue: { status: next, inspectionResult: payload.result } } });
@@ -216,8 +216,8 @@ async function approveWarrantyReplacement(userId, id, payload) {
       await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Yêu cầu xuất máy bảo hành", message: `${current.code} đã được duyệt đổi máy`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
     } else {
       await tx.faultyProduct.updateMany({ where: { afterSalesCaseId: current.id, status: "PENDING" }, data: { status: "RESOLVED", resolvedBy: Number(userId), resolvedAt: new Date() } });
-      if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Yêu cầu đổi máy cần kiểm tra lại", message: `${current.code}: ${payload.note}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=workflowCenter&domain=afterSales" });
-      else await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId: current.branchId, title: "Yêu cầu đổi máy cần kiểm tra lại", message: `${current.code}: ${payload.note}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=workflowCenter&domain=afterSales" });
+      if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Yêu cầu đổi máy cần kiểm tra lại", message: `${current.code}: ${payload.note}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=quality" });
+      else await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId: current.branchId, title: "Yêu cầu đổi máy cần kiểm tra lại", message: `${current.code}: ${payload.note}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=quality" });
     }
     await tx.auditLog.create({ data: { userId: Number(userId), module: "warranty", action: payload.approved ? "warranty.replacement_approved" : "warranty.replacement_rejected", description: payload.note, oldValue: { status: current.status }, newValue: { status: next, caseId: current.id, note: payload.note } } });
     await notifyCustomer(tx, current, payload.approved ? "Đã duyệt đổi máy" : "Technical cần kiểm tra bổ sung", payload.note);
@@ -233,7 +233,7 @@ async function supplierConsent(userId, id, payload) {
     await transitionWarranty(tx, current, userId, next, payload.approved ? "Khách hàng đã đồng ý gửi sản phẩm đến nhà cung cấp." : "Khách hàng đã từ chối gửi sản phẩm đến nhà cung cấp.", { customerSupplierConsent: payload.approved });
     if (payload.approved) {
       await tx.customerProductHolding.create({ data: { customerId: current.customerId, afterSalesCaseId: current.id, orderId: current.orderId, orderItemId: current.orderItemId, productId: current.productId, serialNumber: current.actualSerialNumber || current.serialNumber, branchId: current.branchId, receivedBy: current.receivedBy || current.assignedTechId, receivedAt: current.receivedAt || new Date(), externalCondition: current.receivedCondition, customerConsent: true, status: "WAITING_SUPPLIER_DISPATCH" } });
-      await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Máy khách chờ gửi nhà cung cấp", message: `${current.code} đã được khách đồng ý gửi NCC`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff" });
+      await notifyRole(tx, { roleName: ROLES.WAREHOUSE_STAFF, branchId: current.branchId, title: "Máy khách chờ gửi nhà cung cấp", message: `${current.code} đã được khách đồng ý gửi NCC`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/warehouse-staff?section=repairs" });
     }
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   });
@@ -438,8 +438,8 @@ async function issueWarrantyReplacement(userId, id, payload) {
       },
     });
     await notifyCustomer(tx, current, "Đã hoàn tất đổi máy bảo hành", `${current.code} đã được đổi sang máy có mã ${replacementSerial.serialNumber}.`);
-    if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Kho đã hoàn tất đổi máy bảo hành", message: `${current.code}: ${originalSerial.serialNumber} -> ${replacementSerial.serialNumber}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=workflowCenter&domain=afterSales" });
-    else await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId: current.branchId, title: "Kho đã hoàn tất đổi máy bảo hành", message: `${current.code}: ${originalSerial.serialNumber} -> ${replacementSerial.serialNumber}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=workflowCenter&domain=afterSales" });
+    if (current.assignedTechId) await notifyUsers(tx, [{ id: current.assignedTechId }], { title: "Kho đã hoàn tất đổi máy bảo hành", message: `${current.code}: ${originalSerial.serialNumber} -> ${replacementSerial.serialNumber}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=quality" });
+    else await notifyRole(tx, { roleName: ROLES.TECHNICAL_STAFF, branchId: current.branchId, title: "Kho đã hoàn tất đổi máy bảo hành", message: `${current.code}: ${originalSerial.serialNumber} -> ${replacementSerial.serialNumber}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/staff/tech-staff?section=quality" });
     await notifyRole(tx, { roleName: ROLES.STORE_SUPERVISOR, branchId: current.branchId, title: "Đã hoàn tất đổi máy bảo hành", message: `${current.code}: ${originalSerial.serialNumber} -> ${replacementSerial.serialNumber}`, entityType: "AFTER_SALES_CASE", entityId: current.id, actionUrl: "/admin/supervisor?section=tickets" });
     return tx.afterSalesCase.findUnique({ where: { id: current.id }, include: detail });
   }, { isolationLevel: "Serializable", timeout: 15000 });
