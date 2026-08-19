@@ -9,7 +9,6 @@ const recoveryLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 8, code:
 const otpLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 8, code: "OTP_RATE_LIMITED" });
 
 // Register
-router.post('/register/request-otp', otpLimiter, validate(validation.registrationOtpSchema), controller.requestRegistrationOtp);
 router.post('/register', validate(validation.registerSchema), controller.register);
 
 router.post('/login', loginLimiter, validate(validation.loginSchema), controller.login);

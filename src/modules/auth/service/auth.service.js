@@ -1,4 +1,4 @@
-export { register, requestRegistrationOtp } from "./internal/auth-registration.service.js";
+export { register } from "./internal/auth-registration.service.js";
 export {
   login,
   loginAs,

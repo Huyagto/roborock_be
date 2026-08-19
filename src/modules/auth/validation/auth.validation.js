@@ -5,12 +5,6 @@ const registerSchema = z.object({
   email: z.string().email(),
   phone: z.string().regex(/^0\d{9}$/, "Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0"),
   password: z.string().min(6),
-  otpCode: z.string().regex(/^\d{6}$/, "Mã OTP phải gồm đúng 6 chữ số"),
-});
-
-const registrationOtpSchema = z.object({
-  email: z.string().email(),
-  phone: z.string().regex(/^0\d{9}$/, "Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0"),
 });
 const accountPhoneOtpSchema = z.object({
   phone: z.string().regex(/^0\d{9}$/, "Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0"),
@@ -54,7 +48,6 @@ const resetPasswordSchema = z.object({
 });
 export {
   registerSchema,
-  registrationOtpSchema,
   loginSchema,
   refreshSchema,
   logoutSchema,
